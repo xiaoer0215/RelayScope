@@ -65,9 +65,8 @@
  .commerce-summary .payment-mark>span{inset-inline-end:auto;inset-inline-start:0;white-space:normal;max-width:min(45vw,178px)}
  .commerce-summary .payment-mark:nth-child(n+5)>span{inset-inline-start:auto;inset-inline-end:0}
 }
-.identity>.commerce-summary{display:grid;grid-template-columns:minmax(220px,1.65fr) repeat(5,minmax(118px,1fr));align-items:center;gap:0;margin-top:16px;padding:13px 0;border-block:1px solid #e7ecf2}
-.identity>.commerce-summary>div{min-width:0;min-height:28px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;padding:0 16px;border:0;border-inline-start:1px solid #e7ecf2;background:transparent}
-.identity>.commerce-summary>div:first-child{padding-inline-start:0;border-inline-start:0}
+.identity>.commerce-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;margin-top:16px;padding:13px 0;border-block:1px solid #e7ecf2}
+.identity>.commerce-summary>div{min-width:0;min-height:28px;display:flex;flex:0 1 auto;align-items:center;gap:8px;padding:0;border:0;background:transparent}
 .identity>.commerce-summary :is(dd,.payment-icons,.contact-quick button){flex-wrap:nowrap;white-space:nowrap}
 .identity>.commerce-summary dt{font-size:12px;line-height:1.5;color:var(--soft)}
 .identity>.commerce-summary dt svg{width:15px;height:15px;color:#75859b}
@@ -89,29 +88,27 @@
  .identity>.commerce-summary .contact-quick{border-inline-start:1px solid var(--stroke);padding-inline-start:clamp(12px,1.7cqi,25px)}
 }
 @container identity (min-width:650px) and (max-width:899px){
- html:not(:lang(zh)) .identity>.commerce-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 18px}
+ html:not(:lang(zh)) .identity>.commerce-summary{display:flex;gap:10px 18px}
 }
 @container identity (max-width:1099px){
  html:not(:lang(zh)) .identity .payment-icons>.payment-mark:nth-child(n+4){display:none}
  html:not(:lang(zh)) .identity .payment-icons>.payment-more{display:inline-flex}
 }
 @container identity (min-width:650px){
- html:not(:lang(zh)) .identity>.commerce-summary>div{flex-direction:column;align-items:flex-start;gap:4px}
+ html:not(:lang(zh)) .identity>.commerce-summary>div{flex-direction:row;align-items:center;gap:8px}
  html:not(:lang(zh)) .identity>.commerce-summary>div:not(:first-child){flex:0 1 auto}
  html:not(:lang(zh)) .identity>.commerce-summary dt{overflow-wrap:anywhere}
  html:not(:lang(zh)) .identity>.commerce-summary dd{white-space:normal;overflow-wrap:anywhere}
 }
 @container identity (min-width:650px) and (max-width:999px){
- .identity>.commerce-summary>div{flex-direction:column;align-items:flex-start;gap:4px}
+ .identity>.commerce-summary>div{flex-direction:row;align-items:center;gap:8px}
 }
 @container identity (max-width:899px){
  .identity .payment-icons>.payment-mark:nth-child(n+4){display:none}
  .identity .payment-icons>.payment-more{display:inline-flex}
 }
 @container identity (min-width:650px) and (max-width:1099px){
- .identity>.commerce-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 0}
- .identity>.commerce-summary>div{padding-inline:12px}
- .identity>.commerce-summary>div:first-child{grid-column:1/-1;padding-inline:0;border-inline:0}
+ .identity>.commerce-summary{gap:10px 18px}
 }
 @container identity (max-width:649px){
  .identity>.commerce-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:12px;padding:11px 0}
