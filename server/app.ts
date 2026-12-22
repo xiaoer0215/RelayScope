@@ -1,0 +1,168 @@
+import {badgePath} from "../src/ownership-badge.ts"
+import {builtResource,localPreview} from "./preview.ts"
+import {chanshuiBytes} from "./fingerprint/chanshui.ts"
+import {installFingerprints} from "./fingerprint/repository.ts"
+import {registerFingerprints} from "./fingerprint/routes.ts"
+import {registerPelicans} from "./probe/pelican.ts"
+import {publicWeb} from "./public-web.ts"
+import {registerDirectoryJobs} from "./directory-jobs.ts"
+import {ensureMemberCards} from "./community-v2.ts"
+import {installCatalogModels} from "./model-catalog.ts"
+import {registerOperatorAccounts} from "./probe/accounts.ts"
+import {registerDirectoryWeb} from "./probe/directory-web.ts"
+import {registerBranding} from "./branding.ts"
+import {registerAnalytics} from "./analytics.ts"
+import {registerMembers} from "./members.ts"
+import {registerSupport} from "./support.ts"
+import {registerMemberAuth} from "./member-auth.ts"
+import {registerAuthSettings} from "./auth-settings.ts"
+import {registerSocialLogin} from "./oauth-login.ts"
+import {installChallenges} from "./turnstile.ts"
+import type {MailDelivery} from "./email-auth.ts"
+import {registerCompanies} from "./company.ts"
+import {registerProfiles} from "./profiles.ts"
+import {registerAppeals} from "./appeals.ts"
+import {registerReviewGovernance} from "./review-governance.ts"
+import {registerWallet} from "./wallet.ts"
+import {registerOffers} from "./offers.ts"
+import Fastify,{type FastifyInstance,type FastifyRequest,type FastifyReply} from "fastify"
+import {readFileSync} from "node:fs"
+import {randomBytes} from "node:crypto"
+import {gzipSync} from "node:zlib"
+import {ZodError} from "zod"
+import {installAuth,checkOrigin,rate} from "./auth.ts"
+import {AppError} from "./validation.ts"
+import {openDatabase,type Database} from "./database.ts"
+import {migrate} from "./schema.ts"
+import {configuration,initialize,publicSnapshot,slotOf} from "./repository.ts"
+import {registerManagement} from "./management.ts"
+import {registerProbeRoutes} from "./probe/service.ts"
+import {registerConsent} from "./probe/consent.ts"
+import {startWorker} from "./probe/worker.ts"
+
+function content(data:Buffer,type:string){
+  const compressed=gzipSync(data,{level:5})
+  return (req:FastifyRequest,reply:FastifyReply)=>{
+    reply.type(type).header("Vary","Accept-Encoding")
+    if(/\bgzip\b/.test(req.headers["accept-encoding"]??""))return reply.header("Content-Encoding","gzip").send(compressed)
+    return reply.send(data)
+  }
+}
+function frontend(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
+  const preview=localPreview(app,env)
+  const cache=preview?"no-store":"private, max-age=300, must-revalidate"
+  publicWeb(app,db,env,preview)
+  const iq=builtResource(()=>content(readFileSync(new URL("../dist/assets/iq-worker.js",import.meta.url)),"application/javascript; charset=utf-8"),preview)
+  app.get("/assets/iq-worker.js",{config:rate(90)},(req,reply)=>iq()(req,reply
+    .header("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
+    .header("Cache-Control",cache)))
+  const wasm=content(chanshuiBytes(),"application/wasm")
+  app.get("/assets/chanshui.wasm",{config:rate(45)},(req,reply)=>wasm(req,reply.header("Cache-Control","public, max-age=86400")))
+  const worker=builtResource(()=>content(readFileSync(new URL("../dist/assets/identity-worker.js",import.meta.url)),"application/javascript; charset=utf-8"),preview)
+  app.get("/assets/identity-worker.js",{config:rate(90)},(req,reply)=>worker()(req,reply
+    .header("Content-Security-Policy","default-src 'none'; script-src 'self'; connect-src 'self'")
+    .header("Cache-Control",cache)))
+  for(const [filename,type] of [["site.css","text/css"],["client.js","application/javascript"]]){
+    const asset=builtResource(()=>content(readFileSync(new URL("../dist/assets/"+filename,import.meta.url)),type+"; charset=utf-8"),preview)
+    app.get("/assets/"+filename,{config:rate(300)},(req,reply)=>asset()(req,reply.header("Cache-Control",cache)))
+  }
+}
+
+function catalogRoutes(app:FastifyInstance,db:Database){
+  let cached:{key:string,respond:ReturnType<typeof content>}|undefined
+  const pending=new Map<string,Promise<NonNullable<typeof cached>>>()
+  app.get("/api/v1/catalog",async(req,reply)=>{
+    const {mode,revision}=await configuration(db)
+    const key='"'+["catalog-v12",mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
+    reply.header("ETag",key).header("Cache-Control","private, no-cache")
+    if(req.headers["if-none-match"]===key)return reply.code(304).send()
+    if(cached?.key!==key){
+      let building=pending.get(key)
+      if(!building){
+        building=db.transaction(publicSnapshot).then(snapshot=>({key:'"'+["catalog-v12",snapshot.mode,snapshot.revision,snapshot.mode==="demo"?0:snapshot.end-28800000].join("-")+'"',respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")})).finally(()=>pending.delete(key))
+        pending.set(key,building)
+      }
+      cached=await building
+    }
+    reply.header("ETag",cached.key)
+    return cached.respond(req,reply)
+  })
+}
+function security(app:FastifyInstance,env:NodeJS.ProcessEnv){
+  app.addHook("onRequest",async(req,reply)=>{
+    if(req.routeOptions.url!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
+    reply.header("X-Frame-Options","DENY").header("X-Content-Type-Options","nosniff")
+      .header("Referrer-Policy","no-referrer").header("Cache-Control","no-store")
+      .header("Permissions-Policy","camera=(), microphone=(), geolocation=()")
+      .header("Content-Security-Policy","default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+    if(req.method!=="GET"&&req.method!=="HEAD")checkOrigin(req,env)
+  })
+  app.setNotFoundHandler(async(_,reply)=>reply.code(404).send({error:"找不到该页面或接口"}))
+  app.setErrorHandler((err:Error&{statusCode?:number,code?:string},_req,reply)=>{
+    if(err instanceof AppError)return reply.code(err.statusCode).send({error:err.message})
+    if(err instanceof ZodError){
+      const first=err.issues[0]
+      const field=first.path.slice(0,4).join(".")
+      const reason=first.code==="custom"?first.message:"请核对输入的格式、长度和必填项"
+      return reply.code(400).send({error:field?field+" · "+reason:reason})
+    }
+    if(err.code==="ER_DUP_ENTRY"||err.code==="ERR_SQLITE_ERROR"&&err.message.includes("UNIQUE constraint"))return reply.code(409).send({error:"数据已存在或被其他人修改，请刷新后重试"})
+    const code=err.statusCode&&err.statusCode>=400&&err.statusCode<500?err.statusCode:500
+    const message=code===429?"操作过于频繁，请稍后再试":code===403?"表单会话无效，请刷新后重试":code===413?"请求体过大":code===500?"服务暂时不可用":"请求格式不正确"
+    if(code===500)console.error("应用处理失败",err.name)
+    return reply.code(code).send({error:message})
+  })
+  app.addHook("onResponse",async req=>{
+    if(!req.body||typeof req.body!=="object")return
+    for(const field of ["token","dedicatedToken","password","username","email","code","cards","prompt","newPassword","usageLog","handling","issue","environment","images","avatar","evidence","registration","materials","mail","providers","turnstile","title","body"])delete (req.body as Record<string,unknown>)[field]
+  })
+}
+
+export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boolean,worker?:boolean,mailDelivery?:MailDelivery}={}){
+  const env:NodeJS.ProcessEnv={HOST:"127.0.0.1",DATA_MODE:"live",...(options.env??process.env)}
+  if(env.DATA_MODE!=="live"&&env.DATA_MODE!=="demo")throw Error("DATA_MODE 必须为 demo 或 live")
+  if(env.PUBLIC_ORIGIN&&new URL(env.PUBLIC_ORIGIN).origin!==env.PUBLIC_ORIGIN)throw Error("PUBLIC_ORIGIN 只接受域名来源，不含路径或尾部斜线")
+  const db=await openDatabase(env)
+  const app=Fastify({logger:false,bodyLimit:196608,requestTimeout:20000,
+    trustProxy:env.TRUST_PROXY==="1"?(_address:string,hop:number)=>hop===0:false})
+  try{
+    await migrate(db)
+    await initialize(db,env.DATA_MODE,{promoteDemo:env.ALLOW_DEMO_PROMOTION==="1",sampleCatalog:env.SAMPLE_CATALOG==="1"})
+    await ensureMemberCards(db)
+    if(env.DATA_MODE==="live")await installCatalogModels(db)
+    await installFingerprints(db)
+    if(!env.PROBE_LINE)env.PROBE_LINE=(await configuration(db)).settings.lines[0].id
+    if(options.worker===false)env.PROBE_WORKER="0"
+    security(app,env)
+    app.get("/healthz",async()=>{await db.rows("SELECT 1");return {ok:true}})
+    await installAuth(app,db,env)
+    installChallenges(app,db,env)
+    registerAuthSettings(app,db,env)
+    registerSocialLogin(app,db,env)
+    registerMemberAuth(app,db,env,options.mailDelivery)
+    catalogRoutes(app,db)
+    registerProbeRoutes(app,db,env)
+    registerConsent(app,db,env)
+    registerPelicans(app,db,env)
+    registerDirectoryWeb(app,db,env)
+    registerDirectoryJobs(app,db,env,options.worker!==false)
+    registerOperatorAccounts(app,db,env)
+    registerManagement(app,db,env)
+    registerFingerprints(app,db)
+    registerBranding(app,db)
+    registerMembers(app,db,env)
+    registerSupport(app,db)
+    registerProfiles(app,db)
+    await registerCompanies(app,db,env)
+    registerAppeals(app,db)
+    registerReviewGovernance(app,db)
+    registerWallet(app,db,env)
+    registerOffers(app,db,env)
+    registerAnalytics(app,db,env)
+    if(options.staticFiles!==false)frontend(app,db,env)
+    const stop=options.worker!==false&&env.PROBE_WORKER==="1"?startWorker(db,env):undefined
+    app.addHook("onClose",async()=>{await stop?.();await db.close()})
+    await app.ready()
+    return {app,db}
+  }catch(error){await db.close();throw error}
+}

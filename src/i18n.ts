@@ -1,0 +1,62 @@
+import i18next from "i18next"
+import {initReactI18next} from "react-i18next"
+import {defaultLanguage,isLanguage,pathParts,publicPath,type Language} from "./public-paths.ts"
+import {defaultBranding,settings} from "./config.ts"
+import zh from "./locales/zh-CN.json" with {type:"json"}
+
+declare const LOCALE_VERSIONS:Record<Language,string>
+export const language=typeof location==="undefined"?defaultLanguage:pathParts(location.pathname).lang
+const keys=new Map(Object.entries(zh).map(([key,source])=>[source as string,key]))
+const storageKey="relayscope.locale"
+export function languageHref(lang:Language){
+  return publicPath(pathParts(location.pathname).path,lang)+location.search+location.hash
+}
+export function rememberLanguage(lang:Language){
+  try{localStorage.setItem(storageKey,lang)}catch{/* URL selection still works in private mode. */}
+}
+export async function initializeLanguage(){
+  let preferred=""
+  try{preferred=localStorage.getItem(storageKey)??""}catch{/* Storage can be unavailable. */}
+  if(location.pathname==="/"&&isLanguage(preferred)&&preferred!==defaultLanguage){
+    location.replace(languageHref(preferred))
+    return false
+  }
+  let dictionary:Record<string,string>=zh
+  if(language!==defaultLanguage){
+    const version=typeof LOCALE_VERSIONS==="undefined"?"":"?v="+LOCALE_VERSIONS[language]
+    const result=await fetch("/locales/"+language+".json"+version,{signal:AbortSignal.timeout(10000)})
+    if(!result.ok)throw new Error("Locale "+result.status)
+    dictionary=await result.json()
+  }
+  await i18next.use(initReactI18next).init({
+    lng:language,load:"currentOnly",fallbackLng:defaultLanguage,
+    resources:{[defaultLanguage]:{translation:zh},[language]:{translation:dictionary}},
+    nsSeparator:false,keySeparator:false,interpolation:{escapeValue:false},
+    returnNull:false,returnEmptyString:false,initAsync:false
+  })
+  document.documentElement.lang=language
+  document.documentElement.dir=language==="ar"?"rtl":"ltr"
+  return true
+}
+
+// Translate only interface strings and known labels. Never send content to a translation service.
+export function tr(source:string,values?:Record<string,string|number>):string{
+  const clean=source.trim()
+  const key=keys.get(clean)
+  if(!key||!i18next.isInitialized)return values?source.replace(/{{(\w+)}}/g,(token,k)=>Object.hasOwn(values,k)?String(values[k]):token):source
+  const value=i18next.t(key,{...values,defaultValue:clean})
+  return source===clean?value:source.replace(clean,()=>value)
+}
+export function localizedBankLabel(label:string){
+  return label.replace(/^Chanshui 数值参考(?= · \d{4}-\d{2}-\d{2}$)/,"Chanshui "+tr("数值参考库"))
+}
+export function localizedError(source:string){
+  if(!source||language===defaultLanguage)return source
+  if(keys.has(source))return tr(source)
+  return source.split(" · ").map(piece=>tr(piece)).join(" · ")
+}
+export function brandName(){
+  return document.querySelector<HTMLMetaElement>('meta[name="application-name"]')?.content||settings.branding.name
+}
+export const subtitle=()=>settings.branding.subtitle===defaultBranding.subtitle?tr(defaultBranding.subtitle):settings.branding.subtitle
+export const href=(path:string)=>publicPath(path,language)

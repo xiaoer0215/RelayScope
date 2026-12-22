@@ -1,0 +1,106 @@
+import https from "node:https"
+import {publicHost} from "../network.ts"
+import {AppError,ephemeralToken,protocolKey} from "../validation.ts"
+import {aliasPattern,baseAddress,protocolOf} from "../../src/endpoint.ts"
+import type {Protocol} from "../../src/data.ts"
+
+type ModelResponse={data?:unknown,models?:unknown,nextPageToken?:unknown,has_more?:unknown,last_id?:unknown}
+
+function credentials(protocol:Protocol,token:string){
+  if(protocol==="anthropic")return {"x-api-key":token,"anthropic-version":"2023-06-01"}
+  if(protocol==="google")return {"x-goog-api-key":token}
+  return {Authorization:"Bearer "+token}
+}
+
+function extractIds(body:ModelResponse,protocol:Protocol){
+  if(!body||typeof body!=="object")throw new AppError(502,"型号列表不是有效的 JSON")
+  const list=protocol==="google"?body.models:body.data??body.models
+  if(!Array.isArray(list))throw new AppError(502,"无法获取型号，请核对厂商、协议和 API Key")
+  const entries:{id:string,protocols:Protocol[]}[]=[]
+  for(const row of list){
+    const value=typeof row==="string"?row:row?.id??row?.name
+    if(typeof value!=="string")continue
+    const id=protocol==="google"&&value.startsWith("models/")?value.slice(7):value
+    if(id.length>80||!aliasPattern.test(id))continue
+    const names=Array.isArray(row?.supported_endpoint_types)?row.supported_endpoint_types.slice(0,20):[]
+    const protocols:Protocol[]=names.map(protocolOf).filter(Boolean)
+    if(protocol==="google"&&Array.isArray(row?.supportedGenerationMethods)&&row.supportedGenerationMethods.includes("generateContent"))
+      protocols.push("google")
+    entries.push({id,protocols})
+  }
+  const cursor=protocol==="google"?body.nextPageToken:
+    protocol==="anthropic"&&body.has_more===true?body.last_id:undefined
+  const next=typeof cursor==="string"&&/^[\x21-\x7e]{1,500}$/.test(cursor)?cursor:""
+  return {entries,next}
+}
+
+export async function requestModelPage(base:string,protocol:Protocol,token:string,pageToken:string|undefined,signal:AbortSignal){
+  const root=new URL(base)
+  const pathname=root.pathname.replace(/\/$/,"")
+  const google=protocol==="google"
+  const endpoint=google?"/v1beta/models":"/v1/models"
+  const query=pageToken?(google?"?pageToken=":"?after_id=")+encodeURIComponent(pageToken):""
+  const path=pathname+endpoint+query
+  const pinned=await publicHost(root.hostname,signal)
+  return new Promise<ModelResponse>((resolve,reject)=>{
+    const request=https.request({...pinned,method:"GET",path,signal,headers:{
+      ...credentials(protocol,token),Host:root.hostname,Accept:"application/json","User-Agent":"RelayScope/1.0 Model catalog"
+    }},response=>{
+      if(response.statusCode!==200){
+        response.destroy()
+        reject(new AppError(502,"无法获取型号，请核对厂商、协议和 API Key"))
+        return
+      }
+      const chunks:Buffer[]=[]
+      let size=0,settled=false
+      const fail=()=>{
+        if(settled)return
+        settled=true
+        response.destroy()
+        reject(new AppError(502,"型号列表响应无效或超过大小限制"))
+      }
+      response.on("data",(chunk:Buffer)=>{
+        size+=chunk.length
+        if(size>300000){fail();return}
+        chunks.push(chunk)
+      })
+      response.on("end",()=>{
+        if(settled)return
+        settled=true
+        try{resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelResponse)}
+        catch{reject(new AppError(502,"型号列表不是有效的 JSON"))}
+      })
+      response.on("error",fail)
+      response.on("aborted",fail)
+    })
+    request.on("error",()=>reject(new AppError(502,"无法连接型号列表，请检查官网地址和网络")))
+    request.end()
+  })
+}
+
+export async function discoverModels(address:string,protocol:Protocol,token:string,signal:AbortSignal){
+  const base=baseAddress(address,protocol)
+  if(!base)throw new AppError(400,"请填写有效的 HTTPS API 根地址")
+  const found=new Map<string,Set<Protocol>>()
+  const seenCursors=new Set<string>()
+  let pageToken:string|undefined
+  for(let page=0;page<5;page++){
+    signal.throwIfAborted()
+    const body=await requestModelPage(base,protocol,token,pageToken,signal)
+    const parsed=extractIds(body,protocol)
+    for(const {id,protocols} of parsed.entries){
+      if(id===token||token.length>=8&&id.includes(token))continue
+      const routes=found.get(id)??new Set<Protocol>()
+      for(const protocol of protocols)routes.add(protocol)
+      found.set(id,routes)
+      if(found.size>=500)break
+    }
+    if(found.size>=500||!parsed.next||seenCursors.has(parsed.next)||parsed.next.includes(token))break
+    seenCursors.add(parsed.next)
+    pageToken=parsed.next
+  }
+  return {models:[...found.keys()].sort((a,b)=>a.localeCompare(b,"en")),
+    protocols:Object.fromEntries([...found].filter(([,values])=>values.size).map(([id,values])=>[id,[...values]]))}
+}
+
+export const modelDiscoveryInput={address:undefined,protocol:protocolKey,token:ephemeralToken}

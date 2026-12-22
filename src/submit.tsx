@@ -1,0 +1,235 @@
+import {CommerceFields} from "./commerce-ui"
+import {emptyCommerce,methodText} from "./commerce"
+import {tr} from "./i18n"
+import {useRef,useState} from "react"
+import {ArrowRight,CheckCircle2,Globe2,KeyRound,ScanSearch,ShieldCheck,Eye,EyeOff,UserRound} from "lucide-react"
+import {models,protocols,providers,ratioText,sitePath,type Model} from "./data"
+import {Link} from "./state"
+import {useCommunity} from "./community-context"
+import type {Detection} from "./community"
+import {mode} from "./config"
+import {MemberBlock,ProbeAdvice,stringField,useMemberAction} from "./member-forms"
+import {Button} from "./ui/button"
+import {Input} from "./ui/input"
+import {NativeSelect} from "./ui/native-select"
+import {Crumbs} from "./shared"
+
+export function DetectedProfile({data,catalog=models}:{data:Detection,catalog?:Model[]}){
+  return <section className="detected-profile">
+    <header>{data.logoId?<img width="32" height="32" src={"/api/v1/logo/"+data.logoId} alt={tr("识别到的站标")}/>:<Globe2 size={25}/>}
+      <div><b>{data.name}</b><p>{data.domain}</p></div><span>{tr(data.platform)}</span></header>
+    {data.platform==="未识别"&&<p>{tr("未识别到系统，可能为自研平台，请手动填写信息。")}</p>}
+    {!!data.paymentMethods?.length&&<p>{tr("支付方式")} · {data.paymentMethods.map(m=>methodText[m]).join(" / ")}</p>}
+    {data.rechargeRatio!==undefined&&<p>{tr("充值比例")} <bdi dir="ltr">1 : {data.rechargeRatio}</bdi> · {tr("官网公开配置")}</p>}
+    {data.accountRead&&<p className="account-detect-result"><ShieldCheck size={15}/>{tr("账号分组")} · {tr("共 {{count}} 个分组，{{rates}} 个有倍率。",{count:data.accountRead.groups,rates:data.accountRead.rates})}</p>}
+    {data.groups.map(g=><div key={g.id}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong><small>{tr(protocols[g.protocol].title)}</small>
+      <p>{g.modelIds.map(id=>catalog.find(m=>m.id===id)?.name??id).join("、")}</p></div>)}
+    {data.accountRead?.unlinked?.map((g,i)=><div key={"unlinked"+i}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong><small>{tr("待核对")}</small>
+      <p>{g.models.length?g.models.join("、"):tr("账号未返回该分组的可用型号。")}</p></div>)}
+    {data.unmatched.length>0&&<p>{tr("待核对的型号 ·")} {data.unmatched.join("、")}</p>}
+    {!!data.announcements?.length&&<details className="mt-3 text-xs"><summary className="cursor-pointer">{tr("公告")} · {data.announcements.length}</summary>
+      {data.announcements.map((announcement,i)=><p key={i}>{announcement}</p>)}</details>}
+    {data.info.filter(info=>data.platform!=="未识别"||!info.includes("自研")).map((info,i)=><p key={i}>{tr(info)}</p>)}
+    {!data.groups.length&&<p>{tr("没有读取到可公开展示的完整分组。你仍可提交，由平台核对后发布。")}</p>}
+  </section>
+}
+export function Submit(){
+  const {account}=useCommunity()
+  const {send,busy,fail}=useMemberAction("toast")
+  const [commerce,setCommerce]=useState(emptyCommerce)
+  const [site,change]=useState("")
+  const [detected,setProfile]=useState<Detection>()
+  const [publicProfile,setPublicProfile]=useState<Detection>()
+  const [submitted,finish]=useState("")
+  const [applicationId,setApplicationId]=useState("")
+  const [bound,setBound]=useState(false)
+  const [credential,setCredential]=useState<"account"|"token">("account")
+  const [tokenAuthorized,authorizeToken]=useState(false)
+  const [entrusted,entrust]=useState(false)
+  const [upstreamUser,setUpstreamUser]=useState("")
+  const [upstreamPassword,setUpstreamPassword]=useState("")
+  const [accountResult,setAccountResult]=useState("")
+  const [tokenGroup,setTokenGroup]=useState("")
+  const [probeToken,setProbeToken]=useState("")
+  const [tokenVisible,setTokenVisible]=useState(false)
+  const [fallback,setFallback]=useState("")
+  const [manual,setManual]=useState(false)
+  const [existing,setExisting]=useState("")
+  const listed=providers.find(p=>!p.simulated&&p.domain===existing)
+  const [visible,reveal]=useState(false)
+  const preview=useRef<HTMLDivElement>(null)
+  function clearCredentials(){
+    entrust(false)
+    authorizeToken(false)
+    reveal(false)
+    setUpstreamUser("")
+    setUpstreamPassword("")
+    setAccountResult("")
+    setTokenGroup("")
+    setProbeToken("")
+    setTokenVisible(false)
+    fail("")
+  }
+  function clearDetection(){
+    setProfile(undefined)
+    setPublicProfile(undefined)
+    setCommerce(emptyCommerce)
+    setExisting("")
+    setManual(false)
+    setFallback("")
+    clearCredentials()
+  }
+  function switchCredential(next:"account"|"token"){
+    if(next===credential||busy)return
+    clearCredentials()
+    setCredential(next)
+    if(detected?.accountRead)setProfile(publicProfile)
+  }
+  function clearAccountPreview(){
+    if(detected?.accountRead)setProfile(publicProfile)
+    setAccountResult("")
+    entrust(false)
+  }
+  async function verifyAccount(domain:string){
+    const username=upstreamUser.trim(),password=upstreamPassword
+    setAccountResult("")
+    reveal(false)
+    const profile=await send<Detection>("detect/account-groups",{domain,username,password},"",false)
+    if(!profile)return
+    if(!entrusted){setUpstreamUser("");setUpstreamPassword("")}
+    setProfile(profile)
+    setAccountResult(tr("已验证，请在 15 分钟内提交。"))
+    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:"nearest"}))
+  }
+  return <section className="wrap page member-narrow">
+    <Crumbs label={tr("提交收录")}/>
+    {submitted?<div className="submission-received"><CheckCircle2 size={38}/><h1>{tr("已提交收录申请")}</h1><p>{submitted}{bound?tr(" 已关联到你的账号，可在用户中心查看进度。"):tr(" 申请已进入审核队列，未登录提交也会正常处理。")}</p>
+      {applicationId&&<p>{tr("申请编号")} <code>{applicationId}</code></p>}
+      <div className="panel-actions">{bound&&<Link to="account/listings" className="primary-link">{tr("查看申请进度")}<ArrowRight/></Link>}
+      <Button variant="outline" onClick={()=>{clearDetection();change("");finish("");setBound(false);setApplicationId("")}}>{tr("继续提交")}</Button></div>
+    </div>:<>
+      <h1>{tr("提交服务商收录")}</h1>
+      <p>{tr("填写官网即可读取公开资料。游客也能提交，登录只用于查看申请进度。")}</p>
+      <MemberBlock title={tr("官网资料")} note={account?.member?tr("申请记录将保存在 {{id}}。仅完成归属认证的站长可管理站点。未通过认证或由他人取得管理权时，站点不再显示在你的管理列表中。",{id:account.profile?.id??tr("用户")}):tr("无需登录即可提交，审核结果可通过选填的联系邮箱沟通。")}>
+        <form className="member-form" autoComplete="off" onSubmit={async e=>{
+          e.preventDefault()
+          const fields=new FormData(e.currentTarget)
+          if(!detected){
+            let url:URL
+            try{
+              url=new URL(site.includes("://")?site.trim():"https://"+site.trim())
+              if(url.protocol!=="https:"||url.username||url.password||url.port||!url.hostname.includes(".")||url.pathname!=="/"||url.search||url.hash)throw Error()
+            }catch{fail(tr("请填写官网域名或 HTTPS 根地址，勿添加路径、账号或查询参数。"));return}
+            if(providers.some(p=>!p.simulated&&p.domain===url.hostname)){
+              setExisting(url.hostname)
+              fail(tr("该域名已收录"))
+              return
+            }
+            setFallback("")
+            const profile=await send<Detection>("detect",{domain:url.hostname},"",false)
+            if(profile){
+              setProfile(profile)
+              setPublicProfile(profile)
+              setCommerce(emptyCommerce)
+              if(credential==="account"&&upstreamUser.trim()&&upstreamPassword)await verifyAccount(profile.domain)
+            }
+            else{
+              setFallback(url.hostname)
+              clearCredentials()
+            }
+          }else{
+            if(entrusted&&(!upstreamUser.trim()||!upstreamPassword)){
+              fail(tr("请填写专用账号和密码，或取消托管。"));return
+            }
+            if(!!tokenGroup.trim()!==!!probeToken){
+              fail(tr("请同时填写令牌分组和令牌密钥，或全部留空。"));return
+            }
+            if(probeToken&&!tokenAuthorized){
+              fail(tr("请先确认已获站方授权。"));return
+            }
+            if(!entrusted&&(upstreamUser||upstreamPassword)){
+              fail(tr("请先点击“验证账号并读取分组”，或清空账号密码后提交。"))
+              return
+            }
+            const name=stringField(fields,"name")
+            const result=await send<{id:string}>("applications",{
+              dedicated:credential==="account"&&entrusted?{username:upstreamUser.trim(),password:upstreamPassword,authorized:true}:undefined,
+              dedicatedToken:credential==="token"&&probeToken?{group:tokenGroup.trim(),token:probeToken,authorized:tokenAuthorized}:undefined,
+              commerce,domain:detected.domain,manual:manual&&!detected.previewId||undefined,previewId:detected.previewId,name,summary:stringField(fields,"summary"),applicantRole:stringField(fields,"applicantRole"),
+              contactEmail:stringField(fields,"contactEmail"),message:stringField(fields,"message")
+            })
+            if(result){clearDetection();finish(name);setApplicationId(result.id);setBound(!!account?.member)}
+          }
+        }}>
+          <label>{tr("官网地址")}<Input required name="domain" maxLength={190} placeholder="https://service.example" value={site} readOnly={!!detected||busy} onChange={e=>{change(e.target.value);clearDetection()}}/></label>
+          {listed&&<aside className="submit-fallback"><b>{listed.name}</b><Link to={sitePath(listed)} className="read-link">{tr("查看服务商详情")}<ArrowRight size={14}/></Link></aside>}
+          {manual&&<p className="probe-advice">{tr("手动填写公开资料即可送审。平台会核对官网、模型和分组。")}</p>}
+          {mode==="live"&&!fallback&&!listed&&<fieldset className="account-detect" disabled={busy}>
+            <legend>{tr("探测接入")} <span>{tr("选填")}</span></legend>
+            <div className="credential-choice" role="group" aria-label={tr("探测接入")}>
+              <Button type="button" variant="ghost" aria-pressed={credential==="account"} onClick={()=>switchCredential("account")}><UserRound/>{tr("专用账号")}</Button>
+              <Button type="button" variant="ghost" aria-pressed={credential==="token"} onClick={()=>switchCredential("token")}><KeyRound/>{tr("专用探测令牌")}</Button>
+            </div>
+            <ProbeAdvice/>
+            {credential==="account"?<>
+              <div className="account-detect-fields">
+                <label>{tr("用户名或邮箱")}<Input name="upstreamUser" value={upstreamUser} maxLength={160} autoComplete="off" onChange={e=>{clearAccountPreview();setUpstreamUser(e.target.value)}} placeholder={tr("目标网站账号")}/></label>
+                <label>{tr("专用账号密码")}<span className="probe-password"><Input name="upstreamPassword" type={visible?"text":"password"} value={upstreamPassword} maxLength={160} autoComplete="new-password" onChange={e=>{clearAccountPreview();setUpstreamPassword(e.target.value)}} placeholder={tr("专用账号密码")}/>
+                  <button type="button" aria-label={visible?tr("隐藏密码"):tr("显示密码")} onClick={()=>reveal(!visible)}>{visible?<EyeOff size={16}/>:<Eye size={16}/>}</button></span></label>
+              </div>
+              <p>{tr("仅用于本次读取分组与倍率，勾选授权后才会保存。")}</p>
+              <label className="member-check"><input type="checkbox" checked={entrusted} disabled={!upstreamUser.trim()||!upstreamPassword} onChange={e=>{
+                entrust(e.target.checked)
+                if(!e.target.checked&&detected?.accountRead){setUpstreamUser("");setUpstreamPassword("");reveal(false)}
+              }}/>{tr("授权平台保存专用账号和密码，供管理员审核及配置探测。")}</label>
+              {detected&&(!accountResult||!!upstreamPassword)&&<Button type="button" variant="outline" disabled={busy||!upstreamUser.trim()||!upstreamPassword}
+                onClick={()=>verifyAccount(detected.domain)}>
+                <KeyRound size={15}/>{busy?tr("正在读取…"):tr("验证账号并读取分组")}
+              </Button>}
+              {accountResult&&<p className="account-detect-result" role="status"><ShieldCheck size={15}/>{accountResult}</p>}
+            </>:<>
+              <div className="account-detect-fields">
+                <label>{tr("令牌分组")}<Input name="tokenGroup" list="available-token-groups" value={tokenGroup} maxLength={32} autoComplete="off" onChange={e=>{authorizeToken(false);setTokenGroup(e.target.value)}} placeholder={tr("例如标准组")}/>
+                  <datalist id="available-token-groups">{detected?.groups.map(g=><option key={g.id} value={g.name}/>)}</datalist>
+                </label>
+                <label>{tr("令牌密钥")}<span className="probe-password"><Input type={tokenVisible?"text":"password"} value={probeToken} maxLength={4096} autoComplete="new-password" onChange={e=>{authorizeToken(false);setProbeToken(e.target.value.trim())}} placeholder={tr("仅填写获准的探测令牌")}/>
+                  <button type="button" aria-label={tokenVisible?tr("隐藏密码"):tr("显示密码")} onClick={()=>setTokenVisible(!tokenVisible)}>{tokenVisible?<EyeOff size={16}/>:<Eye size={16}/>}</button></span></label>
+              </div>
+              <label className="member-check"><input type="checkbox" checked={tokenAuthorized} disabled={!tokenGroup.trim()||!probeToken} onChange={e=>authorizeToken(e.target.checked)}/>{tr("我已获站方授权，允许平台加密保存该分组令牌，审核通过后读取模型并持续探测。调用会消耗额度，结果将公开。")}</label>
+            </>}
+          </fieldset>}
+          {detected&&(!manual||detected.accountRead)&&<div ref={preview} className="min-w-0 scroll-mt-20"><DetectedProfile data={detected}/></div>}
+          {mode==="demo"&&<p className="note-text">{tr("样例环境不接收目标网站账号密码。")}</p>}
+          {detected&&<>
+            <label>{tr("展示名称")}<Input required name="name" maxLength={36} defaultValue={detected.name}/></label>
+            <CommerceFields value={commerce} change={setCommerce} detected={detected}/>
+            <p className="note-text">{tr("为避免他人冒用客服身份，公开联系方式仅限完成站长认证后在站长中心填写。提交收录无需认证。")}</p>
+            <label>{tr("服务介绍")}<textarea name="summary" required maxLength={250} rows={3} defaultValue={detected.summary}/></label>
+            <div className="panel-pair listing-contact-fields">
+              <label>{tr("你的身份")}<NativeSelect name="applicantRole" defaultValue="user"><option value="user">{tr("普通用户推荐")}</option><option value="owner">{tr("服务商站长")}</option></NativeSelect></label>
+              <label>{tr("联系邮箱（选填）")}<Input name="contactEmail" type="email" maxLength={254} autoComplete="email" placeholder={tr("仅用于必要联系，不会公开")}/></label>
+            </div>
+            <label>{tr("推荐留言（选填）")}<textarea name="message" maxLength={1000} rows={3} placeholder={tr("补充推荐理由或需要核对的信息。请勿填写密码、令牌等敏感内容。")}/></label>
+            <p className="note-text">{tr("提交后由平台核对公开资料和分组。提交收录不会自动获得站点管理权限，站长可在登录后另行开通站长中心并验证域名。")}</p>
+          </>}
+          {fallback&&<aside className="submit-fallback"><p>{tr("未能读取")} {fallback}{tr("。你可以重试，或先提交网站名称和介绍。")}</p>
+            <Button type="button" variant="outline" disabled={busy} onClick={()=>{
+              setManual(true)
+              const manualProfile:Detection={domain:fallback,access:"https://"+fallback,name:"",summary:"",platform:"未识别",info:[],unmatched:[],groups:[]}
+              setPublicProfile(manualProfile)
+              setProfile(manualProfile)
+              setFallback("")
+              fail("")
+            }}>{tr("手动填写资料")}</Button></aside>}
+          <footer>
+            {detected&&<Button type="button" variant="outline" disabled={busy} onClick={clearDetection}>{tr("更换网址")}</Button>}
+            {!listed&&<Button type="submit" disabled={busy}>{detected?<ArrowRight/>:<ScanSearch/>}{busy?tr("正在读取…"):detected?tr("提交收录申请"):upstreamUser.trim()&&upstreamPassword?tr("验证账号并读取分组"):tr("读取网站信息")}</Button>}
+          </footer>
+        </form>
+      </MemberBlock>
+      <MemberBlock title={tr("如何开通持续探测？")} note={tr("站点收录后，站方可认领网站并授权探测，也可以联系运营人员接入专用令牌。")}>
+        {mode==="demo"&&<ProbeAdvice/>}<Link className="read-link panel-actions" to="account/merchant">{tr("前往站长中心")}<ArrowRight size={14}/></Link>
+      </MemberBlock>
+    </>}
+  </section>
+}

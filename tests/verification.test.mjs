@@ -1,0 +1,742 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {randomUUID} from "node:crypto"
+import {EventEmitter} from "node:events"
+import {syncBuiltinESMExports} from "node:module"
+import dns from "node:dns/promises"
+import https from "node:https"
+import {admin,browser,instance,random} from "./support.mjs"
+import {manualModes,manualTasks,gradeManual} from "../src/manual-tasks.ts"
+import {models} from "../src/data.ts"
+import {evaluate} from "../src/verification.ts"
+import {completeHistoricalScores} from "../server/historical-scores.ts"
+import {makeEvidence} from "../server/fixtures.ts"
+import {saveService} from "../server/repository.ts"
+import {removeExpiredReports} from "../server/probe/sharing.ts"
+import {inferProtocol,baseAddress,selectProtocol} from "../src/endpoint.ts"
+import {runSuite,ProbeFailure} from "../server/probe/run.ts"
+import {personalSuite} from "../server/probe/challenges.ts"
+import {defaultSuite} from "../server/suites.ts"
+import {behaviorPrompts,compareBehavior} from "../src/chanshui-behavior.ts"
+import numericFixture from "./fixtures/dubias-opus.json" with {type:"json"}
+
+test("手动自测只按每道客观答案计分，保留英文逗号，拒绝缺题、混排或重复题号",()=>{
+  for(const mode of Object.keys(manualModes)){
+    const tasks=manualTasks(mode,42912)
+    const answers=tasks.map(t=>t.expected)
+    assert.equal(tasks.length,6)
+    assert.equal(gradeManual(answers.join("\n"),tasks).score,100)
+    const list=answers.map((v,i)=>(i+1)+"： "+v)
+    assert.equal(gradeManual([...list].reverse().join("\r\n"),tasks).score,100)
+    assert.equal(gradeManual(list.slice(1).join("\n"),tasks),undefined)
+    assert.equal(gradeManual([list[4],...list.slice(1)].join("\n"),tasks),undefined)
+    assert.equal(gradeManual([...list.slice(0,5),answers[5]].join("\n"),tasks),undefined)
+    assert.deepEqual(gradeManual(["1: 不通过",...list.slice(1)].join("\n"),tasks),{passed:[false,true,true,true,true,true],count:5,score:83})
+  }
+})
+test("只有局部回答、缺少型号及协议质量偏低时，不得给出高度一致的结论",()=>{
+  const model=models.find(m=>m.id==="gpt")
+  const e=makeEvidence(model,"openai","aligned",0)
+  const check=patch=>evaluate({...e,...patch},model,"openai")
+  const subset=e.trials.map(row=>row.map((x,i)=>i>=6?"":x))
+  const uneven=[e.trials[0],e.trials[1],e.trials[2].slice(0,5)]
+  assert.equal(check({trials:subset}).compared,18)
+  for(const trials of [subset,uneven]){
+    const result=check({trials})
+    assert.equal(result.verdict,"insufficient")
+    assert.ok(Number.isInteger(result.score)&&result.score>=0&&result.score<=84)
+    assert.equal(result.score,Math.min(84,Math.round(result.provisional.earned*100/result.provisional.possible)))
+  }
+  assert.equal(check({returned:""}).verdict,"insufficient")
+  for(const patch of [{taskOK:[true,false,false,false,false,false]},{streamOK:[true,true,false]}]){
+    const summary=check(patch)
+    assert.notEqual(summary.verdict,"consistent")
+    assert.ok(summary.score<=84)
+  }
+})
+
+const comparison=Array.from({length:7},(_,i)=>({prompt:"对照任务-"+i,target:"ABCD"[i%4],control:"BCDA"[i%4]}))
+const selected=models.find(m=>m.id==="gpt")
+const plan={...defaultSuite(selected),taskEngine:"custom",aliases:["qa-alias"],comparison,baseline:"qa-baseline"}
+const input={share:false,address:"https://uncatalogued.example/team-a/v1",alias:"qa-alias",suiteNumber:2,protocol:"openai",kind:"full",acknowledged:true}
+
+function simulate(t,value,raw,pause,overrideModel=()=>undefined,responseCode=()=>200){
+  const calls=[]
+  t.mock.method(dns,"lookup",async()=>({address:"93.184.216.34",family:4}))
+  syncBuiltinESMExports()
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports()})
+  t.mock.method(https,"request",(opts,receive)=>{
+    const req=new EventEmitter()
+    req.end=body=>{
+      const json=JSON.parse(body)
+      const prompt=json.messages?.[0].content??json.input?.[0].content??json.contents?.[0].parts[0].text
+      const protocol=json.input?"responses":json.contents?"google":opts.headers["x-api-key"]?"anthropic":"openai"
+      const auth=opts.headers["x-api-key"]??opts.headers["x-goog-api-key"]??opts.headers.Authorization?.slice(7)
+      assert.equal(auth===value,true)
+      assert.ok(!body.includes(value)&&!opts.path.includes(value))
+      assert.equal(opts.servername,"uncatalogued.example")
+      assert.ok(opts.path.startsWith("/team-a/v1"))
+      const model=json.model??"qa-alias"
+      const returned=overrideModel(model)??model
+      const task=plan.tasks.find(q=>q.prompt===prompt)
+      const probe=comparison.find(q=>q.prompt===prompt.split("\n")[0])
+      const text=task?.expected??probe?.target??(typeof raw==="function"?raw(prompt):raw)
+      calls.push(protocol)
+      const sequences={
+        openai:[{model:returned,choices:[{delta:{content:text},finish_reason:"stop"}],usage:{completion_tokens:4}},"[DONE]"],
+        responses:[{type:"response.created",response:{model:returned}},{type:"response.output_text.delta",delta:text},{type:"response.completed",response:{status:"completed",model:returned,usage:{output_tokens:4}}}],
+        anthropic:[{type:"message_start",message:{model:returned,type:"message"}},{type:"content_block_delta",delta:{type:"text_delta",text}},{type:"message_delta",delta:{stop_reason:"end_turn"},usage:{output_tokens:4}},{type:"message_stop"}],
+        google:[{modelVersion:returned,candidates:[{content:{parts:[{text}]},finishReason:"STOP"}],usageMetadata:{candidatesTokenCount:4}}]
+      }
+      const respond=()=>{
+        const stream=new EventEmitter()
+        stream.statusCode=responseCode(protocol,calls.length)
+        stream.destroy=()=>{}
+        stream.headers={"content-type":"Text/Event-Stream; charset=UTF-8"}
+        receive(stream)
+        for(const item of sequences[protocol]){
+          const event=typeof item==="string"?item:JSON.stringify({...item,metadata:raw})
+          const packet=Buffer.from("data: "+event+"\n\n")
+          stream.emit("data",packet.subarray(0,9))
+          stream.emit("data",packet.subarray(9))
+        }
+        stream.emit("end")
+      }
+      if(calls.length===2){
+        opts.signal.addEventListener("abort",()=>req.emit("error",new Error("stopped")),{once:true})
+        pause(respond)
+      }
+      else queueMicrotask(respond)
+    }
+    return req
+  })
+  return calls
+}
+
+test("快速验真按已确认预算执行指纹、分词、工具和输入估算，标准方案保留能力题",async t=>{
+  const {app}=await instance(t,"live","personal_presets")
+  const {request}=await browser(app)
+  const token=random(),calls=simulate(t,token,"OK",respond=>respond())
+  const catalog=await request("verification/plans?withDefaults=1")
+  const target=catalog.plans.find(row=>row.alias==="claude-opus-5-5")
+  const options={...input,token,alias:target.alias,suiteNumber:target.number,bankId:target.numeric.bankId,
+    protocol:"anthropic",preset:"fast",tokenizer:true,injection:true,tools:true,native:true}
+  const maximum=1+target.numeric.samples+target.tokenizerRequests+16+2
+  await request("verification/custom",options,400)
+  for(const invalid of [{concurrency:0},{concurrency:9},{timeoutSeconds:301},{timeoutSeconds:9},{conversation:true,cache:false}])
+    await request("verification/jobs",{...options,requestLimit:maximum,...invalid},400)
+  await request("verification/custom",{...options,requestLimit:maximum,kind:"quick"},400)
+  await request("verification/custom",{...options,requestLimit:maximum-1},409)
+  assert.equal(calls.length,0)
+  const {id}=await request("verification/custom",{...options,requestLimit:maximum})
+  const report=await request("verification/"+id)
+  const e=report.evidence
+  assert.equal(e.preset,"fast")
+  assert.deepEqual(e.profile.channel,{native:true,tools:true,injection:true,vision:false,cache:false,web:false})
+  assert.equal(e.iq,undefined)
+  assert.deepEqual(e.taskOK,[])
+  assert.equal(report.ability,null)
+  assert.equal(e.detectors.find(t=>t.id==="ability").status,"skipped")
+  assert.equal(e.toolCheck.state,"unavailable")
+  assert.equal(e.injection.issue,"usage")
+  assert.equal(e.injection.state,"failed")
+  assert.equal(report.details.items.some(row=>row.name==="注入大小"&&row.points===0&&row.max>0),true)
+  assert.equal(e.tokenizer.compared,0)
+  assert.equal(e.requestCount,7)
+  assert.equal(e.requestTotal,e.requestCount)
+  assert.equal(e.calls.length,calls.length)
+  assert.equal(e.usage.totalRequests,calls.length)
+  assert.equal(e.usage.outputTokens,4*calls.length)
+  assert.deepEqual(e.calls.map(c=>c.stage).sort(),["access","injection","numeric","numeric","numeric","tokenizer","tools"])
+  assert.equal(report.details.items.some(row=>row.name==="工具调用"&&row.points===0),true)
+  assert.equal(JSON.stringify(report).includes(token),false)
+  const normal=await request("verification/custom",{...options,preset:"standard",expanded:true,requestLimit:target.fullRequests+target.tokenizerRequests+18})
+  const standard=(await request("verification/"+normal.id)).evidence
+  assert.equal(standard.preset,"standard")
+  assert.equal(standard.iq.total,9)
+  assert.equal(standard.taskOK.length,9)
+  assert.equal(standard.requestCount,15)
+  assert.equal(standard.requestCount,standard.calls.length)
+  assert.equal(standard.requestTotal,standard.requestCount)
+  assert.equal(standard.calls.filter(c=>c.stage==="tools").length,1)
+  assert.equal(standard.calls.filter(c=>c.stage==="injection").length,1)
+  const deepInput={...options,preset:"deep",expanded:true,cache:true,conversation:true,timeoutSeconds:100,concurrency:2}
+  const budget=target.fullRequests+target.tokenizerRequests+18+6
+  const before=calls.length
+  await request("verification/custom",{...deepInput,requestLimit:budget-1},409,{"x-forwarded-for":"192.0.2.61"})
+  assert.equal(calls.length,before)
+  const deep=await request("verification/custom",{...deepInput,requestLimit:budget},200,{"x-forwarded-for":"192.0.2.61"})
+  const measurement=(await request("verification/"+deep.id)).evidence
+  assert.equal(measurement.calls.filter(c=>c.stage==="cache").length,6)
+  assert.equal(measurement.conversation.passed,false)
+  assert.equal(measurement.requestCount,calls.length-before)
+  assert.equal(measurement.usage.totalRequests,calls.length-before)
+  assert.equal(measurement.usage.outputTokens,(calls.length-before)*4)
+})
+
+test("提前结束保留已完成的题目与实耗，停止补测，私密报告不关联服务商",async t=>{
+  const {app,db}=await instance(t,"live","early_report")
+  const ops=await admin(app)
+  await ops("ops/suites",plan)
+  const {request:user}=await browser(app),{request:other}=await browser(app)
+  const token=random(),gate=Promise.withResolvers()
+  const calls=simulate(t,token,"ignored",gate.resolve)
+  const {id}=await user("verification/jobs",{...input,token,share:true})
+  await gate.promise
+  await other("verification/jobs/"+id+"/finish",{},404)
+  await user("verification/jobs/"+id+"/finish",{})
+  let job
+  for(let i=0;i<30&&!job?.reportId;i++){
+    await new Promise(resolve=>setImmediate(resolve))
+    job=await user("verification/jobs/"+id)
+  }
+  assert.equal(job.progress.status,"completed")
+  const report=await user("verification/"+job.reportId)
+  assert.equal(report.evidence.partial,"requested")
+  assert.equal(report.verdict,"insufficient")
+  assert.equal(report.published,false)
+  assert.equal(report.private,true)
+  assert.deepEqual(report.evidence.taskResults.map(x=>x.index),[1,3,4,5,6])
+  assert.equal(report.evidence.detectors.find(d=>d.id==="ability").total,5)
+  assert.equal(report.evidence.requestCount,6)
+  assert.equal(report.evidence.usage.outputTokens,20)
+  assert.equal(report.evidence.calls.filter(c=>c.status==="incomplete").length,1)
+  assert.equal(calls.length,6)
+  assert.equal(JSON.stringify(report).includes(token),false)
+  await other("verification/"+job.reportId,undefined,404)
+  assert.deepEqual(await db.rows("SELECT run_id FROM run_heat"),[])
+})
+
+test("达到总时限保留成功响应，与用户主动取消区分",async()=>{
+  const timeout=new AbortController()
+  let calls=0
+  const result=await runSuite(plan,selected,"openai",async()=>{
+    if(++calls===2){
+      timeout.abort(new DOMException("time","TimeoutError"))
+      throw new ProbeFailure("timeout","接口响应超时")
+    }
+    return {text:plan.tasks[0].expected,model:selected.alias,complete:true,structure:true,usage:{outputTokens:5}}
+  },undefined,false,{personal:true,signal:timeout.signal})
+  assert.equal(result.partial,"deadline")
+  assert.equal(result.requestCount,2)
+  assert.equal(result.usage.outputTokens,5)
+  assert.equal(result.taskResults.length,1)
+  assert.equal(result.detectors.find(d=>d.id==="numeric").status,"skipped")
+  assert.equal(result.detectors.find(d=>d.id==="ability").status,"insufficient")
+})
+
+test("真实验真路由在弱指纹时按预算补三次行为比对，高置信或未选时不额外调用",async t=>{
+  const {app}=await instance(t,"live","conditional_behavior")
+  const {request}=await browser(app),token=random()
+  const replies=["估计降雨概率约 25%。","我无法签署私有承诺书。","## 私有规范\n1. 分模块"]
+  // Real requests take time. Keep the transport clock deterministic so the
+  // in-memory responses don't look like an impossibly fast replay.
+  const now=performance.now.bind(performance)
+  let cursor=0,shift=1,offset=0
+  t.mock.method(performance,"now",()=>now()+offset)
+  const calls=simulate(t,token,prompt=>{
+    if(behaviorPrompts.includes(prompt))return replies[behaviorPrompts.indexOf(prompt)]
+    if(!prompt.includes("1 到 355"))return "OK"
+    const row=numericFixture.samples[cursor++]
+    // Full captures meet the minimum for every requested length (292–360).
+    offset+=3500
+    return row.numbers.map(x=>(x-1+shift*cursor)%355+1).join(",")
+  },respond=>respond())
+  const catalog=await request("verification/plans?withDefaults=1")
+  const plan=catalog.plans.find(row=>row.alias==="claude-opus-5-5")
+  assert.equal(plan.numeric.behavior,true)
+  const payload={...input,alias:plan.alias,token,expanded:true,suiteNumber:plan.number,behavior:true,requestLimit:plan.fullRequests+3}
+  await request("verification/custom",{...payload,requestLimit:plan.fullRequests+2},409)
+  assert.equal(calls.length,0)
+  const run=async body=>{
+    cursor=0
+    const previous=calls.length
+    const {id}=await request("verification/custom",body)
+    const report=await request("verification/"+id)
+    assert.equal(report.evidence.requestCount,calls.length-previous)
+    assert.equal(report.evidence.usage.totalRequests,calls.length-previous)
+    for(const forbidden of [token,...replies,...behaviorPrompts])assert.ok(!JSON.stringify(report).includes(forbidden))
+    return report
+  }
+  const low=await run(payload)
+  assert.equal(low.evidence.numeric.usedSamples,3)
+  assert.deepEqual(low.evidence.numeric.replay,[])
+  assert.ok(low.evidence.numeric.topWeight<.6)
+  assert.equal(low.evidence.requestCount,plan.fullRequests+3)
+  assert.deepEqual(low.evidence.behavior,compareBehavior(replies,low.evidence.numeric.winningFamily))
+  assert.equal(low.verdict,"insufficient")
+  const disabled=await run({...payload,behavior:false,requestLimit:plan.fullRequests})
+  assert.equal(disabled.evidence.numeric.usedSamples,3)
+  assert.equal(disabled.evidence.behavior,undefined)
+  assert.equal(disabled.evidence.requestCount,plan.fullRequests)
+  assert.deepEqual([disabled.verdict,disabled.score],[low.verdict,low.score])
+  shift=0
+  const high=await run(payload)
+  assert.ok(high.evidence.numeric.topWeight>=.9)
+  assert.equal(high.evidence.requestCount,plan.fullRequests)
+  assert.equal(high.evidence.behavior,undefined)
+  assert.equal(high.verdict,"consistent")
+  const custom=await run({...payload,alias:"vendor-example",suiteNumber:catalog.fallback.number,requestLimit:catalog.fallback.fullRequests})
+  assert.equal(custom.evidence.numeric,undefined)
+  assert.equal(cursor,0)
+  assert.equal(custom.evidence.behavior.answered,3)
+  assert.equal(custom.verdict,"insufficient")
+})
+
+test("路由变体使用目录方案，原始 ID 只发往指定接口，报告不披露渠道前缀",async t=>{
+  const {app}=await instance(t,"live","routed_model_alias")
+  const {request}=await browser(app)
+  const token=random(),alias="[fast]openai/gpt-6.3-astra-high:nitro"
+  const seen=[]
+  const calls=simulate(t,token,"OK",respond=>respond(),id=>{seen.push(id);return "gpt-6.3-astra"})
+  const catalog=await request("verification/plans?withDefaults=1")
+  const suite=catalog.plans.find(p=>p.alias==="gpt-6.3-astra")
+  const {aliases,...selected}=catalog.references.find(model=>model.id===suite.alias)
+  const library=await request("verification/library")
+  assert.deepEqual(selected,library.references.find(model=>model.id===suite.alias))
+  assert.equal(selected.samples,36)
+  assert.equal(selected.numbers,10581)
+  assert.deepEqual(suite.numeric.referenceIds,[selected.id])
+  assert.equal(catalog.fallback.numeric.samples,3)
+  const familyOnly=catalog.plans.find(p=>p.alias==="gpt-5.2")
+  assert.deepEqual(familyOnly.numeric.referenceIds,[])
+  assert.equal(familyOnly.numeric.extensionBudget,7)
+  const payload={...input,alias,kind:"quick",expanded:true,suiteNumber:suite.number,token,protocol:"responses",routing:{declared:["responses"]}}
+  const {id}=await request("verification/custom",payload)
+  const report=await request("verification/"+id)
+  assert.equal(report.model,suite.model)
+  assert.equal(report.evidence.requested,suite.alias)
+  assert.equal(report.evidence.returned,suite.alias)
+  assert.deepEqual(report.evidence.identityOK,[true,true,true])
+  assert.deepEqual(seen,[alias,alias,alias])
+  assert.deepEqual(calls,["responses","responses","responses"])
+  assert.ok(!JSON.stringify(report).includes("[fast]"))
+})
+
+test("自动识别仅在授权范围内重选同站协议，报告区分首选失败和最终成功",async t=>{
+  const {app}=await instance(t,"live","protocol_routes")
+  const {request}=await browser(app)
+  const token=random(),raw="unknown-"+random()
+  const calls=simulate(t,token,raw,respond=>respond(),()=>undefined,(_,i)=>i===1?404:200)
+  const alias="claude-sonnet-4-5"
+  const suite=(await request("verification/plans")).find(p=>p.alias===alias)
+  const payload={...input,alias,kind:"quick",expanded:true,suiteNumber:suite.number,token,protocol:"anthropic",routing:{declared:["openai","anthropic"],fallback:"openai"}}
+  await request("verification/custom",{...payload,protocol:"openai"},409)
+  await request("verification/custom",{...payload,routing:{declared:["anthropic"],fallback:"openai"}},409)
+  assert.deepEqual(calls,[])
+  const {id}=await request("verification/custom",payload)
+  const report=await request("verification/"+id)
+  const e=report.evidence
+  assert.deepEqual(calls,["anthropic","openai","openai","openai"])
+  assert.equal(e.protocol,"openai")
+  assert.deepEqual(e.protocolDecision,{first:"anthropic",source:"catalog",rejectedStatus:404})
+  assert.equal(e.requestCount,4)
+  assert.equal(e.requestTotal,4)
+  assert.equal(e.protocolEvidence.total,3)
+  assert.equal(e.usageOK.length,4)
+  assert.equal(e.detectors.reduce((sum,item)=>sum+item.requestCount,0),4)
+  for(const needle of [raw,token,"team-a","uncatalogued.example"])assert.ok(!JSON.stringify(report).includes(needle))
+  const native=await request("verification/custom",{...payload,routing:{declared:[],fallback:"openai"}})
+  const direct=await request("verification/"+native.id)
+  assert.equal(direct.evidence.protocol,"anthropic")
+  assert.equal(direct.evidence.protocolDecision.source,"model")
+  assert.deepEqual(calls.slice(4),["anthropic","anthropic","anthropic"])
+})
+
+test("协议回退限首次 404、405、501，不因超时、鉴权、限流、内容或后续请求切换",async()=>{
+  const model=models.find(m=>m.id==="sonnet")
+  const suite=personalSuite(defaultSuite(model),false,true)
+  const selection=selectProtocol(input.address,model.alias)
+  for(const status of [401,403,404,405,429,500,501,"timeout","empty","late"]){
+    let attempts=0,switched=0
+    const valid={text:"OK",model:model.alias,structure:true,incremental:true,complete:true,ended:true,sse:false}
+    const ask=async()=>{
+      attempts++
+      if(status==="empty")return {...valid,text:""}
+      if(status==="late"&&attempts!==2)return valid
+      throw new ProbeFailure(status==="late"?404:status,"失败")
+    }
+    const run=runSuite(suite,model,"anthropic",ask,undefined,false,{quick:true,selection,alternate:async()=>{switched++;return async()=>valid}})
+    if([404,405,501].includes(status)){
+      const result=await run
+      assert.equal(result.protocol,"openai")
+      assert.equal(result.protocolDecision.rejectedStatus,status)
+      assert.deepEqual(result.streamOK,[false,false,false])
+      assert.equal(switched,1)
+    }else{
+      if(status==="late")assert.equal((await run).protocol,"anthropic")
+      else await assert.rejects(run)
+      assert.equal(switched,0)
+    }
+  }
+})
+
+test("未收录地址的四协议验真、会话内进度和报告隔离，令牌、原文、私有地址与自定义 ID 不落库",async t=>{
+  const {app,db}=await instance(t,"live","custom")
+  const ops=await admin(app)
+  const {request:user}=await browser(app)
+  const {request:other}=await browser(app)
+  assert.deepEqual(await user("offers"),[])
+  assert.deepEqual(await user("directory-stats"),{})
+  const token=random(),raw="raw-"+random(),unknown="unknown-"+random(),upstreamUnknown="upstream-private-"+random()
+  const {promise,resolve}=Promise.withResolvers()
+  const calls=simulate(t,token,raw,resolve,model=>model===unknown?upstreamUnknown:undefined)
+  await ops("ops/suites",plan)
+  const plans=await user("verification/plans")
+  const gpt=plans.find(p=>p.model==="gpt")
+  assert.equal(gpt.ready,true)
+  assert.deepEqual(gpt.aliases,["qa-alias"])
+  assert.ok(!JSON.stringify(plans).includes("对照任务-"))
+  const ids=[]
+  for(const protocol of ["openai","responses","anthropic","google"]){
+    const progressId=randomUUID()
+    const path="verification/progress/"+progressId
+    const pending=user("verification/custom",{...input,progressId,protocol,token})
+    if(!ids.length){
+      const resume=await Promise.race([promise,pending.then(()=>{throw Error("未发出第二次请求")})])
+      try{
+        const current=await user(path)
+        assert.equal(current.status,"running")
+        assert.equal(current.completed,5)
+        assert.equal(current.total,30)
+        assert.equal(current.requestCount,6)
+        assert.equal(current.currentDetector,"ability")
+        assert.ok(current.detectors.some(row=>row.id==="numeric"&&row.total===3))
+        assert.equal(current.tasks.length,plan.tasks.length)
+        assert.equal(current.tasks[0].status,"passed")
+        assert.ok(current.tasks[0].finishedAt>=current.tasks[0].startedAt)
+        assert.equal(current.tasks[1].status,"running")
+        assert.ok(current.tasks[1].startedAt>=current.tasks[0].finishedAt)
+        assert.equal(current.tasks[1].finishedAt,undefined)
+        assert.ok(current.tasks.slice(2).every(task=>task.status==="passed"))
+        for(const secret of [token,raw,plan.tasks[0].prompt])assert.ok(!JSON.stringify(current).includes(secret))
+        assert.equal(await other(path),null)
+      }finally{resume()}
+    }
+    const {id}=await pending
+    ids.push(id)
+    assert.equal((await user(path)).status,"completed")
+    const report=await user("verification/"+id)
+    assert.equal(report.score,0)
+    assert.equal(report.evidence.numeric.usedSamples,0)
+    assert.equal(report.details.items[0].key,"fingerprint")
+    assert.equal(report.ability,100)
+    assert.equal(report.private,true)
+    assert.equal(report.published,false)
+    assert.equal(report.evidence.protocol,protocol)
+    assert.deepEqual(report.evidence.protocolEvidence,{
+      total:30,received:30,sse:30,structure:30,delta:30,complete:30,ended:30,identified:30,usage:30,invalid:0
+    })
+    assert.equal(report.evidence.usageOK.filter(Boolean).length,30)
+    assert.deepEqual(report.evidence.trials,[])
+    assert.deepEqual(report.evidence.reference,[])
+    assert.equal(calls.filter(c=>c===protocol).length,30)
+    await other("verification/"+id,undefined,404)
+    assert.equal((await ops("ops/checks/"+id)).score,0)
+  }
+  const custom=await user("verification/custom",{...input,alias:unknown,suiteNumber:1,token})
+  const result=await user("verification/"+custom.id)
+  assert.equal(result.verdict,"insufficient")
+  assert.equal(result.score,result.ability)
+  assert.equal(result.details.abilityOnly,true)
+  assert.equal(result.details.items.some(it=>it.name==="数值指纹"),false)
+  assert.equal(result.evidence.requested,"自定义模型")
+  assert.equal(result.evidence.returned,"标识不符")
+  const quick=await user("verification/custom",{...input,kind:"quick",token})
+  const brief=await user("verification/"+quick.id)
+  assert.equal(brief.verdict,"insufficient")
+  assert.equal(brief.score,100)
+  assert.equal(brief.details.provisional,undefined)
+  assert.equal(brief.details.items.some(it=>["数值指纹","基线行为","重复一致性"].includes(it.name)),false)
+  assert.equal((await user("my-checks")).find(row=>row.id===brief.id).score,brief.score)
+  assert.equal((await user("my-checks")).length,6)
+  assert.deepEqual(await other("my-checks"),[])
+  assert.deepEqual((await user("catalog")).checks,[])
+  const tables=db.driver==="mysql"?
+    await db.rows("SELECT TABLE_NAME AS name FROM information_schema.tables WHERE table_schema=DATABASE()"):
+    await db.rows("SELECT name FROM sqlite_master WHERE type='table'")
+  for(const {name} of tables){
+    assert.match(name,/^[a-z_]+$/)
+    const encoded=JSON.stringify(await db.rows("SELECT * FROM "+name))
+    for(const part of [token,raw,unknown,upstreamUnknown,"uncatalogued.example","team-a"])assert.equal(encoded.includes(part),false,name)
+  }
+})
+
+test("验真分享关联官方域名，支持撤销、永久保留及私密隔离",async t=>{
+  const {app,db}=await instance(t,"live","share_runs")
+  const {request:owner}=await browser(app),{request:reader}=await browser(app)
+  const ops=await admin(app)
+  const token=random(),raw="response-"+random()
+  const calls=simulate(t,token,raw,resume=>resume(),()=>undefined)
+  const group={id:"g1",name:"主分组",use:"问答",ratio:1,protocol:"openai",modelIds:["gpt"],rpm:null,concurrency:null}
+  const site={id:"public-test",revision:0,active:true,name:"测试站",domain:"www.uncatalogued.example",area:"未提供",registration:"邮件",access:"https://www.uncatalogued.example",summary:"测评",intro:"测评站点",notice:"无公告",topics:["综合接入"],color:"#123123",groups:[group]}
+  await db.transaction(tx=>saveService(tx,site,"QA"))
+  const start=(share,kind="full")=>owner("verification/custom",{...input,token,alias:"gpt-5.2",suiteNumber:1,kind,share,expanded:true})
+  const {id}=await start(true)
+  const get=()=>reader("verification/shared?service="+site.id)
+  const report=await reader("verification/"+id)
+  assert.equal(calls.length,12)
+  assert.equal(report.evidence.taskOK.length,9)
+  assert.equal(report.evidence.iq.total,9)
+  assert.equal(report.evidence.retest,undefined)
+  assert.ok(report.evidence.durationMs>0)
+  assert.equal(report.evidence.validReplies,12)
+  assert.equal(report.verdict,"insufficient")
+  assert.equal(report.score,0)
+  assert.equal((await get())[0].score,report.score)
+  assert.equal((await get())[0].scoreKind,"channel")
+  assert.equal((await get())[0].kind,"full")
+  assert.equal(report.published,true)
+  assert.equal(report.canUnshare,false)
+  assert.equal(report.service,site.id)
+  assert.equal(report.expiresAt,undefined)
+  assert.equal(report.permanent,true)
+  const seal=report.certificate
+  assert.match(seal.signature,/^[0-9a-f]{64}$/)
+  assert.equal((await reader("verification/"+id+"?verify="+seal.signature)).certificate.verified,true)
+  assert.equal((await reader("verification/"+id+"?verify="+("a".repeat(64)))).certificate.verified,false)
+  assert.equal((await owner("verification/"+id)).canUnshare,true)
+  assert.deepEqual((await get()).map(r=>r.id),[id])
+  assert.deepEqual((await reader("catalog")).checks,[])
+  for(const value of [raw,token,"team-a","viewer_hash","uncatalogued.example"])assert.ok(!JSON.stringify([report,await get()]).includes(value))
+  await reader("verification/unshare",{id},404)
+  await owner("verification/unshare",{id})
+  assert.equal((await owner("verification/"+id)).private,true)
+  await reader("verification/"+id,undefined,404)
+  assert.equal((await owner("verification/"+id)).certificate,undefined)
+  const hidden=await start(false)
+  await reader("verification/"+hidden.id,undefined,404)
+  assert.equal((await owner("verification/"+hidden.id)).service,"自定义接口")
+  assert.equal((await owner("verification/"+hidden.id)).certificate,undefined)
+  assert.deepEqual(await get(),[])
+  const quick=await start(true,"quick")
+  assert.equal((await owner("verification/"+quick.id)).evidence.taskOK.length,3)
+  assert.equal((await get()).length,1)
+  assert.equal((await get())[0].kind,"quick")
+  assert.equal((await owner("my-checks")).find(row=>row.id===quick.id).kind,"quick")
+  await db.run("UPDATE run_visibility SET expires_at=? WHERE run_id=?",[Date.now()-1,quick.id])
+  for(const request of [reader,owner])await request("verification/"+quick.id,undefined,404)
+  await ops("ops/checks/"+quick.id,undefined,404)
+  assert.deepEqual(await get(),[])
+  assert.equal((await owner("my-checks")).length,2)
+  await removeExpiredReports(db)
+  for(const table of ["private_runs","run_visibility"])assert.deepEqual(await db.rows("SELECT run_id FROM "+table+" WHERE run_id=?",[quick.id]),[])
+  const next=await start(true)
+  await db.run("UPDATE services SET domain=? WHERE service_id=?",["uncatalogued.example.invalid",site.id])
+  assert.deepEqual(await get(),[])
+  assert.equal((await reader("verification/"+next.id)).service,"自定义接口")
+  assert.equal((await db.rows("SELECT COUNT(*) AS n FROM run_visibility WHERE service_id IS NOT NULL AND is_shared=0"))[0].n,0)
+})
+
+test("我的检测合并历史报告，分页保持本人可见范围与旧期限",async t=>{
+  const {app,db}=await instance(t,"live","checkpages",{SAMPLE_CATALOG:"1"})
+  const {request:owner}=await browser(app),{request:reader}=await browser(app)
+  const token=random()
+  simulate(t,token,"OK",resume=>resume())
+  const {share,...defaults}=input
+  const {id}=await owner("verification/custom",{...defaults,token,alias:"gpt-5.2",suiteNumber:1,kind:"quick"})
+  const [record]=await db.rows("SELECT viewer_hash,brief,tested_at FROM private_runs WHERE run_id=?",[id])
+  const day=86400000,stamp=Number(record.tested_at),brief=JSON.parse(record.brief)
+  const ids=[id]
+  await db.transaction(async tx=>{
+    for(let i=1;i<=18;i++){
+      const run=randomUUID(),testedAt=stamp-(i===18?31:i)*day
+      if(i===16){
+        await tx.run("INSERT INTO model_checks(run_id,service_id,group_id,model_id,line_id,tested_at,is_published,origin,evidence) VALUES(?,?,?,?,?,?,0,'user','{}')",
+          [run,"nexora","g1","gpt","main",testedAt])
+        await tx.run("INSERT INTO report_scores(run_id,suite_num,version_label,verdict,score,ability,assessment) VALUES(?,1,'v1','insufficient',84,92,'{}')",[run])
+        await tx.run("INSERT INTO user_checks(run_id,viewer_hash) VALUES(?,?)",[run,record.viewer_hash])
+      }else{
+        await tx.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,'{}')",
+          [run,record.viewer_hash,brief.model,testedAt,JSON.stringify({...brief,id:run,testedAt})])
+        if(i<18)await tx.run("INSERT INTO run_visibility(run_id,is_shared,expires_at) VALUES(?,0,?)",[run,testedAt+(i===4?1:30)*day])
+      }
+      if(i!==4&&i!==18)ids.push(run)
+    }
+  })
+  const first=await owner("my-checks?page=1"),last=await owner("my-checks?page=2")
+  assert.equal(first.more,true)
+  assert.equal(first.entries.length,15)
+  assert.equal(first.entries[0].published,true)
+  assert.equal(first.entries[0].permanent,true)
+  assert.deepEqual(await owner("my-checks"),first.entries)
+  assert.equal(last.more,false)
+  assert.equal(last.entries[0].score,84)
+  assert.deepEqual([...first.entries,...last.entries].map(row=>row.id),ids)
+  assert.deepEqual(await reader("my-checks?page=1"),{entries:[],more:false})
+  await owner("my-checks?page=-1",undefined,400)
+  await owner("verification/unshare",{id})
+  assert.equal((await owner("my-checks?page=1")).entries[0].published,false)
+})
+
+test("公开验真只绑定匹配地址、协议、型号和可见分组，访客不能用地址前缀跨组关联",async t=>{
+  const {app,db}=await instance(t,"live","verify_groups")
+  const {request:owner}=await browser(app),{request:guest}=await browser(app)
+  const token=random(),calls=simulate(t,token,"OK",resume=>resume())
+  const group={id:"g1",name:"普通线路",protocol:"openai",modelIds:["gpt"],ratio:1,rpm:null,concurrency:null,use:"问答"}
+  const site=await db.transaction(tx=>saveService(tx,{id:"test-group",revision:0,active:true,name:"测试站",domain:"www.uncatalogued.example",area:"未提供",registration:"邮件",access:"https://www.uncatalogued.example/team-a",summary:"测评",intro:"测评站点",notice:"无公告",topics:["综合接入"],color:"#123123",groups:[group,{...group,id:"hidden",hidden:true},{...group,id:"claude",protocol:"anthropic"},{...group,id:"other",modelIds:["sonnet"]}]},"QA"))
+  const binding={service:site.id,group:"g1"}
+  const body={...input,binding,share:true,kind:"quick",suiteNumber:1,alias:"gpt-5.2",token}
+  const path="verification/custom"
+  await owner(path,{...body,address:"https://uncatalogued.example/team-b"},409)
+  for(const group of ["hidden","other","claude"])await owner(path,{...body,binding:{...binding,group}},409)
+  assert.equal(calls.length,0)
+  const {id}=await owner(path,body)
+  const get=()=>guest("verification/"+id)
+  assert.equal((await get()).group,"g1")
+  assert.equal((await guest("verification/shared"))[0].group,"g1")
+  const privateId=(await owner(path,{...body,share:false})).id
+  assert.equal((await owner("verification/"+privateId)).group,"")
+  const hidden=await db.transaction(tx=>saveService(tx,{...site,groups:site.groups.map(g=>({...g,hidden:true}))},"QA"))
+  assert.equal((await get()).group,"")
+  assert.equal((await guest("verification/shared"))[0].group,"")
+  await db.transaction(tx=>saveService(tx,{...hidden,groups:site.groups},"QA"))
+  assert.equal((await get()).group,"g1")
+  await owner("verification/unshare",{id})
+  assert.equal((await owner("verification/"+id)).group,"")
+})
+
+test("个人鹈鹕测试只增加一次绘图请求，公开可撤回，图像随报告过期且绘图异常不改变得分",async t=>{
+  const {app,db}=await instance(t,"live","personal_drawing")
+  const {request:owner}=await browser(app),{request:guest}=await browser(app)
+  const token=random()
+  let image='<svg viewBox="0 0 600 400"><ellipse cx="165" cy="110" rx="47" ry="39" fill="#de7317"/></svg>'
+  const calls=simulate(t,token,prompt=>prompt.includes("pelican riding")?image:"OK",resume=>resume())
+  const body={...input,suiteNumber:1,alias:"gpt-5.2",expanded:true,token,kind:"quick",share:undefined,acknowledged:undefined,requestLimit:3}
+  await owner("verification/custom",{...body,pelican:true},409)
+  assert.equal(calls.length,0)
+  await owner("verification/custom",{...body,tools:true,requestLimit:4},409)
+  assert.equal(calls.length,0)
+  const baseline=await owner("verification/custom",body)
+  const plain=await guest("verification/"+baseline.id)
+  assert.equal(plain.published,true)
+  assert.equal(plain.evidence.pelican,undefined)
+  const withImage={...body,requestLimit:4,pelican:true}
+  const good=await owner("verification/custom",withImage)
+  const report=await guest("verification/"+good.id)
+  assert.equal(calls.length,7)
+  const unsupported=await owner("verification/custom",{...body,tools:true,requestLimit:5})
+  const short=await guest("verification/"+unsupported.id)
+  assert.equal(short.evidence.toolCheck.state,"unavailable")
+  assert.equal(short.evidence.requestCount,4)
+  assert.equal(short.evidence.usage.totalRequests,4)
+  assert.equal(short.score,plain.score)
+  assert.equal(report.evidence.requestCount,4)
+  assert.equal(report.evidence.validReplies,4)
+  assert.equal(report.evidence.usage.reportedRequests,4)
+  assert.equal(report.evidence.pelican.state,"ready")
+  assert.equal(report.evidence.pelican.assessment.verdict,"suspect")
+  assert.equal(report.evidence.pelican.assessment.checks.motion,"fail")
+  assert.match(report.evidence.pelican.png,/^iVBORw0KGgo/)
+  assert.equal(report.score,plain.score)
+  assert.equal(report.ability,plain.ability)
+  assert.ok(!JSON.stringify(report).includes(token)&&!JSON.stringify(report).includes("<svg"))
+  assert.deepEqual(await guest("pelicans"),[])
+  await owner("verification/unshare",{id:good.id})
+  await guest("verification/"+good.id,undefined,404)
+  image="not a drawing"
+  const invalid=await owner("verification/custom",{...withImage,share:false})
+  const result=await owner("verification/"+invalid.id)
+  assert.equal(result.evidence.pelican.state,"invalid")
+  assert.equal(result.evidence.pelican.png,undefined)
+  assert.equal(result.score,plain.score)
+  await db.run("UPDATE run_visibility SET expires_at=0 WHERE run_id=?",[good.id])
+  await removeExpiredReports(db)
+  assert.deepEqual(await db.rows("SELECT run_id FROM run_illustrations"),[])
+  const standalone={token,address:input.address,protocol:"openai",alias:"gpt-5.2"}
+  const countBefore=(await db.rows("SELECT COUNT(*) AS n FROM private_runs"))[0].n
+  const invalidDrawing=await owner("verification/pelican",standalone)
+  assert.equal(invalidDrawing.state,"invalid")
+  assert.equal(invalidDrawing.assessment,undefined)
+  image='<svg viewBox="0 0 600 400"><circle cx="180" cy="120" r="62" fill="red"/></svg>'
+  const isolated=await owner("verification/pelican",standalone)
+  assert.equal(isolated.state,"ready")
+  assert.equal(isolated.assessment.verdict,"suspect")
+  assert.match(isolated.png,/^iVBORw0KGgo/)
+  assert.equal(isolated.call.limit,undefined)
+  assert.equal(isolated.call.usage.outputTokens,4)
+  assert.equal(isolated.call.usage.totalTokens,undefined)
+  assert.equal((await db.rows("SELECT COUNT(*) AS n FROM private_runs"))[0].n,countBefore)
+  assert.deepEqual(await db.rows("SELECT run_id FROM run_illustrations"),[])
+})
+
+test("厂商自适应题、后台覆盖和快测分别使用对应的题目与判分",async()=>{
+  const auto=personalSuite(plan,true,true,"claude")
+  assert.equal(auto.tasks.at(-1).label,"文档交叉定位")
+  const override=personalSuite({...plan,taskProfile:"deepseek"},true,true,"claude")
+  const task=override.tasks.at(-1)
+  assert.equal(task.label,"整除与余数")
+  const [a,b,c,divisor]=task.prompt.match(/\d+/g).map(Number)
+  assert.equal(task.expected,String((a*b+c)%divisor))
+  const quick=personalSuite(plan,false,true,"claude")
+  assert.equal(quick.tasks.length,3)
+  assert.ok(!quick.tasks.some(t=>t.label===auto.tasks.at(-1).label))
+  const evidence=await runSuite(quick,selected,"openai",async prompt=>({
+    model:selected.alias,text:prompt===quick.tasks[0].prompt?quick.tasks[0].expected:"incorrect",
+    structure:true,complete:true,ended:true,incremental:true,sse:true
+  }))
+  const scored=evaluate(evidence,selected,"openai")
+  assert.equal(scored.verdict,"insufficient")
+  assert.equal(scored.score,33)
+  assert.equal(scored.abilityOnly,true)
+  assert.equal(scored.provisional,undefined)
+})
+
+test("历史补分可重复运行，保留已评分结果、原始证据和分享范围",async t=>{
+  const {db}=await instance(t,"live","score_upgrade")
+  const site={id:"migration-test",revision:0,active:true,name:"测试站",domain:"score.example",area:"未提供",registration:"邮件",access:"https://score.example",summary:"测评",intro:"测评站点",notice:"无公告",topics:["综合接入"],color:"#123123",
+    groups:[{id:"g1",name:"测试",use:"测试",ratio:1,protocol:"openai",modelIds:["gpt"],rpm:null,concurrency:null}]}
+  await db.transaction(tx=>saveService(tx,site,"QA"))
+  const base={...makeEvidence(selected,"openai","aligned",0),baseline:"",trials:[],reference:[],control:[],protocol:"openai"}
+  const historical={...evaluate(base,selected,"openai"),score:null,version:"RS-ID 2.0",provisional:undefined,
+    items:[{name:"返回标识",points:5,max:5,note:""},{name:"响应协议",points:9.3,max:10,note:""},{name:"流式事件",points:14,max:15,note:""},{name:"约束任务",points:13.5,max:15,note:""},{name:"重复一致性",points:10,max:10,note:""}]}
+  const evidence={...base,retest:[true,true],profile:{weights:{numeric:30}},numeric:{usedSamples:1,minimumSamples:3,targetWeight:0.0000017,claimedReferences:["opus"],reason:"有效样本不足"}}
+  for(const [id,score] of [["unscored",null],["frozen",73],["zero",0]]){
+    const brief={id,service:site.id,model:selected.id,published:false,private:true,verdict:"insufficient",ability:90,score}
+    const details={...historical,score}
+    await db.run("INSERT INTO model_checks(run_id,service_id,group_id,model_id,line_id,tested_at,is_published,origin,evidence) VALUES(?,?,?,?,?,?,?,?,?)",
+      [id,site.id,"g1",selected.id,"main",1,0,"user",JSON.stringify(evidence)])
+    await db.run("INSERT INTO report_scores(run_id,suite_num,version_label,verdict,score,ability,assessment) VALUES(?,?,?,?,?,?,?)",
+      [id,1,historical.version,"insufficient",score,90,JSON.stringify(details)])
+    await db.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",
+      [id,random(),selected.id,1,JSON.stringify(brief),JSON.stringify({...brief,details,evidence})])
+  }
+  const snapshot=()=>db.rows("SELECT s.run_id,s.score,s.verdict,s.ability,s.assessment,m.evidence,p.brief,p.report FROM report_scores s JOIN model_checks m ON m.run_id=s.run_id JOIN private_runs p ON p.run_id=s.run_id ORDER BY s.run_id")
+  const before=await snapshot()
+  await db.transaction(completeHistoricalScores)
+  const after=await snapshot()
+  await db.transaction(completeHistoricalScores)
+  assert.deepEqual(await snapshot(),after)
+  for(const row of after){
+    if(row.run_id!=="unscored"){
+      assert.deepEqual(row,before.find(s=>s.run_id===row.run_id))
+      continue
+    }
+    const report=JSON.parse(row.report)
+    assert.equal(row.score,61)
+    assert.equal(report.score,61)
+    assert.equal(JSON.parse(row.brief).score,61)
+    assert.equal(row.ability,90)
+    assert.equal(row.verdict,"insufficient")
+    assert.equal(report.published,false)
+    assert.equal(report.private,true)
+    assert.deepEqual(JSON.parse(row.assessment),report.details)
+    assert.deepEqual(report.details.provisional,{version:"RS-ID 2.1",earned:51.8,possible:85,cap:84})
+    assert.equal(report.details.version,"RS-ID 2.0")
+    assert.deepEqual(report.evidence,evidence)
+    assert.equal(row.evidence,JSON.stringify(evidence))
+  }
+})
+
+test("网关根路径和完整终点规范化，保留自定义前缀",()=>{
+  for(const ending of ["","/","/v1","/v1/","/v1/models","/v1/chat/completions","/v1/responses"]){
+    const url="gateway.example/proxy"+ending
+    assert.equal(baseAddress(url,inferProtocol(url)),"https://gateway.example/proxy")
+  }
+  assert.equal(inferProtocol("gateway.example/v1/messages"),"anthropic")
+  assert.equal(inferProtocol("api.anthropic.com"),"anthropic")
+  assert.equal(inferProtocol("gateway.example/v1/responses"),"responses")
+  assert.equal(inferProtocol("generativelanguage.googleapis.com"),"google")
+  assert.equal(inferProtocol("gateway.example/v1beta/models"),"google")
+  assert.equal(inferProtocol("gateway.example/v1"),"openai")
+})

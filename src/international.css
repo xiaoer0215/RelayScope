@@ -1,0 +1,110 @@
+.language-button,.ops-mast .language-button{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border:1px solid transparent;border-radius:.3rem;cursor:pointer;color:#495669}
+.language-button:hover,.language-button[data-popup-open],.ops-mast .language-button:hover{background:#fff5ef;color:var(--hot);border-color:#ffe3d4}
+.language-menu[data-slot]{width:min(332px,calc(100vw - 24px));background:white;padding:8px;gap:7px;border:1px solid var(--stroke);border-radius:9px;box-shadow:0 14px 42px #15233b1f,0 3px 10px #15233b0a;max-height:calc(100dvh - 80px);overflow:auto}
+.language-heading,.language-options a,.website-check,.website-check button,.website-pending,.account-tools,.account-tools label{display:flex;align-items:center;gap:7px}
+.language-heading{color:#707b8a;font-size:12px;font-weight:550;padding:6px 8px 10px;border-bottom:1px solid #eef0f3}
+.language-options{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.language-options a{min-height:36px;font-size:13px;line-height:1.35;padding:7px 9px;border-radius:.3rem;justify-content:space-between;color:#334155}
+.language-options a:hover{background:#f6f8fa}
+.language-options a[aria-current]{color:var(--hot);background:#fff3eb;font-weight:600}
+.language-options svg,.brand svg{flex:none}
+.brand>span{max-width:min(13em,19vw);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-block:3px}
+.mast-row>nav{min-width:0;overflow-x:auto;scrollbar-width:none}
+.mast-row>nav::-webkit-scrollbar{display:none}
+.mast-row>nav a{flex:none}
+.mast-row .header-actions{gap:clamp(8px,1.05vw,15px);margin-inline-start:auto;margin-inline-end:0}
+.mast-row .language-button{margin-inline:-4px}
+.mast-row>a:first-child,.mast-row .brand{min-width:0}
+html[dir=rtl] .mast-row .brand{justify-content:flex-end}
+@media(min-width:971px){
+  .mast-row>a:first-child{flex-shrink:0}
+  html:lang(zh) .mast-row{gap:clamp(16px,2.15vw,36px)}
+  html:lang(zh) .mast-row>nav{flex:1;justify-content:flex-start;gap:clamp(15px,1.6vw,23px)}
+}
+@media(min-width:971px) and (max-width:1199px){
+  html:lang(zh) .mast-row .demo{display:none}
+}
+.detected-profile>header img{object-fit:contain;flex-shrink:0;border-radius:.3rem}
+.detected-profile>header>div{min-width:0;overflow-wrap:anywhere}
+.search-band h1{height:auto;overflow-wrap:anywhere;text-wrap:balance;line-height:1.28}
+.search-band .wrap>h1,.search-band .wrap>p{margin-inline:auto;max-width:72%}
+.website-check{flex-wrap:wrap;gap:6px 12px;font-size:12px;color:#687386;min-height:27px;margin:7px 0}
+.website-pending svg,.website-check button:disabled svg{animation:website-wait 1.1s linear infinite}
+@keyframes website-wait{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.website-pending svg,.website-check button:disabled svg{animation:none}}
+.website-check button{justify-content:center;width:26px;height:26px;border-radius:.3rem;cursor:pointer}
+.website-check button:hover{color:var(--hot);background:var(--tint)}
+.website-check time{font-variant-numeric:tabular-nums}
+.website-sampling-note{flex-basis:100%;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.website-check .status-text{margin:0}
+.account-tools{font-size:13px;gap:12px;flex-wrap:wrap;color:#485567}
+.account-tools input{accent-color:var(--hot)}
+.account-tools .danger{margin-inline-start:auto}
+.ops-help,.seo-preview,.seo-preview p,.seo-preview strong,.ops-form label,.member-form label{overflow-wrap:anywhere}
+.seo-preview{border:1px solid var(--stroke);background:#fbfcfe}
+.seo-preview small{color:#3b655d}
+.seo-preview strong{color:#2548a7}
+.seo-preview p{margin:3px 0;color:#526078;line-height:1.65;font-size:13px}
+.crawl-page{padding-block:36px;color:var(--text);line-height:1.9}
+.crawl-page nav,.crawl-page p{margin-bottom:16px}
+.crawl-page h1{font-size:24px;font-weight:650}
+html:not(:lang(zh)) .mast-row>nav{gap:18px}
+html:not(:lang(zh)) .mast-row nav a{font-size:13px}
+html:not(:lang(zh)) .mast-row .demo{display:none}
+html:not(:lang(zh)) .mast-row{gap:21px}
+html:not(:lang(zh)) .bench-labels{height:auto;min-height:43px;padding-block:6px;line-height:1.3}
+html:not(:lang(zh)) .bench-labels :is(button,span){white-space:normal;overflow-wrap:anywhere;min-width:0;text-align:start}
+html:not(:lang(zh)) :is(.bench-title,.bench-tools,.bench-actions,.bottom-links,.identity-actions,.station-heading,.section-heading,.ops-heading,.ops-links,.ops-inline,.panel-actions,.panel-footer,.channel-card header,.service-selectors,.channel-note){flex-wrap:wrap;height:auto;row-gap:8px}
+html:not(:lang(zh)) .bench-item .now .status-text{white-space:normal;overflow-wrap:anywhere}
+html:not(:lang(zh)) .search-band h1{font-size:clamp(22px,2.1vw,34px)}
+html:not(:lang(zh)) :is(.search-band,.search-band>.wrap){height:auto;min-height:0}
+html:not(:lang(zh)) .search-band>.wrap{padding-block:30px 26px}
+html:not(:lang(zh)) .ops-nav a,html:not(:lang(zh)) .account-nav a{white-space:normal;height:auto;min-height:37px;padding-block:8px}
+html:not(:lang(zh)) [data-slot=button]{height:auto;min-height:32px;white-space:normal;line-height:1.35;padding-block:6px}
+html:not(:lang(zh)) :is(.test-wrap,.bench-table,.station,.member-panel,.ops,.rank-table,.account-layout){overflow-wrap:break-word}
+html[dir=rtl] input:is([name=domain],[type=url],[type=password],[type=email],[type=number]),html[dir=rtl] :is(code,pre,time,.brand,.domain,.timeline,.availability-chart,.channel-axis){direction:ltr;unicode-bidi:isolate}
+html[dir=rtl] .ops-return{margin-left:0;margin-right:auto}
+html[dir=rtl] :is(.lucide-chevron-right,.lucide-chevron-left,.lucide-arrow-right,.lucide-arrow-left){transform:scaleX(-1)}
+html[dir=rtl] :is(td,th,.ops-main,.bench-line,.account-layout){text-align:start}
+@media(max-width:1450px){
+  html:not(:lang(zh)) .mast-row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:50px 37px;height:auto;gap:0}
+  html:not(:lang(zh)) .mast-row>nav{grid-row:2;grid-column:1/-1;justify-content:flex-start}
+}
+html:not(:lang(zh)) :is(.station-nav .wrap,.lab-tabs){min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:thin;justify-content:flex-start;gap:20px;scroll-padding-inline:10px}
+html:not(:lang(zh)) :is(.station-nav .station-tab,.lab-tabs button){flex:none;padding-block:1px}
+html:not(:lang(zh)) :is(.station-tab,.lab-tabs button)[aria-current]:after{bottom:0}
+html:not(:lang(zh)) .bench-labels .sort-col{font-size:11.5px;gap:2px}
+html:not(:lang(zh)) .bench-labels .sort-col svg{width:12px}
+html:not(:lang(zh)) .bench-labels .sort-col span{word-break:normal;hyphens:auto}
+html:not(:lang(zh)) .mast-row nav a[aria-current]:after{bottom:0}
+@media(max-width:700px){
+ html:not(:lang(zh)) .lab-page .lab-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:4px;background:#f4f6f8;border:1px solid #e9edf2;border-radius:7px}
+ html:not(:lang(zh)) .lab-page .lab-tabs button{height:auto;min-height:34px;border-radius:.3rem;white-space:normal;font-size:12px;line-height:1.4;padding:5px 6px}
+ html:not(:lang(zh)) .lab-page .lab-tabs button[aria-current]{background:#fff;box-shadow:0 1px 3px #23375320}
+ html:not(:lang(zh)) .lab-page .lab-tabs button[aria-current]:after{display:none}
+ html:not(:lang(zh)) .station-nav .wrap{gap:17px;scrollbar-width:none;height:42px}
+}
+@media(max-width:1050px){
+  .mast-row .demo{display:none}
+  .search-band .wrap>h1,.search-band .wrap>p{max-width:92%}
+}
+@media(max-width:760px){
+  .brand>span{max-width:min(30vw,12rem)}
+  .mast-row .header-actions{gap:9px}
+  .mast-row .user-link span{display:none}
+  .search-band .wrap>h1,.search-band .wrap>p{max-width:100%}
+  html:not(:lang(zh)) .mast-row .primary-link{font-size:12px}
+  html:not(:lang(zh)) .mast-row>nav{gap:16px}
+  html:not(:lang(zh)) .search-band>.wrap{padding-block:20px 18px}
+  .ops-mast .wrap{gap:8px}
+  .ops-mast .ops-return{min-width:0;white-space:normal;text-align:center;font-size:12px}
+}
+@media(max-width:500px){
+  .mast-row .header-actions{gap:7px}
+  .mast-row .primary-link{max-width:35vw;height:auto;min-height:30px;white-space:normal;line-height:1.2;padding-block:4px}
+  .ops-mast .wrap>span:nth-child(2){display:none}
+  .ops-mast button:not(.language-button) span{display:none}
+  html:not(:lang(zh)) .mast-row .primary-link svg{display:none}
+  .account-tools label{width:100%}
+  .account-tools input{flex:none}
+}

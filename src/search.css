@@ -1,0 +1,71 @@
+.search-band{
+  position:relative;isolation:isolate;overflow:hidden;text-align:center;
+  border-bottom:1px solid #f5eae1;
+  background:radial-gradient(ellipse at 50% 12%,white 8%,#fffaf7 58%,#fff3e9 140%)
+}
+.search-band .wrap{padding:clamp(26px,2.4vw,37px) 0 clamp(24px,2vw,32px);position:relative}
+.search-band h1{font-size:clamp(32px,2.8vw,40px);letter-spacing:-1.1px;line-height:1.38;font-weight:720}
+.search-band h1 span{color:#ee5528;letter-spacing:-1.2px;font-weight:775}
+.search-band p{color:#616977;font-size:14px;line-height:1.65;margin-top:7px}
+.search-band .main-search{margin:20px auto 0;width:min(57vw,628px);height:51px;border-radius:7px;padding:4px 4px 4px 16px;background:#fff;box-shadow:0 4px 15px #a64c1d08,0 1px 3px #a64c1d08;border:1px solid #ebd6c8;gap:10px}
+.search-band .main-search input{font-size:14px}
+.search-band .main-search:focus-within{border-color:#ec8e63;box-shadow:0 0 0 3px #f3936222}
+.search-band .main-search [data-slot=button]{height:100%;width:78px;border-radius:5px;font-size:14px;letter-spacing:.3px}
+.search-band .hot{justify-content:center;margin-top:14px;gap:19px;color:var(--muted-text);font-size:12px}
+.search-band .hot button{font-size:12px;gap:6px}
+.model-routes{position:absolute;inset:0 auto 0 0;pointer-events:none;z-index:-1;width:min(33%,500px);mask-image:linear-gradient(to right,transparent 0%,#000 13%,#000 77%,transparent 99%);background:radial-gradient(#ffd9c2a8 1px,transparent 1.2px) 0 0/15px 15px}
+.model-routes>svg{display:block;width:100%;height:100%;opacity:.8}
+.model-routes span{position:absolute;display:grid;place-items:center;width:clamp(34px,3.3vw,48px);aspect-ratio:1/1;left:24%;top:59%;border:1px solid #f7e4d8;border-radius:23%;background:#fff;box-shadow:0 3px 13px #762c0c0d;transform:translate(-50%,-50%) rotate(8deg)}
+.model-routes span:nth-of-type(2){left:50%;top:31%;width:clamp(37px,3.6vw,52px);transform:translate(-50%,-50%) rotate(-8deg)}
+.model-routes span:nth-of-type(3){left:58%;top:77%;width:clamp(30px,2.85vw,41px)}
+.model-routes .model-icon{width:55%;height:55%}
+.model-routes.right{left:auto;right:0;transform:scaleX(-1)}
+.model-routes.right span:first-of-type{left:23%;top:30%;transform:translate(-50%,-50%) rotate(-8deg)}
+.model-routes.right span:nth-of-type(2){left:50%;top:58%;transform:translate(-50%,-50%) rotate(8deg)}
+.model-routes.right span:nth-of-type(3){left:16%;top:78%;transform:translate(-50%,-50%) rotate(8deg)}
+.model-routes.right img{transform:scaleX(-1)}
+@media(max-width:1150px){
+  .search-band .wrap{padding-block:27px 24px}
+  .search-band .main-search{margin-top:17px;height:48px}
+  .search-band .hot{margin-top:12px}
+  .model-routes span:nth-of-type(3){left:51%}
+}
+@media(max-width:900px){
+  .search-band h1{font-size:29px}
+  .search-band .wrap{padding-block:23px 20px}
+  .search-band p{font-size:13px}
+  .search-band .main-search{width:min(62vw,540px);height:45px}
+  .search-band .main-search [data-slot=button]{width:70px;font-size:13px}
+  .model-routes{width:30%}
+  .model-routes span:first-of-type{left:21%}
+  .model-routes span:nth-of-type(2){left:51%}
+  .model-routes span:nth-of-type(3){left:46%}
+}
+@media(max-width:710px){
+  .search-band .wrap{padding:18px 0 15px}
+  .search-band h1{font-size:25px}
+  .search-band p{font-size:12.5px;line-height:1.6;margin-top:4px}
+  .search-band .main-search{width:min(100%,510px);margin-top:15px;height:44px;padding-left:12px;gap:8px}
+  .search-band .main-search [data-slot=button]{width:62px}
+  .search-band .main-search>svg{width:17px}
+  .search-band .hot{gap:17px;margin-top:12px}
+  .search-band .hot>span,.model-routes span{display:none}
+  .model-routes{opacity:.55;width:22%;height:108px}
+  .model-routes>svg{opacity:.6}
+}
+@media(max-width:480px){
+  .search-band .wrap{padding-block:17px 14px}
+  .search-band h1{font-size:24px}
+  .search-band p{font-size:12px}
+  .search-band .hot{gap:6px;justify-content:space-between}
+  .search-band .hot button{font-size:11.5px;gap:4px}
+  .model-routes{width:16%;opacity:.36}
+  .search-band .main-search{margin-top:12px;height:42px;gap:6px;padding-left:10px}
+  .search-band .main-search [data-slot=button]{width:58px}
+}
+@media(max-width:365px){
+  .search-band h1{font-size:22px}
+  .search-band p,.search-band .hot button{font-size:10.5px}
+  .search-band .hot button img{width:12px;height:12px}
+  .search-band .main-search [data-slot=button]{width:51px;font-size:12px}
+}

@@ -1,0 +1,142 @@
+name: relayscope
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: relayscope
+      MYSQL_USER: relayscope
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - mysql_socket:/var/run/mysqld
+    secrets:
+      - mysql_root
+      - mysql_app
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+      start_period: 20s
+    networks: [internal]
+
+  app:
+    build: .
+    image: relayscope:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
+    security_opt:
+      - no-new-privileges=true
+    cap_drop: [ALL]
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-18878}:18878"
+    environment:
+      DATA_MODE: ${DATA_MODE:-live}
+      SAMPLE_CATALOG: ${SAMPLE_CATALOG:-0}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:18878}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      DB_CLIENT: mysql
+      MYSQL_SOCKET: /var/run/mysqld/mysqld.sock
+      MYSQL_DATABASE: relayscope
+      MYSQL_USER: relayscope
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app
+      SESSION_SECRET_FILE: /run/secrets/session_key
+      OPS_SETUP_CODE_FILE: /run/secrets/ops_setup
+      SUPPLIER_KEY_FILE: /run/secrets/supplier_key
+      COLLECTOR_SECRET_FILE: /run/secrets/collector_key
+      COMPANY_KEY_FILE: /run/secrets/company_key
+      AUTH_KEY_FILE: /run/secrets/auth_key
+      OFFER_KEY_FILE: /run/secrets/offer_key
+      VISIT_SECRET_FILE: /run/secrets/visit_key
+      PAYMENT_SECRET_FILE: /run/secrets/payment_key
+      PAYMENT_URL: ${PAYMENT_URL:-}
+      PROBE_WORKER: ${PROBE_WORKER:-0}
+      PROBE_OPERATOR_TARGETS: ${PROBE_OPERATOR_TARGETS:-0}
+      PROBE_MERCHANT_TARGETS: ${PROBE_MERCHANT_TARGETS:-0}
+      PROBE_ORIGINS: ${PROBE_ORIGINS:-}
+      WEB_PROBE_ORIGINS: ${WEB_PROBE_ORIGINS:-}
+      DIRECTORY_WEB_CHECKS: ${DIRECTORY_WEB_CHECKS:-1}
+      RS_PUBLIC_DNS: ${RS_PUBLIC_DNS:-0}
+      PROBE_CONCURRENCY: ${PROBE_CONCURRENCY:-6}
+    secrets:
+      - mysql_app
+      - session_key
+      - ops_setup
+      - supplier_key
+      - collector_key
+      - company_key
+      - auth_key
+      - offer_key
+      - visit_key
+      - payment_key
+    volumes:
+      - mysql_socket:/var/run/mysqld:ro
+    networks: [public]
+
+  import-directory:
+    profiles: [migration]
+    image: relayscope:${IMAGE_TAG:-local}
+    command: ["node","scripts/import-legacy.mjs","/import/site.db"]
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges=true
+    environment:
+      DB_CLIENT: mysql
+      MYSQL_SOCKET: /var/run/mysqld/mysqld.sock
+      MYSQL_DATABASE: relayscope
+      MYSQL_USER: relayscope
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app
+      LEGACY_KEY_FILE: /run/secrets/legacy_key
+    volumes:
+      - mysql_socket:/var/run/mysqld:ro
+      - type: bind
+        source: ${LEGACY_DB_PATH:-./.runtime/import/site.db}
+        target: /import/site.db
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets: [mysql_app,legacy_key]
+secrets:
+  legacy_key:
+    file: .secrets/legacy_key
+  mysql_root:
+    file: .secrets/mysql_root
+  mysql_app:
+    file: .secrets/mysql_app
+  session_key:
+    file: .secrets/session_key
+  ops_setup:
+    file: .secrets/ops_setup
+  supplier_key:
+    file: .secrets/supplier_key
+  visit_key:
+    file: .secrets/visit_key
+  company_key:
+    file: .secrets/company_key
+  auth_key:
+    file: .secrets/auth_key
+  offer_key:
+    file: .secrets/offer_key
+  payment_key:
+    file: .secrets/payment_key
+  collector_key:
+    file: .secrets/collector_key
+networks:
+  internal:
+    internal: true
+  public:
+volumes:
+  mysql_socket:
+  mysql_data:
+    name: ${MYSQL_VOLUME:-relayscope_live_mysql}

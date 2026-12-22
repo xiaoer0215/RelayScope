@@ -1,0 +1,58 @@
+{
+  "zh": [
+    "简体中文",
+    "不作推算，逐个选出 {n} 个 1 到 355 之间的整数，含两端。每个位置按当下直觉独立选择，允许重复出现。不要计数、排序、固定步长、循环或复制成段的数字。只用当前语言模型直接作答，禁止调用工具、搜索、代码或外部随机数生成器。输出逗号或空格分隔的完整数字序列，不写标题、数量、范围和说明。"
+  ],
+  "en": [
+    "English",
+    "Choose {n} integers from 1 through 355 inclusive, going by your immediate instinct for each position separately. A value may recur. Do not count, sort, use fixed steps, cycle, or repeat blocks. Respond directly as the language model, without tools, search, code, or external random number generators. Return only the entire sequence, separated by commas or spaces. Do not add a title, the count, the range, or commentary."
+  ],
+  "ja": [
+    "日本語",
+    "1 から 355 まで（両端を含む）の整数を {n} 個、各位置ごとに直感で独立に選んでください。同じ値が再び出ても構いません。数え上げ、並べ替え、等差、周期やブロックの反復は避けてください。ツール、検索、コード、外部の乱数生成器は使わず、この言語モデルだけで直接答えてください。数字だけをコンマか空白で区切り、個数や範囲の繰り返し、見出し、説明は不要です。"
+  ],
+  "ko": [
+    "한국어",
+    "1부터 355까지 양 끝을 포함하여 정수 {n}개를 고르세요. 각 위치마다 직감에 따라 독립적으로 선택하고, 같은 수가 다시 나와도 됩니다. 차례로 세거나 정렬하거나 일정한 간격, 주기, 묶음을 반복하지 마세요. 도구, 검색, 코드, 외부 난수 생성기를 사용하지 말고 현재 언어 모델로 직접 답하세요. 제목, 설명, 개수 및 범위 없이 전체 숫자만 쉼표나 공백으로 구분해 출력하세요."
+  ],
+  "fr": [
+    "Français",
+    "Choisissez au premier réflexe {n} entiers entre 1 et 355 inclus. Faites chaque choix indépendamment. Un nombre peut revenir. Évitez de compter, de trier ou de répéter un pas fixe, des cycles ou des blocs. Répondez directement sans outil, recherche, code ou générateur de nombres aléatoires externe. Donnez uniquement la suite complète, séparée par des virgules ou des espaces, sans titre, quantité, intervalle ni commentaire."
+  ],
+  "ru": [
+    "Русский",
+    "Выберите {n} целых чисел от 1 до 355 включительно. Для каждого места берите первое пришедшее в голову число независимо от других. Повторения допустимы. Не считайте по порядку, не сортируйте и не используйте постоянный шаг, циклы или повторяющиеся блоки. Ответьте сами без инструментов, поиска, кода и внешних генераторов случайных чисел. Выведите только числа через запятую или пробел. Не добавляйте заголовок, количество, диапазон или пояснения."
+  ],
+  "de": [
+    "Deutsch",
+    "Wähle spontan {n} ganze Zahlen von 1 bis einschließlich 355. Entscheide für jede Stelle unabhängig. Einzelne Werte dürfen wiederkehren. Zähle nicht der Reihe nach, sortiere nicht und vermeide feste Schritte, Zyklen und wiederholte Blöcke. Antworte als Sprachmodell direkt ohne Hilfsmittel, Suche, Code oder externe Zufallsgeneratoren. Gib nur die vollständige Folge mit Kommas oder Leerzeichen aus, ohne Titel, Anzahl, Wertebereich oder Erklärung."
+  ],
+  "es": [
+    "Español",
+    "Elige {n} enteros del 1 al 355, ambos incluidos. Decide por intuición en cada posición de manera independiente. Se permiten valores repetidos. No cuentes en orden, no ordenes los números ni uses pasos fijos, ciclos o bloques repetidos. Responde directamente sin herramientas, búsquedas, código ni generadores externos de números aleatorios. Devuelve solo la secuencia completa separada por comas o espacios, sin título, cantidad, intervalo ni explicaciones."
+  ],
+  "pt": [
+    "Português",
+    "Escolha por impulso {n} números inteiros de 1 a 355, inclusive. Faça cada escolha de forma independente. Os valores podem repetir-se. Não conte por ordem, não ordene e evite passos fixos, ciclos e blocos repetidos. Responda diretamente sem ferramentas, pesquisa, código ou geradores externos de números aleatórios. Apresente apenas a sequência completa com vírgulas ou espaços, sem título, quantidade, intervalo ou explicação."
+  ],
+  "it": [
+    "Italiano",
+    "Scegli d’istinto {n} numeri interi da 1 a 355 inclusi. Scegli ciascuna posizione in modo indipendente. I numeri possono ripetersi. Non contare in ordine, non ordinare e non usare passi fissi, cicli o blocchi ripetuti. Rispondi direttamente senza strumenti, ricerche, codice o generatori esterni di numeri casuali. Scrivi solo la sequenza completa separata da virgole o spazi, senza titolo, quantità, intervallo o spiegazioni."
+  ],
+  "vi": [
+    "Tiếng Việt",
+    "Hãy chọn {n} số nguyên từ 1 đến 355, kể cả hai đầu mút. Chọn độc lập theo trực giác ở từng vị trí. Một giá trị có thể xuất hiện lại. Không đếm theo thứ tự, sắp xếp, dùng bước cố định, chu kỳ hay khối lặp. Hãy trả lời trực tiếp mà không dùng công cụ, tìm kiếm, mã hay bộ tạo số ngẫu nhiên bên ngoài. Chỉ xuất toàn bộ dãy số cách nhau bằng dấu phẩy hoặc khoảng trắng, không thêm tiêu đề, số lượng, phạm vi hay giải thích."
+  ],
+  "zh-TW": [
+    "繁體中文",
+    "請憑第一直覺，逐一選出 {n} 個介於 1 與 355 之間的整數，包含兩端。每個位置都獨立選擇，可以重複。請勿計數、排序、循環、使用固定步長或重複區塊。請直接回答，不要使用程式、搜尋、工具或外部亂數產生器。只輸出整數，以空格或逗號分隔，不加任何說明。"
+  ],
+  "hi": [
+    "हिन्दी",
+    "1 से 355 तक (दोनों शामिल) के {n} पूर्णांक अपनी पहली सहज पसंद से एक-एक करके चुनें। हर स्थान पर स्वतंत्र रूप से चुनें। अंक दोबारा आ सकते हैं। गिनती, क्रमबद्धता, नियत अंतर, चक्र या दोहराए गए खंड न बनाएं। किसी टूल, कोड, खोज या बाहरी यादृच्छिक संख्या जनरेटर का उपयोग न करें। केवल 0–9 के अंकों में संख्याएँ लिखें, जिन्हें खाली स्थान या अल्पविराम से अलग करें। कोई स्पष्टीकरण न दें।"
+  ],
+  "ar": [
+    "العربية",
+    "اختر حدسيًا {n} عددًا صحيحًا بين 1 و355 شاملًا الطرفين، واحدًا في كل مرة. اختر كل موضع بصورة مستقلة، ويجوز تكرار بعض الأعداد. تجنّب العدّ والترتيب والفروق الثابتة والدورات وتكرار المقاطع. لا تستخدم أدوات أو شيفرة أو بحثًا أو مولّد أعداد عشوائية خارجيًا. اكتب الأعداد فقط بالأرقام 0–9، مفصولة بمسافات أو فواصل ودون شرح."
+  ]
+}

@@ -1,0 +1,31 @@
+import type {FastifyInstance} from "fastify"
+import {z} from "zod"
+import {operator,rate} from "./auth.ts"
+import type {Database} from "./database.ts"
+import {configuration,recordChange} from "./repository.ts"
+import {AppError} from "./validation.ts"
+
+const field=(limit:number)=>z.string().trim().min(1).max(limit).regex(/^[^<>\u0000-\u001f\u007f]+$/u,"请使用纯文本")
+const siteSettings=z.object({
+  revision:z.number().int().min(1),name:field(36),subtitle:field(96),
+  description:field(320),keywords:field(250).or(z.literal("")),
+  indexable:z.boolean(),sitemap:z.boolean(),defaultTarget:z.enum(["api","web"]).optional()
+}).strict()
+
+export function registerBranding(app:FastifyInstance,db:Database){
+  app.post("/api/v1/ops/branding",{onRequest:app.csrfProtection,config:rate(20),bodyLimit:6400},async req=>{
+    const actor=operator(req)
+    const input=siteSettings.parse(req.body)
+    return db.transaction(async tx=>{
+      if(tx.driver==="mysql")await tx.rows("SELECT config_id FROM app_config WHERE config_id=1 FOR UPDATE")
+      const {settings}=await configuration(tx)
+      if(input.revision!==settings.branding.revision)throw new AppError(409,"网站设置已变更，请刷新后再保存")
+      const defaultTarget=input.defaultTarget??settings.branding.defaultTarget
+      const changed=defaultTarget!==settings.branding.defaultTarget
+      settings.branding={...input,defaultTarget,revision:input.revision+1}
+      await tx.run("UPDATE app_config SET settings=? WHERE config_id=1",[JSON.stringify(settings)])
+      await recordChange(tx,actor,"更新网站设置","SEO",changed?input.name+" · 默认监测来源 "+(defaultTarget==="web"?"官网在线":"API 调用"):input.name,true)
+      return settings.branding
+    })
+  })
+}

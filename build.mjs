@@ -1,0 +1,87 @@
+import {readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync} from "node:fs"
+import {dirname, join, resolve} from "node:path"
+import {createHash} from "node:crypto"
+import {fileURLToPath} from "node:url"
+import {build,transform} from "esbuild"
+import {compile} from "@tailwindcss/node"
+import {Scanner} from "@tailwindcss/oxide"
+
+const root=dirname(fileURLToPath(import.meta.url))
+process.chdir(root)
+const read=path=>readFileSync(path,"utf-8")
+const uri=(path,type)=>"data:"+type+";base64,"+readFileSync(path).toString("base64")
+const icons={}
+for(const key of ["claude","gemini","openai","deepseek","qwen","kimi","grok","zhipu","minimax","mistral"]){
+  const file=key+(["openai","grok"].includes(key)?"":"-color")
+  icons[key]=uri("node_modules/@lobehub/icons-static-svg/icons/"+file+".svg","image/svg+xml")
+}
+const fingerprint=value=>createHash("sha256").update(value).digest("hex").slice(0,16)
+const {languages}=await import("./src/public-paths.ts")
+const translations=Object.fromEntries(Object.keys(languages).map(code=>[code,read("src/locales/"+code+".json")]))
+const localeVersions=Object.fromEntries(Object.entries(translations).map(([code,json])=>[code,fingerprint(json)]))
+const worker=await build({entryPoints:["src/identity-worker.ts"],platform:"browser",target:"es2022",bundle:true,
+  write:false,format:"iife",minify:true,legalComments:"inline"})
+const workerJS=worker.outputFiles[0].text
+const iqWorker=await build({entryPoints:["src/iq-worker.ts"],platform:"browser",target:"es2022",bundle:true,
+  write:false,format:"iife",minify:true,legalComments:"inline"})
+const iqJS=iqWorker.outputFiles[0].text
+const bundle=await build({
+  entryPoints:["src/start.ts"],platform:"browser",target:"es2022",bundle:true,write:false,format:"iife",
+  jsx:"automatic",define:{ "process.env.NODE_ENV":'"production"',MODEL_ICONS:JSON.stringify(icons),IDENTITY_WORKER_VERSION:JSON.stringify(fingerprint(workerJS)),IQ_WORKER_VERSION:JSON.stringify(fingerprint(iqJS)),LOCALE_VERSIONS:JSON.stringify(localeVersions) },
+  metafile:true,minify:true,legalComments:"inline"
+})
+const js=bundle.outputFiles[0].text
+const input=Object.keys(bundle.metafile.inputs).filter(p=>p.startsWith("src/")&&p.endsWith(".tsx"))
+const scanner=new Scanner({sources:[]})
+const candidates=scanner.scanFiles(input.map(path=>({content:read(path),extension:"tsx"})))
+const cssSource=["styles","pages","monitor","responsive","discovery","search","station","product","product-mobile","test-lab","ops","community","member","workbench","international","directory-ui","verification-ui","reference-library","manual-identity","commerce","report-layout","audit","behavior-report","profiles","governance","rulebook"].map(n=>read("src/"+n+".css")).join("\n")
+const compiler=await compile('@import "tailwindcss" source(none);\n'+cssSource,{base:root,onDependency(){}})
+const font=uri("node_modules/@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2","font/woff2")
+const styles=compiler.build(candidates).replace("PUBLIC_SANS_FILE",font)
+const css=(await transform(styles,{loader:"css",minify:true,target:"es2022",legalComments:"inline"})).code
+const licenses=["shadcn","lobehub","chanshui","dubias","modeltrace"].map(n=>n+"\n"+read("licenses/"+n+".txt"))
+const packages=new Set(["node_modules/@fontsource-variable/public-sans","node_modules/tailwindcss"])
+for(const file of Object.keys(bundle.metafile.outputs).flatMap(k=>Object.keys(bundle.metafile.outputs[k].inputs))){
+  if(!file.startsWith("node_modules/")) continue
+  let folder=dirname(file)
+  while(folder!==dirname(folder)&&folder!=="."){
+    const found=readdirSync(folder).find(f=>/^licen[cs]e(\.md|\.txt)?$/i.test(f))
+    if(found){packages.add(folder);break}
+    folder=dirname(folder)
+  }
+}
+for(const dir of [...packages].sort()){
+  if(!existsSync(dir)) continue
+  const found=readdirSync(dir).find(f=>/^licen[cs]e(\.md|\.txt)?$/i.test(f))
+  if(found) licenses.push(dir.replace("node_modules/","")+"\n"+read(join(dir,found)))
+}
+const favicon="data:image/svg+xml,"+encodeURIComponent('<svg viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg"><path fill="#f4512d" d="M0 33 15 3h10L9 33zm16-10L28 3h8L26 23zm0 3h10l7 7H21Z"/></svg>')
+const html=[
+  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',
+  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+  '<meta name="theme-color" content="#ffffff"><!--metadata-->',
+  '<link rel="icon" href="'+favicon+'">',
+  '<link rel="stylesheet" href="/assets/site.css?v='+fingerprint(css)+'"></head><body><div id="root"><!--initial--></div>',
+  '<script src="/assets/client.js?v='+fingerprint(js)+'" defer></script>',
+  '<!-- Third-party notices\n'+licenses.join("\n\n").replaceAll("-->","-- >")+'\n-->',
+  '</body></html>'
+].join("\n")
+const reference=JSON.parse(translations["zh-CN"])
+for(const code of Object.keys(languages)){
+  const strings=JSON.parse(translations[code])
+  const missing=Object.keys(reference).filter(key=>typeof strings[key]!=="string"||!strings[key].trim())
+  if(missing.length||Object.keys(strings).length!==Object.keys(reference).length)
+    throw Error("Incomplete locale "+code+" "+missing.slice(0,6).join(", "))
+}
+const target=resolve(root,"dist")
+mkdirSync(join(target,"assets"),{recursive:true})
+writeFileSync(join(target,"assets/site.css"),css)
+writeFileSync(join(target,"assets/client.js"),js)
+writeFileSync(join(target,"assets/identity-worker.js"),workerJS)
+writeFileSync(join(target,"assets/iq-worker.js"),iqJS)
+const localeDir=join(target,"locales")
+mkdirSync(localeDir,{recursive:true})
+for(const code of Object.keys(languages))writeFileSync(join(localeDir,code+".json"),translations[code])
+// The local preview publishes a build only after all assets have been written.
+writeFileSync(join(target,"index.html"),html)
+console.log("dist ·",Math.round(Buffer.byteLength(html+js+css)/1024),"KiB ·",input.length,"TSX ·",licenses.length,"notices")

@@ -1,0 +1,25 @@
+import {localizedError,tr} from "./i18n"
+import {settings} from "./config"
+
+// Older workers used 502 for both HTTP gateway errors and local transport failures.
+export function grantSummary(summary:string){
+  const legacy=summary.replace(/^API 异常 · 502(?= · |$)/,"API 异常 · 502 · 网关异常或连接中断，旧记录未区分原因")
+  return localizedError(legacy.startsWith("API 异常 · ")?legacy.replace(/ · 验真未完成$/," · API 探测失败，未启动自动验真"):legacy)
+}
+
+export function monitorPoint(line:string){
+  const name=settings.lines.find(item=>item.id===line)?.name
+  return tr("监测点 {{line}}",{line:!name||name==="默认采样"?line:tr(name)+" · "+line})
+}
+
+export function grantAdvice(summary:string){
+  if(!summary.startsWith("API 异常 · "))return
+  if(summary.includes("上游暂时没有可用渠道或额度"))
+    return tr("请检查该分组的可用渠道、模型权限和剩余额度。")
+  if(/^API 异常 · HTTP 502(?: · |$)/.test(summary))
+    return tr("接口网关返回了 502。请按探测时间核对该分组的上游服务、路由和网关日志。")
+  if(/^API 异常 · 502(?: · |$)/.test(summary))
+    return tr("请先核对网关日志。若没有收到请求，请检查域名解析和监测点到接口的网络。")
+  if(/无法解析接口域名|无法连接到接口|连接超时|响应中断/.test(summary))
+    return tr("请核对接口域名、HTTPS 证书和防火墙，确认监测点能访问该接口。")
+}

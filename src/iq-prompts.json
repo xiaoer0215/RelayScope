@@ -1,0 +1,11 @@
+{
+  "zh-TW": "題目使用 URL、十六進位 ASCII 或 Base64 編碼。請勿使用工具，直接心算解碼並作答。最後單獨一行以「最終答案: 」開頭，寫出簡短答案，數字使用 0–9。",
+  "en": "The question uses URL, hexadecimal ASCII or Base64 encoding. Decode it mentally without tools and solve it. End on a separate line with “Final answer: ” followed by the short answer in digits.",
+  "ru": "Задача записана с помощью URL-кодирования, шестнадцатеричных кодов ASCII или Base64. Расшифруйте текст в уме, не прибегая к инструментам, и решите задачу. В последней строке напишите «Final answer: » и краткий ответ цифрами.",
+  "vi": "Đề bài dùng mã URL, ASCII thập lục phân hoặc Base64. Hãy tự giải mã và giải bài mà không dùng công cụ. Ở dòng cuối, ghi “Final answer: ” và câu trả lời ngắn gọn bằng chữ số.",
+  "fr": "L’énoncé utilise un encodage URL, ASCII hexadécimal ou Base64. Décodez-le mentalement, sans outils, puis résolvez le problème. Sur la dernière ligne, écrivez « Final answer: » suivi de la réponse courte en chiffres.",
+  "ja": "問題は URL、16 進 ASCII、または Base64 で符号化されています。ツールを使わず頭の中で読み解いて解答してください。最終行は「Final answer: 」で始め、短い答えを数字で記してください。",
+  "hi": "प्रश्न में URL, हेक्साडेसिमल ASCII या Base64 एन्कोडिंग है। बिना किसी टूल के इसे मन में पढ़ें और हल करें। अंतिम पंक्ति में “Final answer: ” के बाद संक्षिप्त उत्तर 0–9 अंकों में लिखें।",
+  "de": "Die Aufgabe ist als URL, hexadezimales ASCII oder Base64 kodiert. Dekodiere sie im Kopf und löse sie ohne Hilfsmittel. Schreibe in der letzten Zeile „Final answer: “ und die kurze Antwort in Ziffern.",
+  "ar": "السؤال مُرمّز بصيغة URL أو ASCII السداسية العشرية أو Base64. اقرأ النص ذهنيًا وحلّ المسألة من دون أدوات. اكتب في السطر الأخير «Final answer: » متبوعًا بإجابة قصيرة بالأرقام من 0 إلى 9."
+}

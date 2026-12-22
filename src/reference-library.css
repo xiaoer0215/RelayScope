@@ -1,0 +1,64 @@
+.reference-library{font-variant-numeric:tabular-nums;min-width:0}
+.reference-library>header,.reference-library h2,.library-stats dt,.library-table th>div,.library-count{display:flex;align-items:center;gap:9px}
+.reference-library>header{justify-content:space-between;gap:12px;flex-wrap:wrap}
+.reference-library h2{font-size:17px;font-weight:620;line-height:1.5}
+.reference-library h2 svg{color:var(--hot)}
+.reference-library header p{font-size:13px;line-height:1.6;margin:5px 0 0;color:var(--soft)}
+.reference-library header .read-link{font-size:12px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
+.reference-library header a>span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.reference-library header code{background:#f2f5f9;color:#56657d;padding:3px 6px;border-radius:.3rem}
+.library-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--stroke);border-radius:.3rem;margin:18px 0 23px;background:#fff}
+.library-stats>div{padding:16px 23px;min-width:0}
+.library-stats>div+div{border-inline-start:1px solid var(--stroke)}
+.library-stats dt{font-size:12px;color:#66768a;line-height:1.6;gap:7px}
+.library-stats svg{width:15px;height:15px;flex-shrink:0;color:#7288a3}
+.library-stats dd{font-size:24px;color:#20344f;font-weight:600;letter-spacing:-.5px;margin:5px 0 0}
+@media(max-width:640px){html:not(:lang(zh)) .lab-page .lab-tabs button:last-child:nth-child(odd){grid-column:1/-1}}
+.reference-library .lab-toolbar{margin:0 0 14px;flex-wrap:wrap}
+.reference-library .monitor-actions{flex-wrap:wrap;max-width:100%}
+.library-table{border:1px solid var(--stroke);border-radius:.3rem;overflow:hidden;background:white}
+.library-table table{border-spacing:0;width:100%;text-align:start;font-size:13px;color:#44556d;table-layout:fixed}
+.library-table th,.library-table td{padding:13px 20px;text-align:start;line-height:1.5;overflow-wrap:anywhere}
+.library-table th:first-child{width:40%}
+.library-table th:nth-child(2){width:18%}
+.library-table th:nth-child(3){width:24%}
+.library-table tr>:nth-last-child(-n+2){text-align:end}
+.library-table thead th{color:#5e6e84;background:#f7f9fc;font-size:12px;font-weight:500;padding-block:11px}
+.library-table tbody :is(th,td){border-top:1px solid #edf0f4}
+.library-table tbody th{font-weight:550;color:#24344c}
+.library-table tbody th svg{flex-shrink:0;color:#8594a8}
+.library-table th small{display:block;font-size:11px;color:var(--soft);font-weight:400}
+.library-table tbody tr:hover{background:#f8fbff}
+.library-count{justify-content:flex-end}
+.library-count>span{flex:1;height:5px;border-radius:2px;background:#edf2f9;max-width:150px;overflow:hidden}
+.library-count i{display:block;height:100%;background:#739de1;border-radius:2px}
+.library-count bdi{min-width:34px;font-weight:550}
+.verification-summary .score-note>.verdict{margin-inline-start:10px;display:inline-flex;vertical-align:middle}
+.provisional-formula{margin:12px 25px 22px;border-block-start:1px solid #e9eef4;padding-top:16px;color:#5b6b80;font-size:12px;line-height:1.7;display:flex;flex-wrap:wrap;gap:4px 18px}
+.provisional-formula strong{color:#253957;font-size:13px}
+.provisional-formula bdi{margin-inline-start:6px;font-variant-numeric:tabular-nums}
+.verification-result .reference-metrics small{font-size:12px;letter-spacing:0;color:#74859c}
+.verification-result .reference-metrics>div{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .library-stats{grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 0 17px}
+  .library-stats>div{padding:12px 15px}
+  .library-stats>div:nth-child(3){border-inline-start:0}
+  .library-stats>div:nth-child(n+3){border-top:1px solid var(--stroke)}
+  .library-stats dd{font-size:21px}
+  .reference-library .monitor-actions{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px}
+  .reference-library .monitor-actions>*{width:100%;min-width:0}
+  .library-table tr>:nth-child(2),.library-count>span{display:none}
+  .library-table th:first-child{width:52%}
+  .library-table th,.library-table td{padding:12px 9px;font-size:12px}
+  .library-table th>div{gap:6px}
+  .library-table thead th{font-size:11px;vertical-align:bottom}
+  .provisional-formula{margin:8px 17px 18px}
+}
+@media(max-width:540px){
+  html:lang(zh) .lab-page .lab-tabs{gap:10px;overflow-x:auto;scrollbar-width:thin;justify-content:space-between}
+  html:lang(zh) .lab-page .lab-tabs button{flex:none;font-size:12px}
+  html:lang(zh) .lab-page .lab-tabs button[aria-current]:after{bottom:0}
+}
+@media(max-width:359px){
+  .library-table th>div>:is(img,svg){display:none}
+}

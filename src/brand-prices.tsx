@@ -1,0 +1,116 @@
+import {useEffect,useMemo,useState} from "react"
+import {ChevronLeft,ChevronRight,Search,ScanLine,Tags} from "lucide-react"
+import {models,providers,ratioText,type Model,type Provider} from "./data"
+import {priceComparison} from "./commerce"
+import {PriceControls,usePrices} from "./price-view"
+import {get} from "./api"
+import {marketSummary,peerPrices,priceRows,newestPrices} from "./market-prices"
+import {PricePair,PriceBasis} from "./commerce-ui"
+import {language,tr} from "./i18n"
+import {paginate,pageSteps} from "./catalog"
+import {ModelIcon} from "./visuals"
+import {Button} from "./ui/button"
+import {Input} from "./ui/input"
+import {NativeSelect} from "./ui/native-select"
+import {Link} from "./state"
+import {verifyLink} from "./verify"
+
+const percent=new Intl.NumberFormat(language,{maximumFractionDigits:2,style:"percent"})
+function Difference({value}:{value?:number}){
+  if(value===undefined)return <>—</>
+  const amount=percent.format(Math.abs(value)/100)
+  return <bdi className="price-diff" data-direction={Math.sign(value)}>{value===0?tr("同价"):value>0?tr("省 {{rate}}",{rate:amount}):tr("高 {{rate}}",{rate:amount})}</bdi>
+}
+export function PriceDifference({model,ratio}:{model?:Model,ratio:number|null}){
+  const {view}=usePrices()
+  const {input,output}=priceComparison(model,ratio,view)
+  return <span className="plan-discount" title={model?.name}>
+    {input===output?<Difference value={input}/>:<>
+      <small>{tr("输入")} <Difference value={input}/></small>
+      <small>{tr("输出")} <Difference value={output}/></small>
+    </>}
+  </span>
+}
+
+export function BrandPrices({p}:{p:Provider}){
+  const [brand,setBrand]=useState(""),[group,setGroup]=useState(""),[query,setQuery]=useState("")
+  const {view}=usePrices()
+  const {currency}=view
+  const [page,move]=useState(1)
+  const [rates,updateRates]=useState<Record<string,number>>()
+  useEffect(()=>{
+    const controller=new AbortController()
+    get<Record<string,number>>("market-rates",controller.signal)
+      .then(data=>{if(!controller.signal.aborted)updateRates(data)})
+      .catch(()=>{if(!controller.signal.aborted)updateRates({})})
+    return ()=>controller.abort()
+  },[])
+  const rows=useMemo(()=>newestPrices(priceRows(p,models)),[p])
+  const compare=useMemo(()=>peerPrices(p,providers,models,rates??{},view.rechargeRatio),[p,rates,view.rechargeRatio])
+  if(!rows.length)return null
+  const vendors=[...new Set(rows.map(row=>row.model?.vendor).filter((name):name is string=>!!name))]
+  const groups=[...new Set(rows.map(row=>row.group))]
+  const needle=query.trim().toLowerCase()
+  const filtered=rows.filter(row=>(!brand||row.model?.vendor===brand)&&(!group||row.group===group)&&
+    (!needle||[row.name,row.model?.alias,row.model?.name,row.model?.vendor].some(s=>s?.toLowerCase().includes(needle))))
+  const info=paginate(filtered,page,10)
+  const summary=marketSummary(filtered.map(compare))
+  return <section className="brand-prices" aria-label={tr("全品牌价格")}>
+    <header><div><h3><Tags size={17}/>{tr("全品牌价格")}</h3><small>{currency} / {tr("百万 Token · 输入 / 输出")}</small></div>
+      <div className="rate-tools">
+        <PriceControls compact/>
+        <NativeSelect aria-label={tr("筛选品牌")} value={brand} onChange={e=>{setBrand(e.target.value);move(1)}}>
+          <option value="">{tr("全部品牌")}</option>{vendors.map(v=><option key={v} value={v}>{tr(v)}</option>)}
+        </NativeSelect>
+        <NativeSelect aria-label={tr("筛选分组")} value={group} onChange={e=>{setGroup(e.target.value);move(1)}}>
+          <option value="">{tr("全部分组")}</option>{groups.map(g=><option key={g} value={g}>{g}</option>)}
+        </NativeSelect>
+        <label><Search size={14}/><Input type="search" aria-label={tr("搜索模型")} placeholder={tr("搜索模型")} value={query} onChange={e=>{setQuery(e.target.value);move(1)}}/></label>
+      </div>
+    </header>
+    <div className="market-overview">
+      <div aria-live="polite">
+        {!rates?tr("正在读取市场报价…"):!summary.compared?tr("暂时没有可比的同行报价"):<> 
+          <strong>{tr("{{offers}} 条报价低于 {{sites}} 家同行",{offers:summary.lower,sites:summary.peers})}</strong>
+          {summary.saving!==undefined&&<span>{tr("对比市场中位价")} <Difference value={summary.saving}/></span>}
+          <small>{tr("共 {{count}} 条可比报价",{count:summary.compared})}</small>
+        </>}
+      </div>
+      <details><summary>{tr("价格怎么算？")}</summary>
+        <PriceBasis/>
+        <p>{tr("比较全站同一型号，每家同行只取最低分组价，不含本站。充值后仅比较已知充值比例的站点。")}</p>
+        <p>{tr("每条报价与同行中位价比较，汇总取各条价差百分比的中位数。同行家数去重，筛选后重新统计。")}</p>
+      </details>
+    </div>
+    <div className="rate-table" tabIndex={0} role="region" aria-label={tr("分组价格对比")}>
+      <table>
+        <thead><tr>{["模型","分组倍率","官方价","预估现价","对比官方价","对比市场价","模型验真"].map(label=><th key={label} scope="col">{tr(label)}</th>)}</tr></thead>
+        <tbody>{info.rows.map(row=>{
+          const {name,model,group,groupId,ratio}=row,market=compare(row)
+          const price=model?.price,official=model?.officialPrice
+          const {actual,official:convertedOfficial,base:convertedBase}=priceComparison(model,ratio,view)
+          return <tr key={(groupId??group)+"\0"+(model?.id??name)}>
+            <th scope="row"><span>{model&&<ModelIcon model={model} size={18}/>}<bdi>{name}</bdi></span></th>
+            <td data-label={tr("分组倍率")}><span className="rate-group" title={group}><bdi>{group}</bdi><small>{tr(ratioText(ratio))}</small></span></td>
+            <td data-label={tr("官方价")}><PricePair amount={convertedOfficial} currency={currency}/></td>
+            <td data-label={tr("预估现价")}><strong><PricePair amount={actual} currency={currency}/></strong>
+              {price&&!official&&<small>{tr("基价")} <PricePair amount={convertedBase} currency={currency}/></small>}</td>
+            <td data-label={tr("对比官方价")}><PriceDifference model={model} ratio={ratio}/></td>
+            <td data-label={tr("对比市场价")} title={market?tr("同型号可比同行 {{count}} 家",{count:market.peers}):undefined}><Difference value={market?.saving}/></td>
+            <td>{model&&groupId?<Link className="read-link" to={verifyLink(p.id,groupId,model.id)}><ScanLine size={14}/>{tr("验真")}</Link>:"—"}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>
+    {!info.total&&<p className="listing-empty">{tr("没有匹配的分组或型号")}</p>}
+    <footer>
+      <span role="status">{tr("共 {{count}} 条价格",{count:info.total})}</span>
+      {info.pages>1&&<nav aria-label={tr("价格翻页")}>
+        <Button size="icon" variant="outline" disabled={info.page===1} aria-label={tr("上一页")} onClick={()=>move(info.page-1)}><ChevronLeft/></Button>
+        {pageSteps(info.page,info.pages).map((n,i)=>n?<button type="button" key={n} aria-current={n===info.page?"page":undefined} onClick={()=>move(n)}>{n}</button>:<span key={"gap"+i}>…</span>)}
+        <Button size="icon" variant="outline" disabled={info.page===info.pages} aria-label={tr("下一页")} onClick={()=>move(info.page+1)}><ChevronRight/></Button>
+      </nav>}
+    </footer>
+    <p>{tr("折扣按当前计价方式与厂商官方价比较，切换币种不会改变折扣。实际扣费以服务商账单为准。")}</p>
+  </section>
+}

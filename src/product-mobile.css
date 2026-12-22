@@ -1,0 +1,165 @@
+@media(min-width:861px) and (max-width:1220px){
+ .mast-row{gap:clamp(16px,2.6vw,32px)}
+ .mast-row>nav{gap:clamp(14px,1.8vw,21px)}
+ .mast-row .header-actions{gap:14px}
+}
+@media(min-width:761px) and (max-width:980px){
+ .mast-row .saved-link span,.mast-row .demo{display:none}
+ .mast-row>nav{gap:14px}
+ .mast-row{gap:17px}
+}
+@media(max-width:1020px){
+ .verify-form,.lab-block,.summary-score{padding:18px}
+ .verify-layout{gap:15px}
+ .verify-form .lab-fields{gap:14px}
+ .verify-aside .lab-block{padding:17px}
+ .summary-score{grid-template-columns:1fr 1fr 1.15fr}
+ .rank-row{grid-template-columns:36px 1.45fr 1fr 1fr .86fr .85fr .8fr .74fr;padding-inline:12px;gap:8px;font-size:12.5px}
+ .rank-count span{display:none}
+ .rank-tools .pick-service{width:163px}
+ .service-selectors>span{display:none}
+ .station-nav.pinned .station-date{display:none}
+ .bench-title .bench-actions{gap:10px}
+}
+@media(max-width:880px){
+ .bench-title .bench-actions .as-of{display:none}
+ .check-row{grid-template-columns:1.2fr 1.2fr 1fr .65fr 1fr 14px;gap:9px;padding-inline:12px}
+ .verify-layout{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+ .scenario-options{grid-template-columns:repeat(2,1fr)}
+ .subject-preview dl>div,.lab-specs>div{gap:8px}
+ .rank-tools>.monitor-actions{gap:7px}
+ .rank-tools>.monitor-actions>[data-slot=native-select-wrapper]{width:165px}
+ .station-nav .wrap{gap:19px}
+}
+@media(max-width:760px){
+ .mast-row{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:51px 38px;height:auto;display:grid;gap:0}
+ .mast-row>nav{grid-row:2;grid-column:1/-1;display:flex;justify-content:space-between;gap:9px}
+ .mast-row nav a{font-size:13px}
+ .lab-page,.leader-page,.report-lab{padding-top:21px}
+ .lab-page>.simple-head,.leader-page>.simple-head,.report-lab>.simple-head{margin-bottom:10px}
+ .lab-page>.simple-head>a,.leader-page>.simple-head>.as-of{display:none}
+ .lab-tabs{margin-bottom:16px}
+ .verify-layout{grid-template-columns:minmax(0,1fr)}
+ .scenario-options{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .verify-form,.lab-block,.summary-score{padding:16px}
+ .lab-title h2,.lab-block h2{font-size:15px}
+ .verify-form .lab-fields{margin-top:16px;gap:13px}
+ .lab-fields [data-slot=native-select]{font-size:12.5px}
+ .lab-toolbar{flex-wrap:wrap;gap:10px}
+ .lab-toolbar .search-box{width:100%}
+ .check-row.list-head,.rank-row.list-head{display:none}
+ .check-row{grid-template-columns:minmax(0,1.05fr) 1fr auto;gap:10px 8px}
+ .check-row .list-provider{grid-column:1/3;grid-row:1}
+ .check-row .rating{grid-column:3;grid-row:1;justify-self:end}
+ .check-row .list-model{font-size:12px;gap:5px}
+ .ability-col{text-align:center}
+ .ability-col small,.rank-row>span small{display:inline;font-size:11px;color:var(--soft)}
+ .check-row time{text-align:right;font-size:11.5px}
+ .check-row>svg{display:none}
+ .personal-run{grid-template-columns:minmax(0,1fr) minmax(68px,20%);align-items:center}
+ .personal-run>a{grid-template-columns:16px minmax(0,1fr);gap:4px 8px;font-size:12px;padding:12px}
+ .personal-run>a>:is(time,span){grid-column:2}
+ .personal-run>a>time{font-size:11px}
+ .personal-run>a>svg:last-child{display:none}
+ .personal-run>button,.personal-run>span{padding:8px 4px}
+ .summary-score{grid-template-columns:1fr 1fr;gap:13px}
+ .score-figure strong{font-size:27px}
+ .score-note{grid-column:1/-1;padding:12px 0 0;border-top:1px solid var(--stroke);border-left:0}
+ .point-row{grid-template-columns:95px 1fr 77px;gap:6px 10px}
+ .point-row>p{grid-column:1/-1;font-size:12px}
+ .point-row>span:last-of-type{text-align:right}
+ .lab-specs{grid-template-columns:minmax(0,1fr);gap:10px}
+ .comparison-stats{grid-template-columns:1fr 1fr}
+ .comparison-stats b{font-size:17px}
+ .rank-row{grid-template-columns:27px minmax(0,1fr) minmax(0,.96fr) auto;gap:9px 6px;padding:13px 11px;font-size:12px}
+ .rank-row .list-provider{grid-column:2/4;grid-row:1}
+ .rank-row .rank-value,.rank-row .rank-reason{grid-column:4;grid-row:1;text-align:right}
+ .rank-value>span{min-width:75px}
+ .rank-row>span:nth-last-of-type(3){grid-row:2;grid-column:1/3}
+ .rank-row>span:nth-last-of-type(2){grid-row:2;grid-column:3}
+ .rank-row>span:nth-last-of-type(1){grid-row:2;grid-column:4;text-align:right}
+ .rank-count{grid-column:1/4;grid-row:3;color:var(--soft)}
+ .rank-count span{display:inline}
+ .rank-check{grid-column:4;grid-row:3;justify-content:flex-end;color:#5b6a80}
+ .rank-check.scored:before{content:attr(data-label)}
+ .rank-tools{display:block;margin:18px 0 0}
+ .rank-tools>.monitor-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
+ .rank-tools>.monitor-actions .pick-service,.rank-tools>.monitor-actions>[data-slot=native-select-wrapper]{width:100%;min-width:0}
+ .rank-tools .period-picker{margin:10px 0 7px auto;width:max-content}
+ .rank-tools .period-picker button{padding:4px 11px;font-size:12px}
+ .rank-meta{flex-wrap:wrap;gap:11px}
+ .score-legend{order:3;width:100%}
+ .rank-caption{align-items:flex-start}
+ .rank-caption svg{margin-top:3px}
+ .monitor-actions .search-box{width:100%;min-width:0}
+ .reports .simple-head>.monitor-actions{width:100%}
+ .reports .simple-head .search-box input{font-size:12px}
+ .identity-review{display:grid;grid-template-columns:1fr auto;gap:12px;padding:13px}
+ .identity-review .identity-model,.identity-review p{grid-column:1/-1}
+ .identity-review>div:nth-child(3),.identity-review a{justify-self:end}
+ .station-nav .wrap{gap:8px;justify-content:space-between}
+ .station-nav .return-identity,.station-nav .station-date{display:none}
+ .performance-tools{flex-wrap:wrap}
+ .performance-tools .monitor-actions{justify-content:space-between;width:100%}
+ .performance-tools:after{display:none}
+}
+
+@media(max-width:545px){
+ .mast-row>nav{gap:5px}
+ .mast-row nav a{font-size:12px}
+ .bench-title .bench-actions{gap:8px}
+ .bench-title .to-library,.bench-title [data-slot=native-select-wrapper]{display:none}
+ .station-nav .station-tab{font-size:11.5px}
+ .station-nav small{display:none}
+ .station .station-heading>div{flex-wrap:wrap}
+ .identity-block .station-heading .read-link{flex:none}
+ .identity-block .station-heading>div span{width:100%}
+ .monitor-actions{gap:8px}
+ .performance-tools .period-picker button,.monitor-actions .period-picker button{font-size:11.5px;padding:4px 10px}
+ .lab-tabs{gap:23px}
+ .lab-tabs button{font-size:13px}
+ .verify-actions{gap:10px}
+ .verify-actions>span{font-size:11px}
+ .lab-fields [data-slot=native-select],.lab-readonly{padding-left:8px;font-size:12px}
+ .lab-fields [data-slot=native-select]{padding-right:22px}
+ .check-row{grid-template-columns:minmax(0,1fr) auto auto}
+ .check-row .list-model{font-size:11.5px}
+ .rating{gap:5px}
+ .rating b{font-size:14px}
+ .scenario-options{gap:5px}
+ .scenario-options button{font-size:11.5px}
+ .private-hint{font-size:12px}
+ .score-figure>div{gap:3px 6px}
+ .score-figure .verdict{flex-basis:100%;max-width:max-content}
+ .lab-block header>small{font-size:11px}
+ .rank-row>span small{font-size:10.5px}
+ .rank-row .rank-reason{max-width:83px}
+ .rank-tools .period-picker button{padding-inline:9px}
+ .rank-scope{gap:14px}
+}
+@media(max-width:410px){
+ .mast-row nav a{font-size:12.5px}
+ .station-nav .wrap{gap:4px}
+ .station-nav .station-tab{font-size:11px}
+ .bench-title .bench-actions{gap:5px}
+ .bench-title .total-badge{display:none}
+ .rank-row{font-size:11.5px}
+ .rank-tools .period-picker button,.monitor-actions .period-picker button{padding-inline:8px}
+ .scenario-options{grid-template-columns:repeat(2,1fr)}
+ .check-row .list-model>img{display:none}
+ .check-row{font-size:12px;gap:7px;padding-inline:10px}
+ .check-row .list-model{font-size:11px}
+ .check-row time{font-size:11px}
+ .identity-review{font-size:12px}
+ .leader-page .lab-tabs{justify-content:space-between;gap:8px}
+ .lab-fields [data-slot=native-select]{font-size:11.5px}
+}
+@media(max-width:355px){
+ .station-nav .station-tab{font-size:10.5px}
+ .mast-row nav a{font-size:12px}
+ .rank-tools .period-picker button,.monitor-actions .period-picker button{padding-inline:6px;font-size:11px}
+ .bench-title h2{font-size:15px}
+ .check-row .list-model{overflow-wrap:anywhere}
+ .rank-row>span:not(.rank-reason){display:grid}
+ .verify-form .lab-fields{grid-template-columns:1fr}
+}

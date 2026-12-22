@@ -1,0 +1,16 @@
+node_modules/
+*.log
+.runtime/
+.secrets/
+dist/
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.zip
+草图/
+草图2/
+playwright_chromiumdev_profile-*/

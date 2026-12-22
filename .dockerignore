@@ -1,0 +1,15 @@
+**
+!package.json
+!bun.lock
+!tsconfig.json
+!build.mjs
+!src/
+!src/**
+!server/
+!server/**
+!licenses/
+!licenses/**
+!Dockerfile
+!scripts/
+!scripts/import-legacy.mjs
+!scripts/refresh-directory.mjs
