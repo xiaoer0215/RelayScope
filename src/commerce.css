@@ -65,16 +65,16 @@
  .commerce-summary .payment-mark>span{inset-inline-end:auto;inset-inline-start:0;white-space:normal;max-width:min(45vw,178px)}
  .commerce-summary .payment-mark:nth-child(n+5)>span{inset-inline-start:auto;inset-inline-end:0}
 }
-.identity>.commerce-summary{display:grid;grid-template-columns:minmax(220px,1.55fr) repeat(4,minmax(105px,1fr)) minmax(140px,auto);gap:10px;margin-top:16px;padding:10px;border:1px solid #e3e9f0;border-radius:.3rem;background:#f7f9fc}
-.identity>.commerce-summary>div{min-width:0;min-height:70px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid #e4eaf1;border-radius:.3rem;background:#fff}
-.identity>.commerce-summary :is(dd,.payment-icons,.contact-quick button){flex-wrap:wrap;white-space:normal}
-.identity>.commerce-summary dt{font-size:11.5px;line-height:1.35;color:#6b7a90}
-.identity>.commerce-summary dt svg{width:15px;height:15px;color:#7d8da3}
-.identity>.commerce-summary dd{width:100%;font-size:13px;min-height:26px;display:flex;align-items:center;overflow-wrap:anywhere}
-.identity>.commerce-summary .payment-icons{gap:5px}
-.identity>.commerce-summary .payment-mark[role=img]{width:26px;height:26px;min-width:26px}
-.identity>.commerce-summary .contact-quick{min-width:140px}
-.identity>.commerce-summary .contact-quick button{gap:8px;padding:0;border:0;background:transparent}
+.identity>.commerce-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;margin-top:16px;padding:13px 0;border-block:1px solid #e7ecf2}
+.identity>.commerce-summary>div{min-width:0;min-height:28px;display:flex;flex:none;flex-direction:row;align-items:center;gap:8px;padding:0;border:0;background:transparent}
+.identity>.commerce-summary :is(dd,.payment-icons,.contact-quick button){flex-wrap:nowrap;white-space:nowrap}
+.identity>.commerce-summary dt{font-size:12px;line-height:1.5;color:var(--soft)}
+.identity>.commerce-summary dt svg{width:15px;height:15px;color:#75859b}
+.identity>.commerce-summary dd{width:auto;font-size:13px;min-height:28px;display:flex;align-items:center;overflow-wrap:anywhere}
+.identity>.commerce-summary .payment-icons{gap:4px}
+.identity>.commerce-summary .payment-mark[role=img]{width:24px;height:24px;min-width:24px}
+.identity>.commerce-summary .contact-quick{min-width:0}
+.identity>.commerce-summary .contact-quick button{gap:9px;padding:0;border:0;background:transparent}
 .identity>.commerce-summary .contact-quick button:hover{background:transparent}
 .identity>.commerce-summary .contact-quick dd{width:auto}
 .identity>.commerce-summary .payment-icons:has(>.payment-more)>.payment-mark:nth-child(n+4){display:none}
