@@ -114,14 +114,15 @@
  .identity>.commerce-summary>div:first-child{grid-column:1/-1;padding-inline:0;border-inline:0}
 }
 @container identity (max-width:649px){
- .identity>.commerce-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;margin-top:12px;padding:11px 0}
- .identity>.commerce-summary>div{grid-column:auto;gap:6px;justify-content:space-between;padding-inline:0;border-inline:0}
- .identity>.commerce-summary>div:first-child,.identity>.commerce-summary>.contact-quick{grid-column:1/-1}
+ .identity>.commerce-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:12px;padding:11px 0}
+ .identity>.commerce-summary>div{display:flex;flex:0 1 auto;grid-column:auto;gap:6px;justify-content:flex-start;padding-inline:0;border-inline:0}
+ .identity>.commerce-summary>div:first-child,.identity>.commerce-summary>.contact-quick{flex-basis:100%}
  .identity>.commerce-summary dt{min-width:0;flex-shrink:1;overflow-wrap:anywhere}
  .identity>.commerce-summary dd{min-width:0;font-size:12px}
  .identity>.commerce-summary>div:not(:first-child):not(.contact-quick) dt svg{display:none}
  html:not(:lang(zh)) .identity>.commerce-summary>div:not(:first-child):not(.contact-quick){flex-direction:column;align-items:flex-start;gap:2px}
  html:not(:lang(zh)) .identity>.commerce-summary dd{white-space:normal;overflow-wrap:anywhere}
+ .identity>.commerce-summary>div:not(.contact-quick){flex-direction:row;align-items:center;gap:6px}
 }
 @container identity (max-width:360px){
  .identity>.commerce-summary{column-gap:14px}
