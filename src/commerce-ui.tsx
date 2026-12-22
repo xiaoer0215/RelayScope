@@ -1,7 +1,7 @@
 import {ContactSummary} from "./contact-ui"
 import {RechargeValue,usePrices} from "./price-view"
 import {PaymentIcon,PaymentMark} from "./payment-icon"
-import {Banknote,CreditCard,Info,ReceiptText,HandCoins,Wallet,Check,X,CircleHelp} from "lucide-react"
+import {Banknote,CreditCard,Info,ReceiptText,HandCoins,Wallet,Check,X} from "lucide-react"
 import {tr,language} from "./i18n"
 import {afterSalesSupport,emptyCommerce,currencies,paymentMethods,supportLevels,methodText,supportText,currencyText,displayFactor,groupPrice,priceAmounts,priceComparison,rechargeMin,rechargeMax,validRechargeRatio,type Commerce,type ModelPrice} from "./commerce"
 import {models,ratioText,type Group,type Model,type DeclaredPlan,type Provider} from "./data"
@@ -14,7 +14,7 @@ export function CommerceSummary({value=emptyCommerce,site}:{value?:Commerce,site
   const methods=value.methods.length?value.methods:site?.publicPaymentMethods??[]
   return <dl className="commerce-summary">
     <div data-commerce-item="payments"><dt><CreditCard/>{tr("支付方式")}</dt><dd>{methods.length?<span className="payment-icons" aria-label={methods.map(method=>methodText[method]).join(" · ")}>
-      {methods.map(m=><PaymentMark key={m} method={m}/>)}
+      {methods.slice(0,3).map(m=><PaymentMark key={m} method={m}/>)}
       {methods.length>3&&<Popover>
         <PopoverTrigger type="button" className="payment-more" aria-label={tr("支付方式")+" +"+(methods.length-3)}>+{methods.length-3}</PopoverTrigger>
         <PopoverContent className="payment-details" align="end" sideOffset={8} collisionPadding={12}>
@@ -27,9 +27,9 @@ export function CommerceSummary({value=emptyCommerce,site}:{value?:Commerce,site
     <div data-commerce-item="recharge"><dt><Wallet/>{tr("充值比例")}</dt><dd><RechargeValue stored={value.rechargeRatio}/></dd></div>
     {(["refunds","invoices"] as const).map(key=>{
       const support=afterSalesSupport(value[key])
-      const Status=support==="yes"?Check:support==="no"?X:CircleHelp
+      const Status=support==="no"?X:Check
       return <div key={key} data-commerce-item={key}><dt>{key==="refunds"?<HandCoins/>:<ReceiptText/>}{tr(key==="refunds"?"退款":"开票")}</dt>
-        <dd data-support={support}><Status aria-hidden="true"/>{tr(supportText[support])}</dd></div>
+        <dd data-support={support} title={tr(supportText[support])}><Status aria-hidden="true"/><span className="sr-only">{tr(supportText[support])}</span></dd></div>
     })}
     {site&&<ContactSummary site={site}/>} 
   </dl>

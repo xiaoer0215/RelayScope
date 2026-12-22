@@ -16,8 +16,7 @@ import {AppError} from "./validation.ts"
 const handle=z.string().trim().normalize("NFKC").regex(/^[a-zA-Z0-9_\-\u4e00-\u9fa5]{3,24}$/)
 const password=z.string().min(10).max(160)
 const environment=z.string().regex(/^[a-f0-9]{64}$/).optional()
-const registration=z.object({handle,password,nickname:nickname.optional(),environment}).strict()
-const verifiedRegistration=registration.extend(emailProof.shape)
+const registration=z.object({handle,password,nickname:nickname.optional(),environment,...emailProof.shape}).strict()
 const login=z.object({handle:z.union([handle,addressInput]),password,environment}).strict()
 const reserved=/管理|客服|官方|平台|运营|站长|admin|staff|relay.?scope|official|operator|moderator|support|system|root/i
 type MemberSession={member_id:string,enabled:number,epoch:number,viewer_id:string,password_hash:string}
@@ -76,28 +75,21 @@ export function registerMemberAuth(app:FastifyInstance,db:Database,env:NodeJS.Pr
     })
   }))
   app.post("/api/v1/account/register",{...guard,config:rate(6,300000)},async req=>limited(async()=>{
-    const {emailRegistration}=await authSettings(db,env)
-    const proof=emailRegistration?verifiedRegistration.parse(req.body):undefined
-    const input=proof??registration.parse(req.body)
+    const {emailRegistration,mail}=await authSettings(db,env)
+    if(!mail.enabled||!emailRegistration)throw new AppError(403,"密码注册暂未开放，请联系管理员。")
+    const input=registration.parse(req.body)
     const key=input.handle.toLowerCase()
     if(reserved.test(key.replace(/[_-]+/g,"")))throw new AppError(400,"请使用个人昵称，勿使用官方身份标识")
     validateNickname(input.nickname??"",input.handle)
     const hash=await passwordHash(input.password)
     const id=randomUUID()
     const viewerId=!req.session.memberId&&req.session.viewerId?req.session.viewerId:freshId()
-    async function createAccount(tx:Executor,email?:string){
+    await withEmailCode(db,env,input,"register",req.session.sessionId,async tx=>{
       const now=Date.now()
       await tx.run("INSERT INTO members(member_id,handle,handle_key,password_hash,viewer_id,joined_at,enabled,epoch,points,credit) VALUES(?,?,?,?,?,?,1,1,0,0)",[id,input.handle,key,hash,viewerId,now])
-      if(email)await tx.run("INSERT INTO member_emails(member_id,email,verified_at) VALUES(?,?,?)",[id,email,now])
+      await tx.run("INSERT INTO member_emails(member_id,email,verified_at) VALUES(?,?,?)",[id,input.email,now])
       await createCard(tx,id,key,input.nickname)
       await welcomeMember(tx,id)
-    }
-    if(proof){
-      await withEmailCode(db,env,proof,"register",req.session.sessionId,tx=>createAccount(tx,proof.email))
-    }else await db.transaction(async tx=>{
-      // A registration policy change during password hashing must also apply to this request.
-      if((await authSettings(tx,env,true)).emailRegistration)throw new AppError(409,"设置已更新，请刷新后重试。")
-      await createAccount(tx)
     })
     return openMemberSession(req,{member_id:id,epoch:1,viewer_id:viewerId})
   }))

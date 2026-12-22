@@ -18,16 +18,17 @@ export async function scheduleDirectory(db:Database,kind:Kind,actor:string,only?
   return db.transaction(async tx=>{
     if(tx.driver==="mysql")await tx.rows("SELECT config_id FROM app_config WHERE config_id=1 FOR UPDATE")
     if((await configuration(tx)).mode!=="live")throw new AppError(409,"仅正式模式可用")
-    const rows=await tx.rows<{service_id:string,domain:string,profile:string,prior:string,lease_until:number,due_at:number,completed_at:number}>(
-      "SELECT s.service_id,s.domain,s.profile,j.domain AS prior,j.lease_until,j.due_at,j.completed_at FROM services s LEFT JOIN directory_jobs j ON j.service_id=s.service_id AND j.job_kind=? WHERE s.active=1"+(only?" AND s.service_id=?":""),only?[kind,only]:[kind])
+    const rows=await tx.rows<{service_id:string,domain:string,profile:string,prior:string,lease_until:number,due_at:number,completed_at:number,last_result:string|null}>(
+      "SELECT s.service_id,s.domain,s.profile,j.domain AS prior,j.lease_until,j.due_at,j.completed_at,j.last_result FROM services s LEFT JOIN directory_jobs j ON j.service_id=s.service_id AND j.job_kind=? WHERE s.active=1"+(only?" AND s.service_id=?":""),only?[kind,only]:[kind])
     let added=0
     for(const row of rows){
       if(JSON.parse(row.profile).simulated||!hostname.safeParse(row.domain).success)continue
+      const interval=kind==="profile"&&row.last_result&&JSON.parse(row.last_result).outcome==="failed"?hour:profileInterval
       if(!row.prior){
         await tx.run("INSERT INTO directory_jobs(service_id,domain,job_kind,due_at,lease_until) VALUES(?,?,?,?,0)",[row.service_id,row.domain,kind,1])
       }else if(row.domain!==row.prior){
         await tx.run("UPDATE directory_jobs SET domain=?,due_at=1,lease_until=0,last_result=NULL,completed_at=NULL WHERE service_id=? AND job_kind=?",[row.domain,row.service_id,kind])
-      }else if((force||periodic&&kind==="profile"&&Number(row.completed_at)<=Date.now()-profileInterval)&&row.lease_until<=Date.now()&&(!row.due_at||row.due_at>Date.now())){
+      }else if((force||periodic&&kind==="profile"&&Number(row.completed_at)<=Date.now()-interval)&&row.lease_until<=Date.now()&&(!row.due_at||row.due_at>Date.now())){
         await tx.run("UPDATE directory_jobs SET due_at=1 WHERE service_id=? AND job_kind=? AND lease_until<=?",[row.service_id,kind,Date.now()])
       }else continue
       added++

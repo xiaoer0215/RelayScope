@@ -69,8 +69,8 @@ export function SignIn({next,embedded=false}:{next?:string,embedded?:boolean}){
   const register=r.page==="register",method=r.page==="login"?params.get("method"):""
   useEffect(()=>fail(""),[method])
   const reset=method==="reset",emailLogin=method==="email"
-  const emailRegistration=register&&!!(options?.emailRegistration??options?.mail)
-  const emailFlow=emailRegistration||emailLogin||reset
+  const registrationOpen=!!options?.mail&&!!options.emailRegistration
+  const emailFlow=register||emailLogin||reset
   const back=next??r.next
   const login=authPath(back)
   const title=register?tr("创建个人账号"):reset?tr("找回密码"):emailLogin?tr("邮箱验证码登录"):tr("登录用户中心")
@@ -83,33 +83,35 @@ export function SignIn({next,embedded=false}:{next?:string,embedded?:boolean}){
     <div className="member-login min-w-0">
       <div className="login-symbol"><Symbol size={25}/></div>
       <h1>{title}</h1>
-      <p>{emailRegistration?tr("注册时须验证邮箱，验证后可用于登录和找回密码。"):emailFlow?tr("请输入账号已绑定的邮箱。"):tr("管理验真报告、评价、福利和收录申请。")}</p>
+      {register&&!registrationOpen?<p role="status">{error||accountError||(options?tr("密码注册暂未开放，请联系管理员。"):tr("正在加载…"))}</p>:<>
+      <p>{register?tr("注册时须验证邮箱，验证后可用于登录和找回密码。"):emailFlow?tr("请输入账号已绑定的邮箱。"):tr("管理验真报告、评价、福利和收录申请。")}</p>
       <form key={register?"register":method} className="member-form" onSubmit={async event=>{
         event.preventDefault()
         if(needsMail||busy||register&&!options)return
         const form=event.currentTarget,fields=new FormData(form)
         const password=String(fields.get("password")??"")
-        if((emailRegistration||reset)&&password!==fields.get("confirm")){fail(tr("两次填写的密码不一致"));return}
+        if((register||reset)&&password!==fields.get("confirm")){fail(tr("两次填写的密码不一致"));return}
         const proof={email:stringField(fields,"email"),code:stringField(fields,"code")}
         const credentials={handle:stringField(fields,"handle"),password}
-        const success=register?await send("account/register",emailRegistration?{...credentials,...proof,nickname:stringField(fields,"nickname")||undefined}:credentials,tr("账号已创建")):
+        const success=register?await send("account/register",{...credentials,...proof,nickname:stringField(fields,"nickname")||undefined},tr("账号已创建")):
           reset?await send("account/password/reset",{...proof,newPassword:password},tr("密码已修改，请重新登录")):
           emailLogin?await send("account/email/login",proof,tr("已登录")):await send("account/login",credentials,tr("已登录"))
         if(success){form.reset();go("#/"+(reset?login:back))}
       }}>
         {!reset&&!emailLogin&&<label>{register?tr("登录账号"):tr("账号或邮箱")}<Input required name="handle" minLength={3} maxLength={register?24:254} autoComplete="username"
           placeholder={register?tr("3～24 位中文、字母、数字、下划线或短横线"):tr("账号或邮箱")}/></label>}
-        {emailRegistration&&<label>{tr("昵称（选填）")}<Input name="nickname" autoComplete="nickname" minLength={2} maxLength={24} placeholder={tr("留空显示公开 ID")}/></label>}
+        {register&&<label>{tr("昵称（选填）")}<Input name="nickname" autoComplete="nickname" minLength={2} maxLength={24} placeholder={tr("留空显示公开 ID")}/></label>}
         {emailFlow&&<EmailFields purpose={reset?"reset":register?"register":"login"} enabled={!!options?.mail&&!busy}/>}
         {!emailLogin&&<label>{reset?tr("新密码"):tr("密码")}<Input required name="password" type="password" minLength={10} maxLength={160} placeholder={tr("至少 10 个字符")} autoComplete={register||reset?"new-password":"current-password"}/></label>}
-        {(emailRegistration||reset)&&<label>{tr("确认密码")}<Input required name="confirm" type="password" minLength={10} maxLength={160} autoComplete="new-password" placeholder={tr("再次输入密码")}/></label>}
+        {(register||reset)&&<label>{tr("确认密码")}<Input required name="confirm" type="password" minLength={10} maxLength={160} autoComplete="new-password" placeholder={tr("再次输入密码")}/></label>}
         {alert??((error||accountError||oauthFailed||options&&needsMail)&&<p role="alert" className="member-error">{error||accountError||(oauthFailed?tr("快捷登录失败，请重新授权。"):tr("邮箱服务尚未开启，请联系管理员。"))}</p>)}
         <Button type="submit" disabled={busy||needsMail||register&&!options}>{busy?tr("正在验证…"):action}<ArrowRight size={15}/></Button>
         {!register&&<div className="flex flex-wrap justify-between gap-2">
           {emailFlow?<Link to={login}>{tr("密码登录")}</Link>:options?.mail&&<Link to={login+"&method=email"}>{tr("邮箱验证码登录")}</Link>}
           {!reset&&<Link to={login+"&method=reset"}>{tr("找回密码")}</Link>}
         </div>}
-      </form>
+      </form></>}
+      {register&&!registrationOpen&&alert}
       {!!options?.providers.length&&!reset&&<section className="mt-5 grid gap-2 border-t pt-4">
         <h2 className="text-center text-sm text-slate-500">{tr("快捷登录")}</h2>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">{options.providers.map(id=>

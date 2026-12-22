@@ -25,6 +25,8 @@ import {Input} from "./ui/input"
 import {Inbox,SectionMessages,UnreadCount,useAccountFocus} from "./inbox"
 import {LifeBuoy} from "lucide-react"
 import {ContactSupport} from "./support"
+import {SiteMark} from "./visuals"
+import {StarButton} from "./shared"
 
 export {SignIn} from "./sign-in"
 
@@ -34,7 +36,7 @@ function CheckIn({user}:{user:Member}){
 }
 function Home({data}:{data:AccountData}){
   const user=data.member!
-  const {stars}=useApp()
+  const {favorites}=useCommunity()
   const {send,busy}=useMemberAction()
   return <>
     <div className="account-metrics">
@@ -42,7 +44,7 @@ function Home({data}:{data:AccountData}){
         {label:tr("可用余额"),value:money(user.credit),path:"account/wallet",icon:Wallet},
         {label:tr("我的积分"),value:user.points,path:"account/wallet",icon:CalendarCheck},
         {label:tr("已领取福利"),value:data.usage.length,path:"account/benefits",icon:Gift},
-        {label:tr("本机收藏"),value:stars.length,path:"saved",icon:Bookmark}
+        {label:tr("我的收藏"),value:favorites.length,path:"account/favorites",icon:Bookmark}
       ].map(item=><Link to={item.path} key={item.label}><span><item.icon size={16}/>{item.label}</span><b>{item.value}</b><ChevronRight size={16}/></Link>)}
     </div>
     <MemberBlock title={tr("常用功能")}>
@@ -64,6 +66,22 @@ function Home({data}:{data:AccountData}){
       <Ledger data={data} limit={5}/>
     </MemberBlock>
   </>
+}
+function SavedProviders(){
+  const {favorites}=useCommunity()
+  if(!favorites.length)return <MemberBlock title={tr("还没有收藏服务商")} action={<Link className="read-link" to="providers">{tr("浏览服务商")}<ArrowRight size={14}/></Link>}>
+    <EmptyList>{tr("在服务商详情页点击收藏，即可在登录同一账号的设备上查看。")}</EmptyList>
+  </MemberBlock>
+  return <MemberBlock title={tr("已收藏")+" · "+favorites.length} action={<Link className="read-link" to="saved">{tr("在收藏中搜索")}<ArrowRight size={14}/></Link>}>
+    {favorites.map(p=><div key={p.id} className="member-row">
+      <Link to={"site/"+p.id} className="flex min-w-0 flex-1 items-center gap-3">
+        <SiteMark p={p} size={32}/>
+        <span className="grid min-w-0 gap-0.5"><bdi className="truncate font-semibold">{p.name}</bdi><bdi className="truncate text-xs text-[var(--soft)]">{p.domain}</bdi></span>
+      </Link>
+      {!!p.models.length&&<span className="max-sm:!hidden">{tr("支持 {{n}} 款模型",{n:p.models.length})}</span>}
+      <StarButton p={p} label remove/>
+    </div>)}
+  </MemberBlock>
 }
 function Ledger({data,limit=100}:{data:AccountData,limit?:number}){
   if(!data.ledger.length)return <EmptyList>{tr("暂无积分或余额变动。每日签到可领取 10 积分。")}</EmptyList>
@@ -146,7 +164,7 @@ function Applications({data}:{data:AccountData}){
   </MemberBlock>
 }
 
-const sectionIcons={overview:LayoutGrid,profile:IdCard,company:Building2,business:Store,verifications:ClipboardCheck,wallet:Wallet,listings:FileCheck2,reviews:MessageSquareText,messages:Mail,support:LifeBuoy,benefits:Gift,security:KeyRound,merchant:Globe2,publish:Ticket,probe:Activity}
+const sectionIcons={overview:LayoutGrid,favorites:Bookmark,profile:IdCard,company:Building2,business:Store,verifications:ClipboardCheck,wallet:Wallet,listings:FileCheck2,reviews:MessageSquareText,messages:Mail,support:LifeBuoy,benefits:Gift,security:KeyRound,merchant:Globe2,publish:Ticket,probe:Activity}
 const business:AccountSection[]=["merchant","publish","probe"]
 function AccountMenu({logout,busy,verified,webmaster,merchant}:{logout?:()=>void,busy:boolean,verified:boolean,webmaster:boolean,merchant:boolean}){
   const {r}=useApp()
@@ -155,7 +173,7 @@ function AccountMenu({logout,busy,verified,webmaster,merchant}:{logout?:()=>void
   const [expanded,setExpanded]=useState(false)
   const groups:{id:string,title:string,icon:typeof LayoutGrid,items:AccountSection[]}[]=[
     {id:"personal",title:tr("用户中心"),icon:LayoutGrid,items:["overview","profile","wallet","security","company"]},
-    {id:"activity",title:tr("我的记录"),icon:ClipboardCheck,items:["verifications","listings","reviews","benefits"]},
+    {id:"activity",title:tr("我的记录"),icon:ClipboardCheck,items:["favorites","verifications","listings","reviews","benefits"]},
     {id:"inbox",title:tr("消息与工单"),icon:Mail,items:["messages","support"]}
   ]
   if(verified||webmaster||business.includes(r.account)||unread.merchant||unread.publish||unread.probe)
@@ -253,6 +271,7 @@ export function AccountPage(){
           {!verified&&r.account==="merchant"&&<SectionMessages data={account} section="publish"/>}
           {r.account==="verifications"&&<div className="member-reports"><MyReports/></div>}
           {r.account==="overview"&&<Home data={account}/>}
+          {r.account==="favorites"&&<SavedProviders/>}
           {r.account==="profile"&&profile&&<ProfileEditor profile={profile} joinedAt={user.joinedAt}/>}
           {r.account==="company"&&<CompanyPage data={account}/>}
           {r.account==="business"&&<BusinessPage data={account}/>}

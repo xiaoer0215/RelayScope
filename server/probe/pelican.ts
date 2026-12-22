@@ -28,7 +28,7 @@ async function resolveIllustration(tx:Executor,req:FastifyRequest,id:string,ops:
 
 export function registerPelicans(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const active=new Set<AbortController>()
-  const cleanup=async()=>{try{await db.run("DELETE FROM pelican_runs WHERE expires_at<=?",[Date.now()])}catch(error){app.log.error({err:error},"过期鹈鹕作品清理失败")}}
+  const cleanup=async()=>{try{await db.run("DELETE FROM pelican_runs WHERE expires_at>0 AND expires_at<=?",[Date.now()])}catch(error){app.log.error({err:error},"过期鹈鹕作品清理失败")}}
   const cleanupTimer=setInterval(cleanup,60000)
   cleanupTimer.unref()
   app.addHook("onReady",cleanup)
@@ -93,7 +93,7 @@ export function registerPelicans(app:FastifyInstance,db:Database,env:NodeJS.Proc
           ...(row.service_id?{service:row.service_id}:{})}
       })
       const direct=await db.rows<{run_id:string,model_alias:string,tested_at:number,verdict:string,animated:number,duration_ms:number,usage:string|null}>(
-        "SELECT run_id,model_alias,tested_at,verdict,animated,duration_ms,usage FROM pelican_runs WHERE expires_at>? ORDER BY tested_at DESC,run_id DESC LIMIT 10",[asOf])
+        "SELECT run_id,model_alias,tested_at,verdict,animated,duration_ms,`usage` FROM pelican_runs WHERE (expires_at=0 OR expires_at>?) ORDER BY tested_at DESC,run_id DESC LIMIT 10",[asOf])
       return [...direct.map(row=>{
         const usage=row.usage?JSON.parse(row.usage) as {outputTokens?:number}:undefined
         // A supplied alias may contain a private route or hostname. Only display names from the public catalog.
@@ -129,7 +129,7 @@ export function registerPelicans(app:FastifyInstance,db:Database,env:NodeJS.Proc
       imageData=personal?.image_data
     }
     if(!imageData){
-      const [direct]=await db.rows<{image_data:string}>("SELECT image_data FROM pelican_runs WHERE run_id=? AND expires_at>?",[version,Date.now()])
+      const [direct]=await db.rows<{image_data:string}>("SELECT image_data FROM pelican_runs WHERE run_id=? AND (expires_at=0 OR expires_at>?)",[version,Date.now()])
       imageData=direct?.image_data
     }
     if(!imageData)throw new AppError(404,"未找到图片")

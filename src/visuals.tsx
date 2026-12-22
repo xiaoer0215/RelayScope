@@ -6,13 +6,16 @@ declare const MODEL_ICONS: Record<string,string>
 export function ModelIcon({model,size=20}:{model:Pick<Model,"brand">,size?:number}){
   return <img className="model-icon" width={size} height={size} aria-hidden="true" alt="" src={MODEL_ICONS[model.brand]??"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23596884' stroke-width='2'%3E%3Cpath d='M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10'/%3E%3C/svg%3E"}/>
 }
-export function Brand({name=brandName()}:{name?:string}){
-  return <span className="brand">
-    <svg aria-hidden="true" width="32" height="32" viewBox="0 0 36 36" fill="none">
+export function BrandMark(){
+  return <svg aria-hidden="true" width="32" height="32" viewBox="0 0 36 36" fill="none">
       <path d="M1 30 14 5a4.1 4.1 0 0 1 3.5-2h7L10.1 30.9A3.9 3.9 0 0 1 6.7 33H2.9c-1.6 0-2.5-1.6-1.9-3Z" fill="#F4512D"/>
       <path d="M18.2 21.5 27.7 3H31c3.8 0 5.3 3.7 3.6 6.9L28.5 21a4 4 0 0 1-3.5 2h-7.6l.8-1.5Z" fill="#FF8050"/>
       <path d="m16.1 25.7 10.7-.1 6.1 7.4H22.3a3 3 0 0 1-2.2-1.1l-4-6.2Z" fill="#E7421A"/>
     </svg>
+}
+export function Brand({name=brandName()}:{name?:string}){
+  return <span className="brand">
+    <BrandMark/>
     <span title={name}>{name}</span>
   </span>
 }

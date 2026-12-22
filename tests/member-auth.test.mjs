@@ -14,7 +14,7 @@ test("登录设置默认关闭，只有系统主能修改，保存后不返回�
   const {request}=await browser(app)
   assert.deepEqual(await request("account/auth-options"),{mail:false,emailRegistration:false,providers:[]})
   await request("account/email/request",{email:address,purpose:"register"},503)
-  await request("account/register",{handle:"ReaderOne",password:random(),email:address},400)
+  await request("account/register",{handle:"ReaderOne",password:random(),email:address},403)
   await request("account/oauth/start",{provider:"github"},403)
   await request("ops/auth",undefined,401)
   await request("ops/auth",{},401)

@@ -35,6 +35,13 @@ html[dir=rtl] .mast-row .brand{justify-content:flex-end}
 .website-check button{justify-content:center;width:26px;height:26px;border-radius:.3rem;cursor:pointer}
 .website-check button:hover{color:var(--hot);background:var(--tint)}
 .website-check time{font-variant-numeric:tabular-nums}
+.website-sample-time{display:inline-flex;align-items:center;gap:4px;max-width:100%}
+.website-sample-time:empty{display:none}
+@media(max-width:600px){
+  .website-check{gap:2px 9px}
+  .website-sample-time{font-size:11.5px}
+  .website-sample-time button{width:32px;height:32px;flex:none}
+}
 .website-sampling-note{flex-basis:100%;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .website-check .status-text{margin:0}
 .account-tools{font-size:13px;gap:12px;flex-wrap:wrap;color:#485567}

@@ -1,0 +1,11 @@
+services:
+  app:
+    environment:
+      RS_UPDATE_SOCKET: /run/relayscope-update/update.sock
+    volumes:
+      - type: bind
+        source: /run/relayscope-update
+        target: /run/relayscope-update
+        read_only: true
+        bind:
+          create_host_path: false

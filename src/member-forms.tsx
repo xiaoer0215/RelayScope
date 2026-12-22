@@ -48,10 +48,10 @@ export function useMemberAction(feedback:"inline"|"toast"="toast"){
   }
   return {send,busy,error,fail,alert:error?<p className="member-error" role="alert">{error}</p>:null}
 }
-export function LoginPrompt({text,next}:{text:string,next?:string}){
+export function LoginPrompt({text,next,compact=false}:{text:string,next?:string,compact?:boolean}){
   const {accountError}=useCommunity()
   return <section className="login-prompt">
-    <ShieldCheck size={21}/><div><b>{text}</b><p>{accountError||tr("使用个人账号登录后，可查看进度和处理记录。")}</p></div>
+    {!compact&&<ShieldCheck size={21}/>}<div><b>{text}</b>{(accountError||!compact)&&<p>{accountError||tr("使用个人账号登录后，可查看进度和处理记录。")}</p>}</div>
     <Link className="primary-link" to={authPath(next)}>{tr("登录")}<ArrowRight size={14}/></Link>
     <Link className="read-link" to={authPath(next,true)}>{tr("注册账号")}</Link>
   </section>

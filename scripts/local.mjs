@@ -15,7 +15,8 @@ const localSecret=name=>{
   if(!existsSync(path))writeFileSync(path,randomBytes(32).toString("hex"),{mode:0o600,flag:"wx"})
   return readFileSync(path,"utf8").trim()
 }
-// The Windows launcher uses the local SQLite database and never imports deployment secrets.
+// The Windows launcher defaults to SQLite and never imports deployment secrets.
+for(const name of Object.keys(process.env))if(name.startsWith("MYSQL_"))delete process.env[name]
 for(const name of ["VISIT_SECRET","OPS_SETUP_CODE","SUPPLIER_KEY","COMPANY_KEY","AUTH_KEY","OFFER_KEY","PAYMENT_SECRET","COLLECTOR_SECRET"]){
   delete process.env[name]
   delete process.env[name+"_FILE"]
@@ -29,7 +30,7 @@ Object.assign(process.env,{
   PUBLIC_ORIGIN:"http://127.0.0.1:"+port,PROBE_WORKER:"1",PROBE_OPERATOR_TARGETS:"1",PROBE_MERCHANT_TARGETS:"1",PROBE_SITE_GRANTS_ONLY:"1",
   PROBE_ORIGINS:"",WEB_PROBE_ORIGINS:"",PROBE_LINE:""
 })
-console.log("本机正式逻辑 · SQLite · 本地服务商目录 · 真实用户与验真流程")
+console.log("本机正式逻辑 · 本地服务商目录 · 真实用户与验真流程")
 console.log("首页 "+process.env.PUBLIC_ORIGIN+"/  ·  运营后台 "+process.env.PUBLIC_ORIGIN+"/ops")
 await import("../server/main.ts")
 if(process.env.RS_DEV_PREVIEW==="1"&&(process.env.RS_SECONDARY_PREVIEW!=="1"||process.env.RS_WATCH_UI==="1"))(await import("./watch-ui.mjs")).watchUI()

@@ -10,12 +10,12 @@ export function NotFound(){
         <FileQuestion/>
       </div>
       <div className="not-found-copy">
-        <p className="not-found-kicker"><Compass size={15}/>{tr("The page does not exist.")}</p>
-        <h1 id="not-found-title">{tr("Not found this page.")}</h1>
-        <p>{tr("The link may have been invalid and can be searched again from the homepage.")}</p>
+        <p className="not-found-kicker"><Compass size={15}/>{tr("页面不存在")}</p>
+        <h1 id="not-found-title">{tr("没有找到这个页面")}</h1>
+        <p>{tr("链接可能已经失效，可以从首页重新查找。")}</p>
         <div className="not-found-actions">
-          <Link to="" className="primary-link">{tr("Return to the main page.")}</Link>
-          <Link to="providers" className="read-link">{tr("Visit the service provider")}<ArrowRight size={16}/></Link>
+          <Link to="" className="primary-link">{tr("回到首页")}</Link>
+          <Link to="providers" className="read-link">{tr("浏览服务商")}<ArrowRight size={16}/></Link>
         </div>
       </div>
     </div>

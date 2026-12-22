@@ -9,6 +9,7 @@ import {AppError,hostname} from "./validation.ts"
 import {safeContent} from "./text.ts"
 import type {Database,Executor} from "./database.ts"
 import {getModels} from "./repository.ts"
+import {discoveredGroupId,modelLookup,type PublicDeclaration} from "./directory-identifiers.ts"
 import {getSuites} from "./suites.ts"
 import {rate,operator} from "./auth.ts"
 import type {Model,Protocol} from "../src/data.ts"
@@ -25,11 +26,6 @@ const factor=(raw:unknown)=>{
   if(typeof raw!=="number"&&(typeof raw!=="string"||!/^\d+(?:\.\d+)?$/.test(raw)))return null
   const n=Number(raw)
   return Number.isFinite(n)&&n>=0&&n<=999?n:null
-}
-function modelLookup(models:Model[],aliases:Map<string,string>){
-  const lookup=new Map(models.flatMap(m=>[[m.alias.toLowerCase(),m.id],[m.name.toLowerCase(),m.id]] as [string,string][]))
-  for(const [alias,id] of aliases)lookup.set(alias.toLowerCase(),id)
-  return (raw:string)=>lookup.get(raw.toLowerCase())??lookup.get(raw.split("/").at(-1)!.toLowerCase())
 }
 
 export type PublicData={iconDomain?:string,subSettings?:unknown,notice?:unknown,plaza?:unknown,status?:unknown,pricing?:unknown,html?:string}
@@ -48,7 +44,7 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
   const name=rawName||text(title,36)||domain.split(".")[0].slice(0,36)
   const lookup=modelLookup(models,aliases)
   const unknown=new Set<string>()
-  const unlinked=new Map<string,Set<string>>()
+  const unlinked=new Map<string,Map<string,Set<Protocol>>>()
   const found=new Map<string,GroupRecord>()
   const info:string[]=[]
   const identity=new Set<string>()
@@ -59,9 +55,11 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
     if(!model||!protocol){
       if(unknown.size<80)unknown.add(modelName)
       if(aliasPattern.test(modelName)&&!/^sk[-_]|^bearer/i.test(modelName)){
-        const aliases=unlinked.get(label)??new Set<string>()
-        if((unlinked.size<80||unlinked.has(label))&&aliases.size<200){
-          aliases.add(modelName)
+        const aliases=unlinked.get(label)??new Map<string,Set<Protocol>>()
+        if((unlinked.size<80||unlinked.has(label))&&(aliases.size<200||aliases.has(modelName))){
+          const endpoints=aliases.get(modelName)??new Set<Protocol>()
+          if(protocol)endpoints.add(protocol)
+          aliases.set(modelName,endpoints)
           unlinked.set(label,aliases)
         }
       }
@@ -75,7 +73,7 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
       if(identity.has(display))display=label.slice(0,18)+" · "+protocol
       if(identity.has(display))display=label.slice(0,22)+" · "+(found.size+1)
       identity.add(display)
-      group={id:"grp-"+createHash("sha256").update(key).digest("hex").slice(0,12),name:display,ratio:factor(rate),protocol,
+      group={id:discoveredGroupId(label,protocol),name:display,ratio:factor(rate),protocol,
         use:description||label,modelIds:[],concurrency:null,rpm:null}
       found.set(key,group)
     }
@@ -115,7 +113,7 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
   }
   const groups=Array.from(found.values())
   if(platform==="未识别")info.push("未识别到系统，网站可能采用自研方案，请手动填写信息。")
-  else if(!groups.length)info.push("未读取到可关联的公开分组，提交后由管理人员核对。")
+  else if(!groups.length&&!unknown.size)info.push("未读取到可关联的公开分组，提交后由管理人员核对。")
   if(shortened)info.push("公开分组较多，已选取前 40 组供审核。")
   if(unknown.size)info.push("部分标识尚未关联模型目录，待审核时核对。")
   if(groups.some(g=>g.ratio===null))info.push("未公开的倍率保留为空，不推测为 1 倍。")
@@ -136,7 +134,12 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
     config.site_favicon,config.favicon,status.favicon,status.site_favicon,config.site_logo,status.logo
   ])
   // This is deliberately separate from a submission or dedicated-account preview.
-  const declarations=groups.length||unlinked.size?[...unlinked].map(([name,aliases])=>({name,aliases:[...aliases].sort()})):undefined
+  const declarations:PublicDeclaration[]|undefined=groups.length||unlinked.size?[...unlinked].map(([name,entries])=>{
+    const aliases=[...entries.keys()].sort()
+    const protocols:NonNullable<PublicDeclaration["protocols"]>={}
+    for(const alias of aliases)for(const protocol of entries.get(alias)!)(protocols[protocol]??=[]).push(alias)
+    return {name,aliases,protocols}
+  }):undefined
   return {data,icons,archive,noticeIssue,declarations}
 }
 
@@ -256,7 +259,8 @@ function applyAccountGroups(profile:Detection,privateGroups:ReturnType<typeof gr
   // turning them into callable routes or guessing a default model.
   const unlinked=privateGroups.filter(g=>!linked.has(g.id)).map(({name,ratio,models})=>({name,ratio,models:models.slice(0,80)}))
   for(const entry of unlinked)safeContent(entry.name,true)
-  return {...profile,groups,accountRead:{at:Date.now(),groups:privateGroups.length,rates,unlinked}}
+  const info=privateGroups.length?profile.info.filter(message=>message!=="未读取到可关联的公开分组，提交后由管理人员核对。"):profile.info
+  return {...profile,groups,info,accountRead:{at:Date.now(),groups:privateGroups.length,rates,unlinked}}
 }
 async function authenticatedProfile(db:Database,domain:string,username:string,password:string){
   const signal=AbortSignal.timeout(12000)

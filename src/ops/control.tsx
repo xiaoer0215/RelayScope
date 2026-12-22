@@ -10,6 +10,111 @@ import {Input} from "../ui/input"
 import {NativeSelect} from "../ui/native-select"
 import type {Weights} from "../config"
 
+type CleanupPreview={previewId:string,expiresAt:number,total:number,byModel:{model:string,count:number}[],rows:CheckBrief[]}
+function ReportCleanup({onComplete}:{onComplete:()=>void}){
+ const {data}=useOps()
+ const [filters,setFilters]=useState({kind:"",from:"",to:"",dedupe:true})
+ const [limits,setLimits]=useState([{model:"",limit:"20"}])
+ const [preview,setPreview]=useState<CleanupPreview>()
+ const [busy,setBusy]=useState<"preview"|"commit">()
+ const [error,setError]=useState("")
+ const [deleted,setDeleted]=useState<number>()
+ const revision=useRef(0)
+ const allModels=limits.length===1&&!limits[0].model.trim()
+ const models=limits.map(({model,limit})=>({model:model.trim(),limit:Number(limit)}))
+ const duplicate=new Set(models.map(m=>m.model.toLowerCase())).size!==models.length
+ const total=models.reduce((sum,m)=>sum+m.limit,0)
+ const invalid=duplicate||total>500||models.some(m=>!Number.isInteger(m.limit)||m.limit<1||!allModels&&!m.model)
+ const invalidate=()=>{
+   revision.current++
+   setPreview(undefined)
+   setDeleted(undefined)
+   setError("")
+ }
+ useEffect(()=>{
+   if(!preview)return
+   const timer=setTimeout(()=>{
+     setPreview(undefined)
+     setError(tr("清理预览已失效，请重新预览"))
+   },Math.max(0,preview.expiresAt-Date.now()))
+   return ()=>clearTimeout(timer)
+ },[preview])
+ const previewCleanup=async()=>{
+   if(busy||invalid)return
+   invalidate()
+   const current=revision.current
+   setBusy("preview")
+   try{
+     const result=await post<CleanupPreview>("ops/checks/cleanup/preview",{
+       ...(allModels?{limit:total}:{models}),kind:filters.kind||undefined,from:filters.from||undefined,to:filters.to||undefined,dedupe:filters.dedupe
+     })
+     if(current===revision.current)setPreview(result)
+   }catch(e){if(current===revision.current)setError(messageFor(e))}
+   finally{setBusy(undefined)}
+ }
+ const commitCleanup=async()=>{
+   if(busy||!preview?.total||!confirm(tr("永久删除预览中的 {{count}} 份公开个人报告？此操作无法撤销。",{count:preview.total})))return
+   invalidate()
+   if(preview.expiresAt<=Date.now()){setError(tr("清理预览已失效，请重新预览"));return}
+   setBusy("commit")
+   try{
+     const result=await post<{deleted:number}>("ops/checks/cleanup",{previewId:preview.previewId})
+     setDeleted(result.deleted)
+     onComplete()
+   }catch(e){setError(messageFor(e))}
+   finally{setBusy(undefined)}
+ }
+ return <details className="ops-cleanup">
+   <summary>{tr("清理公开个人报告")}</summary>
+   <form onSubmit={e=>{e.preventDefault();void previewCleanup()}} onChange={invalidate}>
+    <fieldset disabled={busy==="commit"}>
+     <div className="cleanup-range">
+      <label>{tr("检测类型")}<NativeSelect value={filters.kind} onChange={e=>setFilters({...filters,kind:e.target.value})}>
+        <option value="">{tr("全部")}</option><option value="quick">{tr("能力快测")}</option><option value="full">{tr("完整验真")}</option>
+      </NativeSelect></label>
+      <label>{tr("起始日期（UTC+8）")}<Input type="date" value={filters.from} max={filters.to||undefined} onChange={e=>setFilters({...filters,from:e.target.value})}/></label>
+      <label>{tr("结束日期（UTC+8）")}<Input type="date" value={filters.to} min={filters.from||undefined} onChange={e=>setFilters({...filters,to:e.target.value})}/></label>
+     </div>
+     <datalist id="cleanup-models">{data.models.map(m=><option key={m.id} value={m.alias||m.id}>{m.name}</option>)}</datalist>
+     <div className="cleanup-limits">
+     {limits.map((row,i)=><div className="cleanup-limit" key={i}>
+       <label>{tr("模型 ID")}<Input list="cleanup-models" maxLength={80} required={limits.length>1} value={row.model}
+        placeholder={tr(limits.length===1?"全部模型":"输入模型 ID")} onChange={e=>setLimits(limits.map((item,j)=>j===i?{...item,model:e.target.value}:item))}/></label>
+       <label>{tr("最多删除数量")}<Input type="number" min={1} max={500} step={1} required value={row.limit}
+        onChange={e=>setLimits(limits.map((item,j)=>j===i?{...item,limit:e.target.value}:item))}/></label>
+       {limits.length>1&&<Button type="button" variant="ghost" size="sm" onClick={()=>{invalidate();setLimits(limits.filter((_,j)=>i!==j))}}>{tr("移除")}</Button>}
+     </div>)}
+     </div>
+     <div className="cleanup-actions">
+       <Button type="button" variant="outline" size="sm" disabled={limits.length>=500} onClick={()=>{invalidate();setLimits([...limits,{model:"",limit:"20"}])}}>{tr("添加型号")}</Button>
+       <span>{tr("按检测时间从早到晚清理，每次合计最多 500 份。")}</span>
+     </div>
+     <label className="cleanup-switch"><input type="checkbox" checked={filters.dedupe} onChange={e=>setFilters({...filters,dedupe:e.target.checked})}/>
+       {tr("仅清理重复报告，每个站点、分组、型号和线路组合保留最新一份。")}</label>
+     <div className="cleanup-actions">
+       <Button type="submit" variant="outline" disabled={!!busy||invalid}>{tr("预览清理")}</Button>
+       {duplicate&&<span role="alert">{tr("同一型号只能设置一个清理上限")}</span>}
+       {total>500&&<span role="alert">{tr("最多删除数量")} · 500</span>}
+       {deleted!==undefined&&<span role="status">{tr("已清理 {{count}} 份报告",{count:deleted})}</span>}
+       {error&&<span role="alert">{error}</span>}
+     </div>
+    </fieldset>
+   </form>
+   {preview&&<section className="cleanup-preview">
+     <div className="cleanup-actions">
+       <strong role="status">{tr("预览包含 {{count}} 份报告，10 分钟内有效",{count:preview.total})}</strong>
+       <Button type="button" variant="destructive" disabled={!!busy||!preview.total} onClick={()=>void commitCleanup()}>{tr("确认清理")}</Button>
+     </div>
+     <ul>{preview.byModel.map(({model,count})=><li key={model}>{model||tr("自定义模型")} <b>{count}</b></li>)}</ul>
+     {preview.total>0&&<details><summary>{tr("查看全部")}</summary>
+       <ol>{preview.rows.map(row=><li key={row.id}><time>{timestamp(row.testedAt)}</time>
+         <span>{row.domain||row.providerName||tr(row.service)} · {row.modelAlias||row.model||tr("自定义模型")}</span><code>{row.id}</code>
+       </li>)}</ol>
+     </details>}
+   </section>}
+ </details>
+}
+
 export function ReviewChecks(){
  const {data,save,busy}=useOps()
  const [query,setQuery]=useState({scope:"all",verdict:"all",q:"",page:1,size:25})
@@ -20,18 +125,7 @@ export function ReviewChecks(){
  const anchor=useRef<HTMLDivElement>(null)
  const [report,open]=useState<CheckResult>()
  const [error,show]=useState("")
- const [cleanup,setCleanup]=useState({model:"",kind:"",from:"",to:"",limit:"100",dedupe:false})
- const [cleanupPreview,setCleanupPreview]=useState<{previewId:string,expiresAt:number,total:number,rows:CheckBrief[]}>()
- const [cleanupBusy,setCleanupBusy]=useState(false)
- const previewCleanup=async()=>{
-   setCleanupBusy(true);show("")
-   try{const result=await post<typeof cleanupPreview>("ops/checks/cleanup/preview",{model:cleanup.model||undefined,kind:cleanup.kind||undefined,from:cleanup.from||undefined,to:cleanup.to||undefined,limit:Number(cleanup.limit)||100,dedupe:cleanup.dedupe});setCleanupPreview(result)}catch(e){show(messageFor(e))}finally{setCleanupBusy(false)}
- }
- const commitCleanup=async()=>{
-   if(!cleanupPreview||!confirm(tr("确认删除预览中的公开个人报告吗？")))return
-   setCleanupBusy(true);show("")
-   try{await post("ops/checks/cleanup",{previewId:cleanupPreview.previewId});setCleanupPreview(undefined);refresh(n=>n+1)}catch(e){show(messageFor(e))}finally{setCleanupBusy(false)}
- }
+
  useEffect(()=>{
    if(search.trim()===query.q)return
    const timer=setTimeout(()=>setQuery(current=>({...current,page:1,q:search.trim()})),250)
@@ -82,19 +176,7 @@ export function ReviewChecks(){
        <option value="all">{tr("全部结论")}</option>{Object.entries(verdicts).map(([key,label])=><option key={key} value={key}>{tr(label)}</option>)}
      </NativeSelect>
    </div>
-   <div className="ops-cleanup">
-    <strong>{tr("清理公开个人报告")}</strong>
-    <div className="ops-filter">
-      <Input value={cleanup.model} placeholder={tr("型号 ID（可选）")} onChange={e=>setCleanup({...cleanup,model:e.target.value})}/>
-      <NativeSelect value={cleanup.kind} onChange={e=>setCleanup({...cleanup,kind:e.target.value})}><option value="">{tr("全部类型")}</option><option value="quick">{tr("能力快测")}</option><option value="full">{tr("完整验真")}</option></NativeSelect>
-      <Input type="date" value={cleanup.from} aria-label={tr("起始日期（UTC+8）")} onChange={e=>setCleanup({...cleanup,from:e.target.value})}/>
-      <Input type="date" value={cleanup.to} aria-label={tr("结束日期（UTC+8）")} onChange={e=>setCleanup({...cleanup,to:e.target.value})}/>
-      <Input type="number" min="1" max="500" value={cleanup.limit} aria-label={tr("最多删除数量")} onChange={e=>setCleanup({...cleanup,limit:e.target.value})}/>
-      <label className="test-agree"><input type="checkbox" checked={cleanup.dedupe} onChange={e=>setCleanup({...cleanup,dedupe:e.target.checked})}/>{tr("按服务商、分组、型号和线路去重")}</label>
-      <Button type="button" variant="outline" disabled={cleanupBusy} onClick={()=>void previewCleanup()}>{tr("预览清理")}</Button>
-    </div>
-    {cleanupPreview&&<div className="ops-inline"><span>{tr("预览包含 {{count}} 份报告，10 分钟内有效",{count:cleanupPreview.total})}</span><Button type="button" disabled={cleanupBusy||!cleanupPreview.total} onClick={()=>void commitCleanup()}>{tr("确认清理")}</Button></div>}
-   </div>
+   <ReportCleanup onComplete={()=>refresh(n=>n+1)}/>
    {error&&<div className="ops-error" role="alert">{error} <button type="button" onClick={()=>refresh(n=>n+1)}>{tr("重试")}</button></div>}
    {loading?<div className="ops-empty" role="status">{tr("正在加载…")}</div>:results&&<Grid items={results.rows}
     remote={{info:results,change:(page,size)=>{

@@ -5,7 +5,7 @@ import type {FastifyInstance} from "fastify"
 import manifest from "../package.json" with {type:"json"}
 import type {Database,Executor} from "./database.ts"
 import {operator,rate} from "./auth.ts"
-import {AppError,modelDate,shortId} from "./validation.ts"
+import {AppError,modelDate,modelInput,shortId} from "./validation.ts"
 import {dateOf,recordChange} from "./repository.ts"
 import {officialSources,withModelPrice} from "./price-list.ts"
 import {publicHost} from "./network.ts"
@@ -73,10 +73,11 @@ const vendors:Record<string,[string,string]>={
   minimax:["minimax","https://platform.minimax.io/docs/pricing/overview"],
   mistral:["mistral","https://mistral.ai/pricing"]
 }
-type Quote=RepositoryQuote&{brand?:string}
+type Quote=RepositoryQuote&{brand?:string,name?:string}
 type Snapshot={quotes:Quote[],digest:string,readAt?:number}
 const vendorModel=z.object({
   id:quote.shape.alias,cost:rates.strip(),release_date:z.string().optional(),
+  name:z.string().trim().min(1).max(48).regex(/^[^<>\p{Cc}\p{Cf}]+$/u).optional().catch(undefined),
   modalities:z.object({input:z.array(z.string()),output:z.array(z.string())})
 })
 
@@ -105,6 +106,7 @@ async function readDirectory():Promise<Snapshot>{
       const released=modelDate.safeParse(release_date)
       const sourceUrl=brand==="grok"?link+"/"+encodeURIComponent(alias):link
       const entry:Quote={brand,alias,input:cost.input,output:cost.output,sourceUrl,asOf}
+      if(parsed.data.name)entry.name=parsed.data.name
       if(released.success)entry.releasedOn=released.data
       // Case-insensitive collisions are ambiguous even when the amounts agree.
       unique.set(key,unique.has(key)?null:entry)
@@ -114,6 +116,23 @@ async function readDirectory():Promise<Snapshot>{
   if(!quotes.length)throw new AppError(422,"未读取到有效的模型文本报价。")
   const digest=createHash("sha256").update("models.dev\n"+JSON.stringify(quotes)).digest("hex")
   return {quotes,digest,readAt}
+}
+
+export const modelCreation=modelInput.extend({
+  repositoryQuote:rates.extend({vendorChecked:z.literal(true),brand:modelInput.shape.brand,alias:quote.shape.alias}).strict().optional()
+})
+
+// Re-read the selected vendor quote before opening the write transaction.
+// The browser cannot supply a trusted source URL, source tag or timestamp.
+async function confirmedDirectoryModel(input:z.infer<typeof modelCreation>,fresh:()=>Promise<Snapshot>):Promise<Model>{
+  const {repositoryQuote:selection,...model}=input
+  if(!selection)return model
+  if(model.brand!==selection.brand||model.alias!==selection.alias)throw conflict()
+  const {quotes}=await fresh()
+  const match=quotes.find(row=>row.brand===model.brand&&row.alias===model.alias)
+  if(!match||match.input!==selection.input||match.output!==selection.output)throw conflict()
+  const {input:cost,output,sourceUrl,asOf}=match
+  return {...model,officialPrice:{input:cost,output,sourceUrl,asOf,source:"models.dev"},priceRevision:1}
 }
 
 function difference(models:Model[],{quotes,digest,readAt}:Snapshot):PricePreview{
@@ -179,6 +198,9 @@ export function registerPriceSource(app:FastifyInstance,db:Database){
   async function sourceSnapshot(input:{revision:number,provider?:"models.dev"},fresh=false):Promise<Snapshot>{
     if(!input.provider)return fetchPrices(input.revision)
     if((await readSource(db)).revision!==input.revision)throw conflict()
+    return directorySnapshot(fresh)
+  }
+  async function directorySnapshot(fresh=false):Promise<Snapshot>{
     if(!fresh&&cached?.readAt&&Date.now()-cached.readAt<300000)return cached
     if(!pending)pending=readDirectory().then(result=>cached=result).finally(()=>{pending=undefined})
     return pending
@@ -192,9 +214,14 @@ export function registerPriceSource(app:FastifyInstance,db:Database){
   })
   app.get(path+"/models",{config:rate(20)},async req=>{
     operator(req)
-    const query=z.object({q:z.string().trim().max(80).optional()}).parse(req.query).q?.toLowerCase()??""
-    const snapshot=await readDirectory()
-    return snapshot.quotes.filter(item=>!query||[item.alias,item.brand??""].join(" ").toLowerCase().includes(query)).slice(0,100)
+    const {q,brand}=z.object({q:z.string().trim().max(80).optional(),brand:modelInput.shape.brand.optional()}).strict().parse(req.query)
+    const terms=q?.toLowerCase().split(/\s+/)??[]
+    const {quotes}=await directorySnapshot()
+    return quotes.filter(item=>{
+      if(!item.brand||brand&&item.brand!==brand)return false
+      const text=[item.alias,item.name,item.brand,vendors[item.brand][0]].join(" ").toLowerCase()
+      return terms.every(term=>text.includes(term))
+    }).sort((a,b)=>(b.releasedOn??"").localeCompare(a.releasedOn??"")||b.alias.localeCompare(a.alias,"en",{numeric:true})).slice(0,100)
   })
   app.post(path+"/apply",protect,async req=>{
     const actor=operator(req)
@@ -280,4 +307,5 @@ export function registerPriceSource(app:FastifyInstance,db:Database){
     const newer=latest.localeCompare(current,"en",{numeric:true})>0
     return {current,latest,newer,url:"https://github.com/"+repository+"/releases/tag/"+tag.data.tag_name} satisfies ReleaseCheck
   })
+  return (body:unknown)=>confirmedDirectoryModel(modelCreation.parse(body),()=>directorySnapshot(true))
 }

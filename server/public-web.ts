@@ -3,16 +3,18 @@ import {readFileSync} from "node:fs"
 import type {FastifyInstance} from "fastify"
 import type {ServiceRecord} from "../src/contracts.ts"
 import {defaultBranding} from "../src/config.ts"
+import {reportIdentity} from "../src/report-provider.ts"
+import {verdicts,type Verdict} from "../src/verification.ts"
 import {defaultLanguage,languages,pathParts,privatePages,publicPages,publicPath,redirectParams,siteRoute,type Language} from "../src/public-paths.ts"
 import {rate} from "./auth.ts"
 import {configuration,getModels} from "./repository.ts"
-import type {Database} from "./database.ts"
+import type {Database,Executor} from "./database.ts"
 
 const escape=(text:string)=>text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;")
 const json=(data:unknown)=>JSON.stringify(data).replaceAll("<","\\u003c").replaceAll(">","\\u003e").replaceAll("&","\\u0026")
 const localeCodes=Object.keys(languages) as Language[]
 const guideNames=new Set(["basics","ratio","responses","google","anthropic","openai"])
-const accountNames=new Set(["overview","verifications","wallet","listings","reviews","messages","support","benefits","security","merchant","publish","probe","business","profile","company"])
+const accountNames=new Set(["overview","favorites","verifications","wallet","listings","reviews","messages","support","benefits","security","merchant","publish","probe","business","profile","company"])
 const legacyPages=new Map([["sitemap.php","sitemap.xml"],["robots.php","robots.txt"],["index.html",""],["index.php",""],["home",""],["sites.php","providers"],["sites.html","providers"],["submit.php","submit"],["submit.html","submit"],["progress.html","account/listings"],["progress.php","account/listings"]])
 const slugs=Object.keys(publicPages).map(key=>key==="home"?"":key)
 const isPrivate=(key:string)=>Object.hasOwn(privatePages,key)
@@ -20,6 +22,51 @@ const isPublic=(key:string)=>Object.hasOwn(publicPages,key)
 const tidy=(str:string)=>str.replace(/\s+/g," ").trim().slice(0,200)
 type Dictionary=Record<string,string>
 type Site=Pick<ServiceRecord,"id"|"name"|"domain"|"summary"|"updated"|"simulated">
+type PublicReport={id:string,testedAt:number,service:string|null,model:string,verdict:Verdict,providerName:string|null,domain:string|null}
+
+// Use the same visibility checks for HTML and XML. Only a single report lookup
+// projects display fields. Sitemap queries never select report bodies or viewer data.
+function reportSource(tx:Executor,line:string,id?:string){
+  const mysql=tx.driver==="mysql"
+  const field=(column:string,key:string)=>mysql
+    ?"JSON_UNQUOTE(JSON_EXTRACT("+column+",'$."+key+"'))"
+    :"json_extract("+column+",'$."+key+"')"
+  const disabled=(column:string,key:string)=>"COALESCE("+field(column,key)+", '0') IN "+(mysql?"('0','false')":"(0,'0','false')")
+  const enabledSite=disabled("s.profile","simulated")
+  const member=mysql?"JSON_CONTAINS(JSON_EXTRACT(g.profile,'$.modelIds'),JSON_QUOTE(c.model_id))=1":
+    "EXISTS (SELECT 1 FROM json_each(g.profile,'$.modelIds') listed WHERE listed.value=c.model_id)"
+  const filter=(alias:string)=>alias+".tested_at BETWEEN 1 AND 253402300799999 AND "+(id?alias+".run_id=?":mysql
+    ?alias+".run_id REGEXP '^[a-z0-9_-]{1,70}$'"
+    :"length("+alias+".run_id) BETWEEN 1 AND 70 AND "+alias+".run_id NOT GLOB '*[^a-z0-9_-]*'")
+  const personal="SELECT p.run_id AS id,p.tested_at AS testedAt"+
+    (id?",s.service_id AS service,p.model_id AS model,"+field("p.brief","verdict")+" AS verdict,"+field("p.brief","providerName")+" AS providerName,"+field("p.brief","domain")+" AS domain":"")+
+    " FROM private_runs p JOIN run_visibility v ON v.run_id=p.run_id"+
+    " LEFT JOIN services s ON s.service_id=v.service_id AND s.active=1 AND s.domain=v.bound_domain"+
+    " WHERE v.is_shared=1 AND (v.expires_at=0 OR v.expires_at>?)"+
+    " AND (v.service_id IS NULL OR (s.service_id IS NOT NULL AND "+enabledSite+"))"+
+    " AND COALESCE("+field("p.brief","origin")+",'user')='user' AND "+filter("p")
+  const platform="SELECT c.run_id AS id,c.tested_at AS testedAt"+
+    (id?",c.service_id AS service,c.model_id AS model,r.verdict,NULL AS providerName,NULL AS domain":"")+
+    " FROM model_checks c JOIN report_scores r ON r.run_id=c.run_id"+
+    " JOIN services s ON s.service_id=c.service_id AND s.active=1"+
+    " JOIN service_groups g ON g.service_id=c.service_id AND g.group_id=c.group_id"+
+    " JOIN catalog_models m ON m.model_id=c.model_id"+
+    " LEFT JOIN user_checks u ON u.run_id=c.run_id"+
+    " LEFT JOIN target_history h ON h.service_id=c.service_id AND h.group_id=c.group_id AND h.model_id=c.model_id"+
+    " WHERE c.is_published=1 AND c.origin IN ('collector','supplier') AND u.run_id IS NULL AND c.line_id=?"+
+    " AND NOT EXISTS (SELECT 1 FROM private_runs existing WHERE existing.run_id=c.run_id)"+
+    " AND (h.valid_from IS NULL OR c.tested_at>=h.valid_from) AND "+enabledSite+" AND "+disabled("g.profile","hidden")+
+    " AND "+member+" AND "+filter("c")
+  return {source:" FROM ("+personal+" UNION ALL "+platform+") public_reports",args:id?[Date.now(),id,line,id]:[Date.now(),line]}
+}
+
+// Free text can contain a pasted endpoint, account or key. Never derive a
+// public name from an address, request alias, evidence, or a stale binding.
+function publicIdentity(report:PublicReport,site?:Site){
+  if(site)return {name:site.name,domain:site.domain}
+  const {providerName,domain}=reportIdentity(report)
+  return {name:providerName,domain}
+}
 
 // Keep the crawlable index independent of sessions, measurement history and private reports.
 async function directory(db:Database){
@@ -68,22 +115,26 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     return reply.type("text/plain; charset=utf-8").send(["User-agent: *",...rules,""].join("\n"))
   })
   async function sitemap(page:number){
-    const {mode,revision,settings:{branding}}=await configuration(db)
+    const {mode,revision,settings:{branding,lines}}=await configuration(db)
     if(mode!=="live"||!branding.indexable||!branding.sitemap||!origin)return
     const {listed,models}=await index(revision)
     const paths=[...slugs,...[...models.keys()].map(id=>"model/"+id),...listed.map(siteRoute)]
     const header='<?xml version="1.0" encoding="UTF-8"?>\n'
     const ns=' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-    const total=paths.length*localeCodes.length
-    const count=Math.ceil(total/30000)
+    const {source,args}=reportSource(db,lines[0].id)
+    const [{total}]=await db.rows<{total:number}>("SELECT COUNT(*) AS total"+source,args)
+    const size=Math.floor(30000/localeCodes.length)
+    const count=Math.ceil((paths.length+Number(total))/size)
     if(!page&&count>1)return header+"<sitemapindex"+ns+Array.from({length:count},(_,i)=>"<sitemap><loc>"+escape(origin)+"/sitemap-"+(i+1)+".xml</loc></sitemap>").join("\n")+"</sitemapindex>"
     if(page>count||page&&count===1)return
-    const start=Math.max(0,page-1)*30000
-    const entries=[]
-    for(let i=start;i<Math.min(total,start+30000);i++){
-      const url=origin+publicPath(paths[i%paths.length],localeCodes[Math.floor(i/paths.length)])
-      entries.push("<url><loc>"+escape(url)+"</loc></url>")
+    const start=Math.max(0,page-1)*size
+    const current=paths.slice(start,start+size)
+    const offset=Math.max(0,start-paths.length)
+    if(current.length<size&&offset<Number(total)){
+      const reports=await db.rows<{id:string}>("SELECT id"+source+" ORDER BY testedAt DESC,id DESC LIMIT "+(size-current.length)+" OFFSET "+offset,args)
+      for(const row of reports)if(/^[a-z0-9_-]{1,70}$/.test(row.id))current.push("check/"+row.id)
     }
+    const entries=current.flatMap(path=>localeCodes.map(lang=>"<url><loc>"+escape(origin+publicPath(path,lang))+"</loc></url>"))
     return header+"<urlset"+ns+entries.join("\n")+"</urlset>"
   }
   app.get("/*",{config:rate(180)},async(req,reply)=>{
@@ -120,12 +171,13 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     if(path.startsWith("api/")||path.startsWith("assets/")||path.startsWith("locales/"))return missingResource()
     const map=url.pathname.match(/^\/sitemap(?:-([1-9]\d{0,4}))?\.xml$/)
     if(map){
+      reply.header("Cache-Control","no-store")
       const xml=await sitemap(Number(map[1]??0))
       return xml?reply.type("application/xml; charset=utf-8").send(xml):missingResource()
     }
     const redirect=(dest:string,query="")=>reply.redirect(publicPath(dest,lang)+query,301)
     if(legacyPages.has(path))return redirect(legacyPages.get(path)!,redirectParams(params,false))
-    const {revision,mode,settings:{branding:b}}=await configuration(db)
+    const {revision,mode,settings:{branding:b,lines}}=await configuration(db)
     const {listed,models,sites}=await index(revision)
     const legacy=path.match(/^(?:site\/(\d+)(?:\.html)?|(?:site|claim|go)\.php)$/)
     if(legacy){
@@ -147,29 +199,44 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const model=key==="model"?models.get(id):undefined
     if(key==="site"&&!site||key==="model"&&!model)return missingPage()
     if(site&&path!==siteRoute(site))return redirect(siteRoute(site),redirectParams(params,true))
-    let publicReport:{providerName?:string,domain?:string,modelAlias?:string,model?:string,verdict?:string,testedAt?:number}|undefined
+    const indexable=!!origin&&mode==="live"&&b.indexable
+    let publicReport:PublicReport|undefined
     if(key==="check"&&id){
-      const [row]=await db.rows<{brief:string}>("SELECT p.brief FROM private_runs p JOIN run_visibility v ON v.run_id=p.run_id WHERE p.run_id=? AND v.is_shared=1 AND (v.expires_at=0 OR v.expires_at>?)",[id,Date.now()])
-      if(row)publicReport=JSON.parse(row.brief)
-      if(!publicReport){const [row]=await db.rows<{model:string,verdict:string,testedAt:number}>("SELECT c.model_id AS model,r.verdict,c.tested_at AS testedAt FROM model_checks c JOIN report_scores r ON r.run_id=c.run_id WHERE c.run_id=? AND c.is_published=1",[id]);if(row)publicReport=row}
+      reply.header("Cache-Control","private, no-store")
+      reply.header("Vary","Accept")
+      if(indexable){
+        const {source,args}=reportSource(db,lines[0].id,id)
+        const [row]=await db.rows<PublicReport>("SELECT *"+source,args)
+        if(row?.id===id)publicReport=row
+      }
     }
     const pagePath=key==="about"&&params.get("section")==="heat"?"heat":path
     const canonical=origin+publicPath(pagePath,lang)
-    const canIndex=!!origin&&mode==="live"&&b.indexable&&(!isPrivate(key)||!!publicReport)&&!site?.simulated&&!(key==="verify"&&params.has("tab"))
+    const canIndex=indexable&&(!isPrivate(key)||!!publicReport)&&!site?.simulated&&!(key==="verify"&&params.has("tab"))
     const local=(field:"description"|"subtitle"|"keywords")=>b[field]===defaultBranding[field]?translate(b[field]):b[field]
-    const name=publicReport?(publicReport.providerName??publicReport.domain??translate("未收录服务商"))+" · "+(publicReport.modelAlias??publicReport.model??translate("验真报告")):pagePath==="heat"?translate(publicPages.heat):site?site.name+" · "+site.domain:model?model.name:key==="home"?local("subtitle"):translate({...publicPages,...privatePages}[key as keyof typeof publicPages])
+    const linked=publicReport?.service?sites.get(publicReport.service):undefined
+    const identity=publicReport?publicIdentity(publicReport,linked):undefined
+    const target=publicReport?models.get(publicReport.model):undefined
+    const tested=publicReport?new Date(Number(publicReport.testedAt)):undefined
+    const day=tested?.toLocaleDateString(lang,{timeZone:"Asia/Shanghai",year:"numeric",month:"short",day:"numeric"})
+    const result=publicReport&&Object.hasOwn(verdicts,publicReport.verdict)?translate(verdicts[publicReport.verdict]):undefined
+    const name=publicReport?[identity?.name??translate("自定义接口"),target?.name??translate("自定义模型"),translate("公开验真报告"),day].join(" · "):
+      pagePath==="heat"?translate(publicPages.heat):site?site.name+" · "+site.domain:model?model.name:key==="home"?local("subtitle"):translate({...publicPages,...privatePages}[key as keyof typeof publicPages])
     const title=name+" · "+b.name
-    const description=site?tidy(site.name+" ("+site.domain+") · "+(site.summary||local("description"))):key==="home"?local("description"):tidy(name+" · "+local("description"))
+    const description=publicReport?tidy([name,result,identity?.domain!==identity?.name&&identity?.domain].filter(Boolean).join(" · ")):
+      site?tidy(site.name+" ("+site.domain+") · "+(site.summary||local("description"))):key==="home"?local("description"):tidy(name+" · "+local("description"))
     const robots=canIndex?"index,follow":"noindex,nofollow"
+    const reportMetadata=key==="check"&&req.headers.accept==="application/json"
+    if(reportMetadata&&!publicReport)return reply.header("X-Robots-Tag",robots).type("application/json").send("null")
     const head=[
       "<title>"+escape(title)+"</title>",
       '<meta name="robots" content="'+robots+'">',
       '<meta name="description" content="'+escape(description)+'">',
       '<meta name="public-origin" content="'+escape(origin)+'">',
       '<meta name="application-name" content="'+escape(b.name)+'">',
-      '<meta name="keywords" content="'+escape([site?.name,site?.domain,model?.name,local("keywords")].filter(Boolean).join(", "))+'">',
+      '<meta name="keywords" content="'+escape([...new Set([site?.name,site?.domain,model?.name,identity?.name,identity?.domain,target?.name,local("keywords")].filter(Boolean))].join(", "))+'">',
       '<meta property="og:site_name" content="'+escape(b.name)+'">',
-      '<meta property="og:type" content="website">',
+      '<meta property="og:type" content="'+(publicReport?"article":"website")+'">',
       '<meta property="og:title" content="'+escape(title)+'">',
       '<meta property="og:description" content="'+escape(description)+'">',
       '<meta property="og:locale" content="'+lang.replace("-","_")+'">'
@@ -177,12 +244,21 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     if(canIndex){
       head.push('<link rel="canonical" href="'+escape(canonical)+'">','<meta property="og:url" content="'+escape(canonical)+'">')
       for(const code of [...localeCodes,"x-default"] as const)head.push('<link rel="alternate" hreflang="'+code+'" href="'+escape(origin+publicPath(pagePath,code==="x-default"?defaultLanguage:code))+'">')
-      const webpage={"@context":"https://schema.org","@type":publicReport?"Report":key==="home"?"WebSite":key==="providers"||key==="models"?"CollectionPage":"WebPage",name:key==="home"?b.name:name,url:canonical,description,inLanguage:lang,...(site?{about:{"@type":"Organization",name:site.name,url:"https://"+site.domain}}:{})}
+      const webpage={"@context":"https://schema.org","@type":publicReport?"Report":key==="home"?"WebSite":key==="providers"||key==="models"?"CollectionPage":"WebPage",name:key==="home"?b.name:name,url:canonical,description,inLanguage:lang,
+        ...(site?{about:{"@type":"Organization",name:site.name,url:"https://"+site.domain}}:{}),
+        ...(tested?{headline:name,datePublished:tested.toISOString(),publisher:{"@type":"Organization",name:b.name,url:origin},
+          about:[
+            ...(identity?.name?[{"@type":"Organization",name:identity.name,...(identity.domain?{url:"https://"+identity.domain}:{}),...(linked?{mainEntityOfPage:origin+publicPath(siteRoute(linked),lang)}:{})}]:[]),
+            {"@type":"Thing",name:target?.name??translate("自定义模型"),...(target?{url:origin+publicPath("model/"+target.id,lang)}:{})}
+          ]}:{})}
+      if(reportMetadata)return reply.header("X-Robots-Tag",robots).send(webpage)
       head.push('<script type="application/ld+json">'+json(webpage)+'</script>')
     }
     const links=(dest:string,title:string)=>'<a href="'+escape(publicPath(dest,lang))+'">'+escape(title)+'</a>'
     const navigation=Object.entries(publicPages).map(([k,v])=>links(k==="home"?"":k,translate(v))).join(" · ")
     const children=key==="providers"||key==="home"?listed.slice(0,key==="home"?20:1000).map(item=>links(siteRoute(item),item.name)):key==="models"?[...models.values()].map(item=>links("model/"+item.id,item.name)):[]
+    if(linked)children.push(links(siteRoute(linked),linked.name))
+    if(target)children.push(links("model/"+target.id,target.name))
     const crawl=canIndex?'<main class="wrap crawl-page"><nav>'+navigation+'</nav><h1>'+escape(name)+'</h1><p>'+escape(description)+'</p>'+children.map(anchor=>"<div>"+anchor+"</div>").join("")+"</main>":""
     const initial='<div class="boot startup" role="status"><strong dir="auto">'+escape(b.name)+'</strong><span>'+escape(translate("正在加载评测数据…"))+'</span></div>'+
       '<noscript>'+(crawl||escape(name))+'</noscript>'

@@ -97,7 +97,7 @@ export function ServiceReviews({p}:{p:Provider}){
       {account?.member&&<Link className="read-link" to="account/reviews">{tr("我的评价")}<ArrowRight size={14}/></Link>}
     </header>
     {account?.member?<Editor key={account.member.id+"/"+p.id} service={p.id} done={refreshReviews}/>:
-      <LoginPrompt text={tr("登录后可打分并撰写评价")} next={next}/>}
+      <LoginPrompt compact text={tr("登录后可打分并撰写评价")} next={next}/>}
     <ReviewList key={location} p={p} revision={revision} path={path}/>
   </section>
 }
@@ -145,7 +145,11 @@ function ReviewList({p,revision,path}:{p:Provider,revision:number,path:(page:num
     {!items.length&&!unavailable&&<p className="review-empty"><MessageSquareText size={18}/>{tr("还没有评价，欢迎分享使用体验。")}</p>}
     {items.map(row=><article className="review-item" id={"review-"+row.id} key={row.id+"/"+row.updatedAt}
       tabIndex={-1} data-review-target={row.id===review&&!reply?"review":undefined}>
-      <header><Author card={row.card??{nickname:row.author}} domain={p.domain}/><StarRow value={row.stars}/><CountingLabel action={row.action}/><time>{timestamp(row.updatedAt)}</time></header>
+      <header className="review-byline">
+        <Author card={row.card??{nickname:row.author}} domain={p.domain}/>
+        <StarRow value={row.stars}/><CountingLabel action={row.action}/>
+        <time dateTime={new Date(row.updatedAt).toISOString()}>{timestamp(row.updatedAt)}</time>
+      </header>
       {unavailable==="reply"&&row.id===review&&<p className="review-missing" role="status" tabIndex={-1} data-review-target="missing">{tr("找不到所回复的内容，请刷新后重试。")}</p>}
       {row.card&&!row.card.official&&row.card.peer&&
         <small className="review-disclosure">{tr("同行评价，建议结合其他用户的体验综合判断。")}</small>}
@@ -153,12 +157,12 @@ function ReviewList({p,revision,path}:{p:Provider,revision:number,path:(page:num
       <ReviewPhotos images={row.images}/>
       {row.card?.signature&&<small className="review-signature" dir="auto">{row.card.signature}</small>}
       <ReviewActions key={account?.member?.id} row={row} done={saved=>appendReply(row.id,saved)}/>
-      {row.replies?.map(item=><div className="review-thread" key={item.id} id={"reply-"+item.id}
+      {!!row.replies?.length&&<div className="review-replies">{row.replies.map(item=><div className="review-thread" key={item.id} id={"reply-"+item.id}
         tabIndex={-1} data-review-target={row.id===review&&item.id===reply?"reply":undefined}>
         <ReplyHeading row={row} reply={item} domain={p.domain}/>
         <ReviewBody body={item.body}/>
         <ReviewActions key={account?.member?.id} row={row} target={item} done={saved=>appendReply(row.id,saved)}/>
-      </div>)}
+      </div>)}</div>}
     </article>)}
     {pages>1&&<nav className="results-pager review-pager" aria-label={tr("用户评价")+" · "+tr("结果分页")}>
       <span>{tr("{{from}}–{{to}} 条，共 {{total}} 条",{from:(page-1)*reviewSize+1,to:Math.min(total,page*reviewSize),total})}</span>

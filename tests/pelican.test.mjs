@@ -135,7 +135,7 @@ test("运营和已认领商家各用自己的授权，单次生成、替换、�
   assert.deepEqual(calls,["ops","account","ops","ops"])
   const publishedId=randomUUID(),privateId=randomUUID(),expiredId=randomUUID(),testedAt=Date.now()
   const expiredDrawingId=randomUUID()
-  await db.run("INSERT INTO pelican_runs(run_id,model_alias,model_name,tested_at,expires_at,verdict,duration_ms,usage,animated,image_data) VALUES(?,?,?,?,?,?,?,?,?,?)",
+  await db.run("INSERT INTO pelican_runs(run_id,model_alias,model_name,tested_at,expires_at,verdict,duration_ms,`usage`,animated,image_data) VALUES(?,?,?,?,?,?,?,?,?,?)",
     [expiredDrawingId,"gpt-5.2","GPT-5.2",testedAt-86400000,testedAt-1,"clear",1000,null,0,JSON.stringify(await renderPelican(scene))])
   const publicImage=await renderPelican(scene)
   for(const [id,shared,expiry] of [[publishedId,1,testedAt+60000],[privateId,0,testedAt+60000],[expiredId,1,testedAt-1]]){
@@ -175,7 +175,9 @@ test("运营和已认领商家各用自己的授权，单次生成、替换、�
   assert.equal(directImage.headers["content-type"],"image/png")
   const expiredDrawingImage=await app.inject({url:"/api/v1/pelicans/"+expiredDrawingId})
   assert.equal(expiredDrawingImage.statusCode,404)
-  const [storedDirect]=await db.rows("SELECT image_data,usage FROM pelican_runs WHERE run_id=?",[directTest.version])
+  const [storedDirect]=await db.rows("SELECT image_data,`usage`,expires_at FROM pelican_runs WHERE run_id=?",[directTest.version])
+  assert.equal(Number(storedDirect.expires_at),0)
+  assert.equal(directTest.expiresAt,undefined)
   assert.ok(!storedDirect.image_data.includes(site.access)&&!storedDirect.image_data.includes(personalToken))
   assert.deepEqual(calls,["ops","account","ops","ops","personal"])
   await ops("ops/service",{...site,revision:1,active:false})
@@ -196,7 +198,7 @@ test("近期鹈鹕按时间合并最新十条，单来源可填满，屏蔽私�
   const direct=Array.from({length:11},()=>randomUUID())
   for(const [i,id] of direct.entries()){
     const alias=i===0?"private.example/custom-secret":"[private]private.example/gpt-5.2"
-    await db.run("INSERT INTO pelican_runs(run_id,model_alias,model_name,tested_at,expires_at,verdict,duration_ms,usage,animated,image_data) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    await db.run("INSERT INTO pelican_runs(run_id,model_alias,model_name,tested_at,expires_at,verdict,duration_ms,`usage`,animated,image_data) VALUES(?,?,?,?,?,?,?,?,?,?)",
       [id,alias,alias,now-i,now+60000,"suspect",1000,JSON.stringify({outputTokens:10,other:"secret"}),0,image])
   }
   const first=await listing()

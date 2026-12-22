@@ -180,6 +180,7 @@ test("Sub2API 登录后读取可见分组倍率并关联模型广场，临时会
  assert.ok(profile.announcements.some(item=>item.includes("平台服务公告")))
  assert.equal(profile.accountRead.rates,3)
  assert.deepEqual(profile.accountRead.unlinked,[{name:"Pending",ratio:0.06,models:["qa-unknown"]}])
+ assert.ok(!profile.info.some(item=>item.includes("未读取到可关联的公开分组")))
  assert.ok(!profile.info.some(item=>item.includes("未读取非公开内容")))
  const {id}=await visitor("applications",{domain:profile.domain,previewId:profile.previewId})
  const saved=JSON.parse((await db.rows("SELECT profile FROM applications WHERE application_id=?",[id]))[0].profile)

@@ -65,21 +65,18 @@
  .commerce-summary .payment-mark>span{inset-inline-end:auto;inset-inline-start:0;white-space:normal;max-width:min(45vw,178px)}
  .commerce-summary .payment-mark:nth-child(n+5)>span{inset-inline-start:auto;inset-inline-end:0}
 }
-.identity>.commerce-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;margin-top:16px;padding:13px 0;border-block:1px solid #e7ecf2}
-.identity>.commerce-summary>div{min-width:0;min-height:28px;display:flex;flex:0 1 auto;align-items:center;gap:8px;padding:0;border:0;background:transparent}
-.identity>.commerce-summary :is(dd,.payment-icons,.contact-quick button){flex-wrap:nowrap;white-space:nowrap}
-.identity>.commerce-summary dt{font-size:12px;line-height:1.5;color:var(--soft)}
+.identity>.commerce-summary{gap:8px clamp(16px,2cqi,24px);padding:13px 0}
+.identity>.commerce-summary>div{min-height:28px;max-width:100%;gap:6px}
+.identity>.commerce-summary :is(dd,.payment-icons,.contact-quick button){flex-wrap:nowrap}
+.identity>.commerce-summary dt{min-width:0;flex-shrink:1;overflow-wrap:anywhere;line-height:1.5}
+.identity>.commerce-summary :is(.contact-quick,[data-commerce-item=payments]) dd{flex:none}
 .identity>.commerce-summary dt svg{width:15px;height:15px;color:#75859b}
-.identity>.commerce-summary dd{width:auto;font-size:13px;min-height:28px;display:flex;align-items:center;overflow-wrap:anywhere}
+.identity>.commerce-summary dd{min-width:0;font-size:13px;min-height:28px}
 .identity>.commerce-summary .payment-icons{gap:4px}
 .identity>.commerce-summary .payment-mark[role=img]{width:24px;height:24px;min-width:24px}
-.identity>.commerce-summary .contact-quick{min-width:0}
 .identity>.commerce-summary .contact-quick button{gap:9px;padding:0;border:0;background:transparent}
 .identity>.commerce-summary .contact-quick button:hover{background:transparent}
-.identity>.commerce-summary .contact-quick dd{width:auto}
-.identity>.commerce-summary .payment-icons:has(>.payment-more)>.payment-mark:nth-child(n+4){display:none}
-.identity>.commerce-summary .payment-icons:has(>.payment-more)>.payment-more{display:inline-flex}
-.commerce-summary .payment-more{display:none;align-items:center;justify-content:center;min-height:25px;padding-inline:5px;color:#355679;font-size:12px;font-weight:600;border:1px solid var(--stroke);border-radius:.3rem}
+.commerce-summary .payment-more{display:inline-flex;align-items:center;justify-content:center;min-height:25px;padding-inline:5px;color:#355679;font-size:12px;font-weight:600;border:1px solid var(--stroke);border-radius:.3rem}
 .payment-details[data-slot=popover-content]{width:max-content;max-width:min(340px,calc(100vw - 24px));padding:14px;gap:10px}
 .payment-details ul{display:grid;gap:10px 16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .payment-details li{display:flex;align-items:center;gap:6px;font-size:12px;overflow-wrap:anywhere}
@@ -87,51 +84,25 @@
 @container identity (min-width:1000px){
  .identity>.commerce-summary .contact-quick{border-inline-start:1px solid var(--stroke);padding-inline-start:clamp(12px,1.7cqi,25px)}
 }
-@container identity (min-width:650px) and (max-width:899px){
- html:not(:lang(zh)) .identity>.commerce-summary{display:flex;gap:10px 18px}
-}
-@container identity (max-width:1099px){
- html:not(:lang(zh)) .identity .payment-icons>.payment-mark:nth-child(n+4){display:none}
- html:not(:lang(zh)) .identity .payment-icons>.payment-more{display:inline-flex}
-}
-@container identity (min-width:650px){
- html:not(:lang(zh)) .identity>.commerce-summary>div{flex-direction:row;align-items:center;gap:8px}
- html:not(:lang(zh)) .identity>.commerce-summary>div:not(:first-child){flex:0 1 auto}
- html:not(:lang(zh)) .identity>.commerce-summary dt{overflow-wrap:anywhere}
- html:not(:lang(zh)) .identity>.commerce-summary dd{white-space:normal;overflow-wrap:anywhere}
-}
-@container identity (min-width:650px) and (max-width:999px){
- .identity>.commerce-summary>div{flex-direction:row;align-items:center;gap:8px}
-}
-@container identity (max-width:899px){
- .identity .payment-icons>.payment-mark:nth-child(n+4){display:none}
- .identity .payment-icons>.payment-more{display:inline-flex}
-}
-@container identity (min-width:650px) and (max-width:1099px){
- .identity>.commerce-summary{gap:10px 18px}
+@container identity (max-width:820px){
+ .identity>.commerce-summary>div:not([data-commerce-item=payments],.contact-quick) dt svg{display:none}
+ .identity>.commerce-summary{column-gap:14px}
 }
 @container identity (max-width:649px){
- .identity>.commerce-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin-top:12px;padding:11px 0}
- .identity>.commerce-summary>div{display:flex;flex:0 1 auto;grid-column:auto;gap:6px;justify-content:flex-start;padding-inline:0;border-inline:0}
- .identity>.commerce-summary>div:first-child,.identity>.commerce-summary>.contact-quick{flex-basis:100%}
- .identity>.commerce-summary dt{min-width:0;flex-shrink:1;overflow-wrap:anywhere}
- .identity>.commerce-summary dd{min-width:0;font-size:12px}
- .identity>.commerce-summary>div:not(:first-child):not(.contact-quick) dt svg{display:none}
- html:not(:lang(zh)) .identity>.commerce-summary>div:not(:first-child):not(.contact-quick){flex-direction:column;align-items:flex-start;gap:2px}
- html:not(:lang(zh)) .identity>.commerce-summary dd{white-space:normal;overflow-wrap:anywhere}
- .identity>.commerce-summary>div:not(.contact-quick){flex-direction:row;align-items:center;gap:6px}
+ .identity>.commerce-summary{gap:5px 16px;margin-top:14px;padding:10px 0}
+ .identity>.commerce-summary>div{gap:5px}
+ .identity>.commerce-summary dd{font-size:12px}
+ .identity>.commerce-summary :is([data-commerce-item=payments],.contact-quick){order:-1}
+ .identity>.commerce-summary .payment-more{min-width:30px;min-height:30px}
+ .identity>.commerce-summary .contact-quick button{min-height:32px}
 }
 @container identity (max-width:360px){
- .identity>.commerce-summary{column-gap:14px}
+ .identity>.commerce-summary{column-gap:10px}
+ .identity>.commerce-summary>div{gap:4px}
  .identity>.commerce-summary .contact-quick button{gap:5px}
 }
-@container identity (min-width:900px) and (max-width:1119px){
- .identity .payment-icons:has(>.payment-mark:nth-child(10))>.payment-mark:nth-child(n+4){display:none}
- .identity .payment-icons:has(>.payment-mark:nth-child(10))>.payment-more{display:inline-flex}
-}
-@container (max-width:900px){
- .brand-manager .payment-icons>.payment-mark:nth-child(n+4){display:none}
- .brand-manager .payment-icons>.payment-more{display:inline-flex}
+@container identity (max-width:339px){
+ .identity>.commerce-summary dt svg{display:none}
 }
 .heat-rules{margin:15px 0;border-block:1px solid var(--stroke)}
 .heat-rules>div{display:grid;grid-template-columns:minmax(85px,18%) minmax(0,1fr);gap:15px;padding:13px 0;color:#48566a;font-size:14px;line-height:1.75}
@@ -230,10 +201,10 @@
  .identity-gates{grid-template-columns:1fr}
 }
 @media(max-width:700px){
- .commerce-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
- .commerce-summary>div{gap:3px 7px;flex-wrap:wrap}
- .commerce-summary dt{flex-shrink:1;overflow-wrap:anywhere}
- .commerce-summary>div:first-child:has(dd:not(:empty)){grid-column:1/-1}
+ :where(.brand-manager,.review-body) .commerce-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}
+ :where(.brand-manager,.review-body) .commerce-summary>div{gap:3px 7px;flex-wrap:wrap}
+ :where(.brand-manager,.review-body) .commerce-summary dt{flex-shrink:1;overflow-wrap:anywhere}
+ :where(.brand-manager,.review-body) .commerce-summary>div:first-child:has(dd:not(:empty)){grid-column:1/-1}
  .commerce-selects{grid-template-columns:minmax(0,1fr);gap:10px}
  .commerce-fields{padding:9px 11px 13px}
  .group-quote{grid-template-columns:minmax(0,1fr);padding:12px}

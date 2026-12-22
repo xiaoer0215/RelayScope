@@ -26,6 +26,8 @@ export type Protocol=keyof typeof protocols
 export const topics = ["综合接入","编程开发","国产模型","多模态","长文本"]
 export type Group={
   hidden?:boolean,
+  // Public groups can share a plan while retaining separate protocol routes.
+  planId?:string,
   id:string,name:string,ratio:number|null,protocol:Protocol,models:Model[],
   use:string,concurrency:number|null,rpm:number|null
 }
@@ -229,7 +231,21 @@ export const familiesAt=(p:Provider)=>{
   const declared=p.groups.length?[]:families.filter(m=>p.listing?.brands.includes(m.brand))
   return [...new Map([...p.models,...declared].map(m=>[m.brand,m])).values()]
 }
-export const planCount=(p:{groups:{id:string,name:string}[],listing?:ListingDetails})=>p.groups.length||p.listing?.plans.length||0
+export const planCount=(p:{groups:{id:string,name:string,planId?:string}[],listing?:ListingDetails})=>
+  p.groups.length?new Set(p.groups.map(g=>g.planId??g.id)).size:p.listing?.plans.length??0
+
+export function publishedGroups(groups:Group[]){
+  if(!groups.some(g=>g.planId))return groups.map(g=>[g])
+  const plans=new Map<string,Group[]>()
+  for(const group of groups){
+    const key=group.planId??group.id
+    const routes=plans.get(key)
+    if(!routes)plans.set(key,[group])
+    else if(group.id===key)routes.unshift(group)
+    else routes.push(group)
+  }
+  return [...plans.values()]
+}
 export const apiRoot=(access:string)=>access.replace(/\/$/,"").replace(/\/v1$/,"")
 export const address=(p:Provider,g:Group)=>apiRoot(p.access)+protocols[g.protocol].prefix
 export function requestPath(g:Group,model:Model){

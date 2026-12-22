@@ -214,6 +214,67 @@ test("公开价表拒绝重定向、错误标识、非文本价格、无效金�
     await ops(path+"/preview",input,422)
   }
 })
+test("新增型号按厂商、名称和发布日期检索，确认时核实来源、单价及请求标识，旧报价不落库",async t=>{
+  const {app,db}=await instance(t,"live","model_source_search")
+  const ops=await admin(app),{request}=await browser(app)
+  const state=respond(t,[])
+  const model=(id,name,release_date)=>({id,name,release_date,cost:{input:0,output:2.5},modalities:{input:["text"],output:["text"]}})
+  const sample=model("qa-model-1","Aurora QA","2025-05-01")
+  state.payload={
+    openai:{id:"openai",models:{[sample.id]:sample,"qa-model-2":model("qa-model-2","Aurora Lite","2024-12-02")}},
+    anthropic:{id:"anthropic",models:{"qa-claude":model("qa-claude","Aurora QA","2025-06-01")}},
+    openrouter:{id:"openrouter",models:{"qa-other":model("qa-other","Aurora QA","2025-07-01")}}
+  }
+  const lookup=path+"/models"
+  await request(lookup,undefined,401)
+  await ops(lookup+"?brand=unknown",undefined,400)
+  await ops(lookup+"?q="+"a".repeat(81),undefined,400)
+  assert.equal(state.requests.length,0)
+  const all=await ops(lookup+"?q=aurora")
+  assert.deepEqual(all.map(row=>row.alias),["qa-claude","qa-model-1","qa-model-2"])
+  assert.deepEqual(await ops(lookup+"?q=aurora+lite&brand=openai"),[all[2]])
+  assert.deepEqual(await ops(lookup+"?q=Anthropic&brand=claude"),[all[0]])
+  assert.deepEqual(await ops(lookup+"?q=unknown"),[])
+  assert.equal(state.requests.length,1)
+  const {name,brand,alias,input,output,releasedOn}=all[1]
+  const values={name,brand,alias,releasedOn,id:"qa-model-1",vendor:"OpenAI",family:"GPT",type:"通用对话"}
+  const repositoryQuote={brand,alias,input,output,vendorChecked:true}
+  const add=patch=>({ ...values,repositoryQuote:{...repositoryQuote,...patch} })
+  await request("ops/models",add(),401)
+  await ops("ops/models",add({vendorChecked:false}),400)
+  await ops("ops/models",add({sourceUrl:"https://fake.example/price"}),400)
+  await ops("ops/models",add({brand:"claude"}),409)
+  await ops("ops/models",add({alias:"qa-model-2"}),409)
+  assert.equal(state.requests.length,1)
+  sample.cost.output=3
+  await ops("ops/models",add(),409)
+  assert.equal((await ops(lookup+"?q=qa-model-1&brand=openai"))[0].output,3)
+  assert.ok(!(await getModels(db)).some(row=>row.id===values.id))
+  sample.cost.output=2.5
+  const created=await ops("ops/models",add())
+  assert.deepEqual(created.officialPrice,{input:0,output:2.5,source:"models.dev",sourceUrl:"https://developers.openai.com/api/docs/pricing",asOf:dateOf(Date.now())})
+  assert.equal(created.releasedOn,"2025-05-01")
+  assert.equal(created.name,"Aurora QA")
+  assert.equal(created.price,undefined)
+  assert.equal(created.priceRevision,1)
+  assert.equal((await ops("ops/suites/"+values.id)).length,1)
+  await ops("ops/model-price",{revision:1,model:values.id,officialPrice:price})
+  await ops("ops/models",add(),409)
+  await ops("ops/models/edit",add(),400)
+  const edited=await ops("ops/models/edit",{...values,name:"Aurora 1"})
+  assert.equal(edited.officialPrice.source,"operator")
+  assert.equal(edited.officialPrice.input,price.input)
+  await ops("ops/models/edit",{...values,releasedOn:null,priceRevision:1},409)
+  const cleared=await ops("ops/models/edit",{...values,releasedOn:null,priceRevision:2})
+  assert.equal(cleared.releasedOn,undefined)
+  assert.equal(cleared.priceRevision,3)
+  assert.deepEqual(cleared.officialPrice,edited.officialPrice)
+  const before=state.requests.length
+  const manual=await ops("ops/models",{...values,id:"qa-manual",alias:"qa-manual"})
+  assert.equal(manual.officialPrice,undefined)
+  assert.equal(state.requests.length,before)
+  assert.ok(state.requests.every(row=>row.servername==="models.dev"&&row.path==="/api.json"&&!row.headers.Authorization&&!row.headers.Cookie))
+})
 test("只读检查正式版本，拒绝预发布标签或远端链接替换",async t=>{
   const {app}=await instance(t,"live","repo_release")
   const ops=await admin(app)

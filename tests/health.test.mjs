@@ -1,10 +1,60 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {byId,groupModel} from "../src/data.ts"
-import {historyFor,latestFor,overviewFor,percent,dateTime,summarize} from "../src/health.ts"
+import {historyFor,latestFor,overviewFor,percent,dateTime,summarize,installMonitoring,siteApiOverview,end} from "../src/health.ts"
+import {installConfig,initialConfig} from "../src/config.ts"
+import {slotMs} from "../src/sample-series.ts"
 
 const cloud=byId("cloudpier")
 const general=cloud.groups[0]
+
+test("站点 API 按请求总数汇总，跨组同时采样分别计入，排除隐藏分组和其他线路",()=>{
+  const until=end
+  const first=general.models[0],second=general.models[1]
+  const site={...cloud,simulated:false,groups:[
+    {...general,models:[first,first,second]},
+    {...cloud.groups[1],models:[first]},
+    {...cloud.groups[2],models:[first],hidden:true},
+    {...cloud.groups[3],models:[second]}
+  ]}
+  const at=until-slotMs
+  const entry=(index,model,status,time=at)=>({
+    line:"main",service:site.id,group:site.groups[index].id,model:model.id,schedule:[time,slotMs,1],
+    sample:{time,status,code:status==="down"?"503":"200",note:""}
+  })
+  try{
+    installConfig(initialConfig,"live")
+    installMonitoring(until,[
+      {...entry(0,first,"normal"),spans:[at-2*slotMs,3,1200],schedule:[at-3*slotMs,slotMs,4]},
+      entry(0,second,"down"),entry(1,first,"down"),entry(2,first,"down"),
+      {...entry(3,second,"normal"),line:"second"},
+      {...entry(0,first,"down"),group:"",model:""}
+    ])
+    for(const period of ["day","week","month"]){
+      const api=siteApiOverview(site,period)
+      assert.equal(api.routes.length,3)
+      for(const item of [api,api.buckets.at(-1)]){
+        assert.equal(item.expected,6)
+        assert.equal(item.coverage,5)
+        assert.equal(item.successful,3)
+        assert.equal(item.failed,2)
+        assert.equal(item.uptime,60)
+        assert.equal(item.status,"degraded")
+      }
+      for(const row of api.routes){
+        const detail=historyFor(site,row.group,"api",period,row.model)
+        assert.deepEqual(row.buckets.map(b=>[b.expected,b.successful,b.failed]),detail.buckets.map(b=>[b.expected,b.successful,b.failed]))
+      }
+    }
+    installMonitoring(until,[entry(0,second,"down",until-2*86400000)])
+    assert.equal(siteApiOverview(site,"day").uptime,null)
+    assert.equal(siteApiOverview(site,"week").uptime,0)
+    assert.equal(siteApiOverview(site,"month").status,"down")
+  }finally{
+    installConfig(initialConfig,"demo")
+    installMonitoring(until,[])
+  }
+})
 
 test("官网未采样只影响覆盖，慢响应和失败都降低可用率，API 不受官网时限影响",()=>{
   const onTime={time:1,status:"normal",code:"200",note:"页面可访问",latencyMs:4999}

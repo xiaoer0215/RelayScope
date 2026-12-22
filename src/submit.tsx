@@ -15,6 +15,8 @@ import {NativeSelect} from "./ui/native-select"
 import {Crumbs} from "./shared"
 
 export function DetectedProfile({data,catalog=models}:{data:Detection,catalog?:Model[]}){
+  const hasGroups=!!(data.groups.length||data.accountRead?.groups||data.accountRead?.unlinked?.length)
+  const showEmpty=!hasGroups&&!data.unmatched.length&&data.platform!=="未识别"
   return <section className="detected-profile">
     <header>{data.logoId?<img width="32" height="32" src={"/api/v1/logo/"+data.logoId} alt={tr("识别到的站标")}/>:<Globe2 size={25}/>}
       <div><b>{data.name}</b><p>{data.domain}</p></div><span>{tr(data.platform)}</span></header>
@@ -29,8 +31,8 @@ export function DetectedProfile({data,catalog=models}:{data:Detection,catalog?:M
     {data.unmatched.length>0&&<p>{tr("待核对的型号 ·")} {data.unmatched.join("、")}</p>}
     {!!data.announcements?.length&&<details className="mt-3 text-xs"><summary className="cursor-pointer">{tr("公告")} · {data.announcements.length}</summary>
       {data.announcements.map((announcement,i)=><p key={i}>{announcement}</p>)}</details>}
-    {data.info.filter(info=>data.platform!=="未识别"||!info.includes("自研")).map((info,i)=><p key={i}>{tr(info)}</p>)}
-    {!data.groups.length&&<p>{tr("没有读取到可公开展示的完整分组。你仍可提交，由平台核对后发布。")}</p>}
+    {data.info.filter(info=>info!=="未读取到可关联的公开分组，提交后由管理人员核对。"&&(data.platform!=="未识别"||!info.includes("自研"))).map((info,i)=><p key={i}>{tr(info)}</p>)}
+    {showEmpty&&<p>{tr("没有读取到可公开展示的完整分组。你仍可提交，由平台核对后发布。")}</p>}
   </section>
 }
 export function Submit(){

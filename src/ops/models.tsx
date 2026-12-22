@@ -1,6 +1,8 @@
 import {PriceRepository} from "./price-repository"
 import {PriceEditor} from "./price-editor"
 import {formatRate} from "../commerce-ui"
+import {newestModels} from "../market-prices"
+import {modelReleaseDate} from "../model-releases"
 import {tr} from "../i18n"
 import {useEffect,useState} from "react"
 import {History,Plus,Trash2,Database,Pencil} from "lucide-react"
@@ -41,18 +43,48 @@ const brandTemplates:Record<string,Partial<Model>>={
 
 type Version={suite:Suite,createdAt:number|null}
 
-function PublicModelSearch({choose}:{choose:(item:RepositoryModel)=>void}){
- const [query,setQuery]=useState(""),[rows,setRows]=useState<RepositoryModel[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState("")
- const search=async()=>{
-  setBusy(true);setError("")
-  try{setRows(await get<RepositoryModel[]>("ops/model-price/repository/models?q="+encodeURIComponent(query)))}catch(error){setError(messageFor(error));setRows([])}finally{setBusy(false)}
- }
- return <div className="model-repository-search" role="search">
-  <label>{tr("从公开仓库搜索模型")}
-   <div className="ops-inline"><Input dir="ltr" value={query} maxLength={80} placeholder={tr("输入模型名称或厂商")} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();void search()}}}/><Button type="button" variant="outline" disabled={busy} onClick={()=>void search()}>{busy?tr("读取中…"):tr("搜索")}</Button></div>
-  </label>
-  {error&&<p className="ops-error" role="alert">{error}</p>}
-  {!!rows.length&&<div className="model-repository-results">{rows.map(item=><button type="button" key={item.brand+":"+item.alias} onClick={()=>choose(item)}><bdi dir="ltr">{item.alias}</bdi><small>{item.brand} · {formatRate(item.input)} / {formatRate(item.output)} USD / 1M{item.releasedOn?" · "+item.releasedOn:""}</small></button>)}</div>}
+function PublicModelSearch({brand,choose}:{brand:string,choose:(item:RepositoryModel)=>void}){
+ const [query,setQuery]=useState("")
+ const [request,retry]=useState(0)
+ const [rows,setRows]=useState<RepositoryModel[]>()
+ const [error,setError]=useState("")
+ const [busy,setBusy]=useState(false)
+ useEffect(()=>{
+   setRows(undefined)
+   setError("")
+   setBusy(false)
+   if(!query.trim()&&!request)return
+   const controller=new AbortController()
+   const params=new URLSearchParams({q:query.trim()})
+   if(brand!=="other")params.set("brand",brand)
+   const timer=setTimeout(async()=>{
+     setBusy(true)
+     try{
+       const results=await get<RepositoryModel[]>("ops/model-price/repository/models?"+params,controller.signal)
+       if(!controller.signal.aborted)setRows(results)
+     }catch(error){if(!controller.signal.aborted)setError(messageFor(error))}
+     finally{if(!controller.signal.aborted)setBusy(false)}
+   },request?0:400)
+   return ()=>{clearTimeout(timer);controller.abort()}
+ },[query,brand,request])
+ return <div className="model-repository-search min-w-0" role="search" aria-busy={busy}>
+   <label htmlFor="model-directory-query">models.dev · {brand==="other"?tr("全部厂商"):brandNames[brand]}</label>
+   <div className="mt-2 flex min-w-0 items-center gap-2">
+     <Input id="model-directory-query" dir="auto" type="search" value={query} maxLength={80} placeholder={tr("搜索型号")}
+       onChange={event=>{retry(0);setQuery(event.target.value)}} onKeyDown={event=>{
+         if(event.key==="Enter"&&!event.nativeEvent.isComposing){event.preventDefault();if(!busy)retry(n=>n+1)}
+       }}/>
+     <Button type="button" variant="outline" disabled={busy} onClick={()=>retry(n=>n+1)}>{busy?tr("读取中…"):tr("搜索")}</Button>
+   </div>
+   {error&&<p className="ops-error" role="alert">{error}</p>}
+   {rows?.length===0&&<p className="ops-help" role="status">{tr("没有匹配的模型")}</p>}
+   {!!rows?.length&&<div className="model-repository-results" style={{gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,240px),1fr))"}}>
+     {rows.map(item=><button type="button" key={item.brand+":"+item.alias} onClick={()=>{choose(item);setQuery("");retry(0)}}>
+       <bdi className="wrap-anywhere" dir="ltr">{item.name||item.alias}</bdi>
+       {item.name&&item.name!==item.alias&&<small dir="ltr">{item.alias}</small>}
+       <small>{brandNames[item.brand]} · <bdi dir="ltr">{formatRate(item.input)} / {formatRate(item.output)} USD / 1M</bdi>{item.releasedOn&&<> · <bdi>{item.releasedOn}</bdi></>}</small>
+     </button>)}
+   </div>}
  </div>
 }
 
@@ -169,9 +201,10 @@ function SuiteEditor({active,close}:{active:Suite,close:()=>void}){
 
 export function ModelPlans(){
  const {data,save,fail}=useOps()
- const [create,show]=useState<Partial<Model>>()
  const [editing,setEditing]=useState<Model>()
  const [draft,setDraft]=useState<Partial<Model>>()
+ const [quoted,setQuoted]=useState<RepositoryModel>()
+ const [confirmed,confirmQuote]=useState(false)
  const [pricing,setPricing]=useState<{item:Model,official:boolean}>()
  const [repository,openRepository]=useState(false)
  const [library,setLibrary]=useState(false)
@@ -194,20 +227,28 @@ export function ModelPlans(){
    const next={id:item.id.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").slice(0,32),alias:item.id.slice(0,80),
      name:item.label.slice(0,48),brand,family:item.familyName.slice(0,24),vendor:template?.vendor??"",type:template?.type??tr("通用")}
    setDraft(next)
-   show(next)
    window.scrollTo(0,0)
  }}/>
  if(repository)return <PriceRepository close={()=>openRepository(false)}/>
  if(pricing)return <PriceEditor item={pricing.item} official={pricing.official} close={()=>setPricing(undefined)}/>
  if(plan)return <SuiteEditor active={plan} close={()=>select()}/>
- if(create||editing){
-  const current=draft??editing??create??{}
+ if(draft){
+  const current=draft
   const isEditing=!!editing
-  const update=(change:Partial<Model>)=>setDraft(previous=>({...current,...previous,...change}))
-  const closeForm=()=>{show(undefined);setEditing(undefined);setDraft(undefined)}
+  const update=(change:Partial<Model>)=>{
+   if(quoted&&((change.brand&&change.brand!==quoted.brand)||("alias" in change&&change.alias!==quoted.alias))){
+     setQuoted(undefined)
+     confirmQuote(false)
+     if(current.releasedOn===quoted.releasedOn)change.releasedOn=undefined
+   }
+   setDraft(previous=>({...previous,...change}))
+  }
+  const closeForm=()=>{setEditing(undefined);setDraft(undefined);setQuoted(undefined);confirmQuote(false)}
   const submit=async()=>{
-   const values={id:current.id,name:current.name,brand:current.brand,family:current.family,vendor:current.vendor,type:current.type,alias:current.alias,releasedOn:current.releasedOn}
-   if(!values.releasedOn)delete values.releasedOn
+   const values={id:current.id,name:current.name,brand:current.brand,family:current.family,vendor:current.vendor,type:current.type,alias:current.alias,
+     releasedOn:current.releasedOn||(isEditing?null:undefined),
+     ...(editing?{priceRevision:editing.priceRevision??0}:{}),
+     ...(!isEditing&&quoted&&confirmed?{repositoryQuote:{brand:quoted.brand,alias:quoted.alias,input:quoted.input,output:quoted.output,vendorChecked:true}}:{})}
    const result=await save<Model>(isEditing?"models/edit":"models",values,isEditing?tr("已更新型号"):tr("已添加型号及默认方案"))
    if(result){closeForm();window.scrollTo(0,0)}
   }
@@ -216,14 +257,32 @@ export function ModelPlans(){
    await submit()
  }}>
    <Block title={isEditing?tr("编辑型号"):tr("新增型号")} hint={tr("新型号使用与厂商对应的初始模板。录入后可独立编辑任务、基线与评分。")}>
-     {!isEditing&&<PublicModelSearch choose={item=>{
-       const brand=brandTemplates[item.brand]?item.brand:inferBrand(item.alias)
-       const template=brandTemplates[brand]??brandTemplates.other
-       const next={...template,id:item.alias.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").slice(0,32),name:item.alias.slice(0,48),alias:item.alias.slice(0,80),brand,vendor:template.vendor??"",family:template.family??item.alias.split(/[\s.-]+/)[0].slice(0,24),type:template.type??tr("通用")}
-       setDraft(next)
-     }}/>}
      <div className="form-grid">
-       <label>{tr("厂商模板")}<NativeSelect name="brand" value={current.brand??"openai"} onChange={event=>update({brand:event.target.value,...brandTemplates[event.target.value]})}>{Object.entries(brandNames).map(([key,name])=><option value={key} key={key}>{name}</option>)}</NativeSelect></label>
+       <label className="full">{tr("厂商模板")}<NativeSelect name="brand" value={current.brand??"openai"} onChange={event=>{
+         const brand=event.target.value
+         const defaults=brandTemplates[current.brand??"openai"]
+         const next:Partial<Model>={brand}
+         for(const field of ["vendor","family","type"] as const){
+           if(!current[field]||current[field]===defaults?.[field])next[field]=brandTemplates[brand][field]
+         }
+         update(next)
+       }}>{Object.entries(brandNames).map(([key,name])=><option value={key} key={key}>{name}</option>)}</NativeSelect></label>
+     </div>
+     {!isEditing&&<PublicModelSearch brand={current.brand??"openai"} choose={item=>{
+       const id=item.alias.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^[^a-z0-9]+/,"").slice(0,32)
+       setDraft({...brandTemplates[item.brand],id,name:item.name||item.alias.slice(0,48),alias:item.alias,brand:item.brand,releasedOn:item.releasedOn})
+       setQuoted(item)
+       confirmQuote(false)
+     }}/>}
+     {!isEditing&&quoted&&<div className="mx-5 mt-3 grid gap-2 text-sm">
+       <div className="flex flex-wrap items-center gap-2">
+         <strong>{tr("参考报价")}</strong>
+         <bdi dir="ltr">{formatRate(quoted.input)} / {formatRate(quoted.output)} USD / 1M</bdi>
+         <a className="read-link" target="_blank" rel="noreferrer noopener" href={quoted.sourceUrl}>{tr("厂商公开报价链接")}</a>
+       </div>
+       <label className="check-label"><input type="checkbox" checked={confirmed} onChange={e=>confirmQuote(e.target.checked)}/>{tr("我已核对厂商报价，保存为官方价格。")}</label>
+     </div>}
+     <div className="form-grid">
        {(["id","name","vendor","family","alias","type"] as const).map((key,i)=><label key={key}>{[tr("内部标识"),tr("完整型号"),tr("厂商名称"),tr("模型系列"),tr("请求标识"),tr("适用场景")][i]}
         <Input name={key} value={current[key]??""} onChange={event=>update({[key]:event.target.value})} required maxLength={[32,48,35,24,80,32][i]} placeholder={[tr("小写字母、数字、短横线或下划线"),tr("展示名称"),tr("例如 Anthropic"),tr("例如 Claude"),tr("调用 API 时使用的型号标识"),tr("例如 编程与推理")][i]} readOnly={isEditing&&key==="id"}/></label>)}
        <label>{tr("型号发布日期")}<Input name="releasedOn" value={current.releasedOn??""} onChange={event=>update({releasedOn:event.target.value})} type="date" max={new Date(Date.now()+28800000).toISOString().slice(0,10)}/></label>
@@ -245,14 +304,11 @@ export function ModelPlans(){
    else if(suite.baseline&&counts.comparisons>=6)key="comparison"
    else if(!counts.numeric)key="off"
    return {model,suite,key,samples:counts.numeric}
- }).sort((a,b)=>{
-   const left=a.model.releasedOn?Date.parse(a.model.releasedOn):Number.NEGATIVE_INFINITY
-   const right=b.model.releasedOn?Date.parse(b.model.releasedOn):Number.NEGATIVE_INFINITY
-   return right-left||a.model.name.localeCompare(b.model.name)||a.model.id.localeCompare(b.model.id)
  })
  return <Block title={tr("型号与验真方案")} hint={tr("每个具体型号单独管理检测器、规则版本、能力题库和行为基线。")}
-   action={<div className="bank-toolbar"><Button type="button" variant="outline" onClick={()=>openRepository(true)}>{tr("在线报价与仓库")}</Button><Button type="button" variant="outline" onClick={()=>setLibrary(true)}><Database/>{tr("数值参考库")}</Button><Button type="button" onClick={()=>{const next={brand:"openai",...brandTemplates.openai};setDraft(next);show(next)}}><Plus/>{tr("新增型号")}</Button></div>}>
-  <Grid key={brand+":"+mapping} items={rows.filter(row=>!mapping||mapping===row.key)}
+   action={<div className="bank-toolbar"><Button type="button" variant="outline" onClick={()=>{openRepository(true);window.scrollTo(0,0)}}>{tr("在线报价与仓库")}</Button><Button type="button" variant="outline" onClick={()=>setLibrary(true)}><Database/>{tr("数值参考库")}</Button><Button type="button" onClick={()=>setDraft({brand:brand||"openai",...brandTemplates[brand||"openai"]})}><Plus/>{tr("新增型号")}</Button></div>}>
+  <div className="model-plan-list">
+  <Grid key={brand+":"+mapping} items={newestModels(rows.filter(row=>!mapping||mapping===row.key),row=>row.model)}
    filters={<><NativeSelect aria-label={tr("厂商")} value={brand} onChange={event=>setBrand(event.target.value)}>
     <option value="">{tr("全部厂商")}</option>
     {[...new Map(data.models.map(m=>[m.brand,m.vendor])).entries()].map(([id,label])=><option key={id} value={id}>{tr(label)}</option>)}
@@ -264,16 +320,28 @@ export function ModelPlans(){
    headers={[tr("型号"),tr("官方价格"),tr("厂商"),tr("检测器"),tr("版本"),tr("能力题 / 数值样本"),tr("基价 · 输入 / 输出"),tr("状态"),tr("操作")]}
    terms={({model,suite})=>[model.name,model.vendor,model.alias,suite.label,...suite.aliases??[]].join(" ")} placeholder={tr("搜索型号、厂商或验真方案")}
    render={({model,suite,key,samples})=>{
-     return <tr key={suite.model}><td><span className="list-model"><ModelIcon model={model} size={19}/><b>{model.name}</b></span><small>{model.alias}</small></td>
-       <td><button type="button" className="price-link" aria-label={tr("官方价格")+" "+model.name} onClick={()=>{setPricing({item:model,official:true});window.scrollTo(0,0)}}>
+     const date=modelReleaseDate(model)
+     return <tr key={suite.model}><td><span className="list-model"><ModelIcon model={model} size={19}/><b>{model.name}</b></span><small>{model.alias}</small>{date&&<small><time dateTime={date}>{date}</time>{!model.releasedOn&&" · models.dev"}</small>}</td>
+       <td data-label={tr("官方价格")}><button type="button" className="price-link" aria-label={tr("官方价格")+" "+model.name} onClick={()=>{setPricing({item:model,official:true});window.scrollTo(0,0)}}>
          {model.officialPrice?<bdi dir="ltr">{formatRate(model.officialPrice.input)} / {formatRate(model.officialPrice.output)}</bdi>:tr("设置官方价格")}</button>
          <small>{model.officialPrice?"USD / 1M":tr("未配置")}{model.officialPrice?.source==="models.dev"&&" · models.dev"}</small></td>
-       <td>{tr(model.vendor)}</td><td>{adapterNames[suite.adapter]}</td><td>v{suite.number}</td><td>{requestCounts(suite).tasks} / {samples}<small>{!bank?tr("正在读取参考库…"):mappingLabels[key]}</small></td>
-       <td><button type="button" className="price-link" aria-label={tr("编辑模型价格")+" "+model.name} onClick={()=>{setPricing({item:model,official:false});window.scrollTo(0,0)}}>
+       <td data-label={tr("厂商")}>{tr(model.vendor)}</td>
+       <td data-label={tr("检测器")}>{adapterNames[suite.adapter]}</td>
+       <td data-label={tr("版本")}>v{suite.number}</td>
+       <td data-label={tr("能力题 / 数值样本")}>{requestCounts(suite).tasks} / {samples}<small>{!bank?tr("正在读取参考库…"):mappingLabels[key]}</small></td>
+       <td data-label={tr("基价 · 输入 / 输出")}><button type="button" className="price-link" aria-label={tr("编辑模型价格")+" "+model.name} onClick={()=>{setPricing({item:model,official:false});window.scrollTo(0,0)}}>
          {model.price?<bdi dir="ltr">{formatRate(model.price.input)} / {formatRate(model.price.output)}</bdi>:tr("设置价格")}</button>
          <small>{model.price?"USD / 1M":tr("未配置")}</small></td>
        <td><Flag on={suite.enabled}>{suite.enabled?tr("启用"):tr("已暂停")}</Flag></td>
-       <td><div className="ops-inline"><button type="button" onClick={()=>{setEditing(model);setDraft(model);window.scrollTo(0,0)}}><Pencil size={14}/>{tr("编辑型号")}</button><button type="button" onClick={async()=>{if(!window.confirm(tr("删除型号 {{name}}？仅未被历史记录引用的型号可以删除。",{name:model.name})))return;await save("models/delete",{id:model.id},tr("已删除型号"))}}><Trash2 size={14}/>{tr("删除")}</button><button type="button" onClick={()=>select(suite)}>{tr("编辑方案")}</button></div></td></tr>
+       <td><div className="model-plan-actions">
+         <button type="button" onClick={()=>{setEditing(model);setDraft(model);window.scrollTo(0,0)}}><Pencil size={14}/>{tr("编辑型号")}</button>
+         <button type="button" onClick={()=>select(suite)}>{tr("编辑方案")}</button>
+         <button className="danger" type="button" onClick={async()=>{
+           if(!window.confirm(tr("删除型号 {{name}}？仅未被历史记录引用的型号可以删除。",{name:model.name})))return
+           await save("models/delete",{id:model.id},tr("已删除型号"))
+         }}><Trash2 size={14}/>{tr("删除")}</button>
+       </div></td></tr>
    }}/>
+  </div>
  </Block>
 }

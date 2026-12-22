@@ -1,0 +1,208 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {randomUUID} from "node:crypto"
+import {once} from "node:events"
+import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from "node:fs/promises"
+import {request} from "node:http"
+import {join,resolve} from "node:path"
+import {createUpdater,updateServer} from "../scripts/update-host.mjs"
+
+const target={version:"0.0.10",commit:"a".repeat(40)}
+const release={tag_name:"v"+target.version,draft:false,prerelease:false,published_at:"2026-12-22T08:30:00Z"}
+const oldImage="sha256:"+"1".repeat(64),newImage="sha256:"+"2".repeat(64)
+const oldTag="rollback-"+oldImage.slice(7),nextTag="update-"+target.commit
+const manifest=version=>JSON.stringify({name:"relayscope",version})
+const compose=["compose","-f","compose.yaml","-f","deploy/compose.update.yaml"]
+
+async function fixture(t,overrides={}){
+  const base=resolve(".runtime")
+  await mkdir(base,{recursive:true})
+  const workspace=await mkdtemp(join(base,"host-test-"))
+  t.after(()=>rm(workspace,{recursive:true,force:true}))
+  const calls=[],events=[]
+  let active={version:"0.0.9",image:oldImage,id:"3".repeat(64),health:"healthy",...overrides.active}
+  const run=async(binary,args,{cwd,tag}={})=>{
+    calls.push({binary,args,cwd,tag})
+    if(binary==="git"){
+      if(args.includes("init")||args.includes("fetch"))return ""
+      if(args.includes("rev-parse"))return overrides.commit??target.commit
+      if(args.includes("ls-tree"))return overrides.modes??"100644\n100755"
+      if(args.includes("checkout")){
+        await mkdir(join(cwd,".git"))
+        await mkdir(join(cwd,"src"))
+        await writeFile(join(cwd,"VERSION"),overrides.version??target.version)
+        await writeFile(join(cwd,"package.json"),manifest(overrides.manifest??target.version))
+        await writeFile(join(cwd,"src/version.ts"),'export const appVersion="'+(overrides.source??target.version)+'"\nexport const applicationRepository="xiaoer0215/RelayScope"\n')
+        return ""
+      }
+    }
+    if(binary==="docker"){
+      if(args.includes("ps"))return active.id
+      if(args[0]==="container")return active.image+" "+active.health
+      if(args[0]==="exec")return manifest(active.version)
+      if(args[0]==="build"){
+        if(overrides.buildError)throw Error("local sensitive failure information")
+        if((await readdir(cwd)).includes(".git"))throw Error("Git data included")
+        if(overrides.changed)active.id="6".repeat(64)
+        return ""
+      }
+      if(args[0]==="image"&&args[1]==="inspect")return newImage
+      if(args[0]==="image"&&args[1]==="tag")return ""
+      if(args.includes("up")){
+        if(tag===nextTag)active={id:"4".repeat(64),version:target.version,image:newImage,health:"healthy",...overrides.next}
+        else if(tag===oldTag)active={id:"5".repeat(64),version:"0.0.9",image:oldImage,health:"healthy",...overrides.restored}
+        else throw Error("Invalid tag")
+        if(overrides.waitError&&tag===nextTag)throw Error("local sensitive failure information")
+        return ""
+      }
+    }
+    throw Error("Unexpected simulated command")
+  }
+  const fetcher=async(url,options)=>{
+    calls.push({url,options})
+    if(overrides.pause)await overrides.pause
+    return Response.json({...release,...overrides.release},{status:overrides.http??200})
+  }
+  const config={run,fetcher,workspace,authorize:overrides.authorize??(async()=>true),log:(...args)=>events.push(args)}
+  const updater=createUpdater(config)
+  const server=updateServer(updater)
+  const socketPath=process.platform==="win32"?"\\\\.\\pipe\\relayscope-"+randomUUID():join(workspace,"test.sock")
+  server.listen(socketPath)
+  await once(server,"listening")
+  t.after(async()=>{
+    server.close()
+    await updater.finished()
+  })
+  async function send(body,path=body?"/apply":"/status",contentType="application/json"){
+    const method=body===undefined?"GET":"POST"
+    const req=request({socketPath,path,method,agent:false,headers:{"Content-Type":contentType}})
+    const response=once(req,"response")
+    if(Array.isArray(body)){
+      for(const chunk of body)req.write(chunk)
+      req.end()
+    }else req.end(typeof body==="string"?body:JSON.stringify(body))
+    const [res]=await response
+    const chunks=[]
+    for await(const chunk of res)chunks.push(chunk)
+    return {code:res.statusCode,data:JSON.parse(Buffer.concat(chunks).toString())}
+  }
+  return {config,workspace,updater,calls,events,send,switches:()=>calls.filter(c=>c.args?.includes("up"))}
+}
+
+test("宿主机只受理小型且字段严格的 JSON，非法请求不触发外部命令",async t=>{
+  const {send,calls}=await fixture(t)
+  assert.deepEqual(await send(),{code:200,data:{state:"idle"}})
+  assert.equal((await send(target,"/apply?file=other")).code,404)
+  assert.equal((await send(target,"/apply","text/plain")).code,415)
+  assert.equal((await send("{")).code,400)
+  assert.equal((await send("x".repeat(513))).code,413)
+  assert.equal((await send(["x".repeat(300),"y".repeat(300)])).code,413)
+  for(const body of [{...target,repository:"other"},JSON.stringify([target]),{commit:target.commit},
+    {...target,version:"01.2.3"},{...target,version:"1.2.3-beta"},{...target,version:"1.2.3\n"},
+    {...target,commit:target.commit.toUpperCase()},{...target,commit:"--help"},{...target,commit:"a".repeat(41)},
+    '{"version":"1.0.0",'+JSON.stringify(target).slice(1)])
+    assert.equal((await send(body)).code,422)
+  assert.deepEqual(calls,[])
+})
+
+test("宿主机先独立核准版本和当前镜像，拒绝未批准、重复或降级请求",async t=>{
+  const denied=await fixture(t,{authorize:async()=>false})
+  assert.equal((await denied.send(target)).code,403)
+  assert.deepEqual(denied.calls,[])
+  const {send,calls}=await fixture(t)
+  for(const version of ["0.0.9","0.0.8"])assert.equal((await send({...target,version})).code,422)
+  assert.ok(!calls.some(c=>c.url||c.binary==="git"||c.args.includes("up")))
+  const broken=await fixture(t,{active:{health:"unhealthy"}})
+  assert.equal((await broken.send(target)).code,503)
+  assert.deepEqual(broken.switches(),[])
+})
+
+test("版本按数字比较，忙时拒绝第二次更新，干净构建后只替换原应用并保存状态",async t=>{
+  const {promise,resolve:resume}=Promise.withResolvers()
+  const {config,send,calls,switches,updater,workspace}=await fixture(t,{pause:promise})
+  try{
+    const accepted=await send(JSON.stringify(target,null,2),"/apply","application/json; charset=utf-8")
+    assert.equal(accepted.code,202)
+    assert.ok(Number.isSafeInteger(accepted.data.updatedAt))
+    assert.deepEqual(accepted.data,{state:"running",...target,updatedAt:accepted.data.updatedAt})
+    assert.deepEqual((await send()).data,accepted.data)
+    assert.equal((await send(target)).code,409)
+    assert.equal(calls.filter(c=>c.url).length,1)
+  }finally{resume()}
+  await updater.finished()
+  const status=(await send()).data
+  assert.deepEqual(status,{state:"succeeded",...target,updatedAt:status.updatedAt})
+  const github=calls.find(c=>c.url)
+  assert.equal(github.url,"https://api.github.com/repos/xiaoer0215/RelayScope/releases/latest")
+  assert.equal(github.options.redirect,"error")
+  const fetch=calls.find(c=>c.args?.includes("fetch"))
+  assert.deepEqual(fetch.args.slice(-2),["https://github.com/xiaoer0215/RelayScope.git","refs/tags/v"+target.version])
+  assert.ok(fetch.args.includes("http.followRedirects=false"))
+  const build=calls.find(c=>c.args?.includes("build"))
+  assert.equal(build.cwd,fetch.cwd)
+  assert.ok(build.cwd.startsWith(join(workspace,"build-")))
+  assert.deepEqual(build.args,["build","--tag","relayscope:"+nextTag,"."])
+  assert.ok(calls.some(c=>c.args?.join(" ")==="image tag "+oldImage+" relayscope:"+oldTag))
+  assert.equal(switches().length,1)
+  assert.equal(switches()[0].tag,nextTag)
+  assert.deepEqual(switches()[0].args,[...compose,"up","-d","--no-deps","--no-build","--pull","never","--wait","--wait-timeout","1050","app"])
+  assert.ok(!(await readdir(workspace)).some(s=>s.startsWith("build-")))
+  const restarted=createUpdater(config)
+  await restarted.recover()
+  assert.deepEqual(restarted.status(),status)
+  assert.equal((await send(target)).code,422)
+})
+
+test("远端非正式发布、标签移动、不安全文件及三处版本声明不符时停止构建",async t=>{
+  for(const override of [
+    {release:{draft:true}},{release:{prerelease:true}},{release:{tag_name:"v0.0.11"}},
+    {release:{published_at:null}},{http:302},{commit:"b".repeat(40)},
+    {modes:"100644\n120000"},{modes:"160000"},{version:"0.0.1"},{manifest:"0.0.2"},{source:"0.0.3"}
+  ]){
+    const {updater,calls,send,switches}=await fixture(t,override)
+    assert.equal((await send(target)).code,202)
+    await updater.finished()
+    assert.equal((await send()).data.state,"failed")
+    assert.ok(!calls.some(c=>c.args?.includes("build")))
+    assert.deepEqual(switches(),[])
+  }
+})
+
+test("构建异常、批准撤回或容器发生变化时保留当前部署",async t=>{
+  let attempts=0
+  for(const override of [{buildError:true},{changed:true},{authorize:async()=>++attempts<3}]){
+    const {updater,send,switches,events}=await fixture(t,override)
+    assert.equal((await send(target)).code,202)
+    await updater.finished()
+    const status=(await send()).data
+    assert.equal(status.state,"failed")
+    assert.deepEqual(switches(),[])
+    assert.ok(!JSON.stringify([status,events]).includes("sensitive"))
+  }
+})
+
+test("替换后核对健康、版本和镜像，只有旧镜像也通过复查才报告已回退",async t=>{
+  for(const override of [
+    {waitError:true},{next:{health:"unhealthy"}},{next:{version:"0.0.1"}},
+    {next:{image:oldImage}},{waitError:true,restored:{health:"unhealthy"}}
+  ]){
+    const {updater,send,switches}=await fixture(t,override)
+    assert.equal((await send(target)).code,202)
+    await updater.finished()
+    assert.deepEqual(switches().map(c=>c.tag),[nextTag,oldTag])
+    assert.equal((await send()).data.state,override.restored?"failed":"rolled-back")
+  }
+})
+
+test("执行器重启后只在已开始替换容器的情况下恢复旧镜像",async t=>{
+  for(const previous of [undefined,{image:oldImage,version:"0.0.9"}]){
+    const {config,workspace,switches}=await fixture(t)
+    const journal=join(workspace,"status.json")
+    await writeFile(journal,JSON.stringify({state:"running",...target,updatedAt:Date.now(),previous}))
+    const restarted=createUpdater(config)
+    await restarted.recover()
+    assert.deepEqual(switches().map(c=>c.tag),previous?[oldTag]:[])
+    assert.equal(restarted.status().state,previous?"rolled-back":"failed")
+    assert.deepEqual(JSON.parse(await readFile(journal,"utf8")),restarted.status())
+  }
+})

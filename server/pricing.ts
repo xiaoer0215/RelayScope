@@ -19,7 +19,7 @@ const input=z.object({
 })
 
 export function registerModelPrices(app:FastifyInstance,db:Database,demo:boolean){
-  registerPriceSource(app,db)
+  const parseModel=registerPriceSource(app,db)
   app.get("/api/v1/market-rates",{config:rate(60)},async()=>marketRates(db))
   app.get("/api/v1/services/:id/pricing",{config:rate(60)},async req=>{
     const {id}=z.object({id:serviceId}).parse(req.params)
@@ -52,4 +52,5 @@ export function registerModelPrices(app:FastifyInstance,db:Database,demo:boolean
       return result
     })
   })
+  return parseModel
 }

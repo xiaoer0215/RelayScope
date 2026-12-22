@@ -1,13 +1,15 @@
 import {refreshNotices} from "../server/directory-profile.ts"
 import {openDatabase} from "../server/database.ts"
+import {installedEnvironment} from "../server/install-config.ts"
 import {migrate} from "../server/schema.ts"
 import {configuration,saveService,getServices} from "../server/repository.ts"
 import {installCatalogModels} from "../server/model-catalog.ts"
 import {directoryProgress,runDirectory,scheduleDirectory} from "../server/directory-jobs.ts"
+import {websiteRetryDelay} from "../server/probe/directory-web.ts"
 
 const [action,site,order]=process.argv.slice(2)
 if(!["models","profile","web","pin","status","resume","retry","timing","notices","missing-web"].includes(action))throw Error("Specify models, profile, web, pin, status, resume, retry, timing, notices or missing-web")
-const db=await openDatabase(process.env)
+const db=await openDatabase(installedEnvironment(process.env))
 try{
   if(action!=="status")await migrate(db)
   if((await configuration(db)).mode!=="live")throw Error("Expected a live directory")
@@ -32,9 +34,10 @@ try{
     if(totals.failed)process.exitCode=1
   }
   if(action==="missing-web"){
-    const rows=(await directoryProgress(db)).filter(r=>r.kind==="web"&&(!site||site===r.id)&&!r.busy&&r.result?.outcome==="failed")
+    const rows=(await directoryProgress(db)).filter(r=>r.kind==="web"&&(!site||site===r.id)&&!r.busy&&
+      (r.result?.outcome==="failed"||r.result?.status==="down"&&(r.result.checkedAt??r.result.time)<=Date.now()-websiteRetryDelay))
     for(const r of rows)await scheduleDirectory(db,"web","官网补测",r.id,true)
-    for(const r of rows)await runDirectory(db,"web",new AbortController().signal,r.id)
+    for(const r of rows)await runDirectory(db,"web",new AbortController().signal,r.id,true)
     console.log("retried",rows.length)
   }
   if(action==="pin"){

@@ -1,25 +1,24 @@
 import {tr} from "./i18n"
 import {useEffect,useState} from "react"
-import {ArrowDown,ArrowRight,ChevronRight,ClipboardCheck} from "lucide-react"
-import {get,messageFor,post,shortDateTime,timestamp} from "./api"
-import {byId,models,protocols,sitePath} from "./data"
+import {ArrowDown,ArrowRight,ChevronLeft,ChevronRight,Globe} from "lucide-react"
+import {get,messageFor,post,timestamp} from "./api"
+import {byId,formatCount,models,protocols,sitePath} from "./data"
 import {SampleLibrary} from "./reference-library"
 import type {ReferenceLibrary} from "./fingerprint-types"
 import {ManualIdentity} from "./manual-identity"
 import {CertificateButton,SealResult} from "./certificate"
 import {TestLab} from "./test-lab"
-import {paginate} from "./catalog"
-import {checkFor,recentChecks,verdicts,type CheckResult} from "./verification"
-import {Rating,scoreText,ScoreBreakdown,summaryScore} from "./score"
+import {pageSteps} from "./catalog"
+import {checkFor,verdicts,type CheckResult} from "./verification"
+import {Rating,scoreText,ScoreBreakdown,summaryScore,VerdictTag} from "./score"
 import {Link,useApp} from "./state"
-import {Pager} from "./pagination"
 import {SiteMark,ModelIcon} from "./visuals"
 import {NativeSelect} from "./ui/native-select"
 import {CopyButton,NoResults} from "./shared"
 import {SearchBox} from "./pages"
 import type {FocusedService} from "./performance"
 
-type Personal={published?:boolean,expiresAt?:number,permanent?:boolean,group?:string,custom?:boolean,kind?:CheckResult["kind"],scoreKind?:CheckResult["scoreKind"],verdict:CheckResult["verdict"],score:number|null,ability:number|null,id:string,service:string,groupId:string,model:string,line:string,testedAt:number}
+type Personal=Omit<ShareRow,"group">&{published?:boolean,group?:string,groupId?:string}
 export const verifyLink=(service:string,group:string,model:string)=>"verify?service="+service+"&group="+group+"&probe="+model
 const tabs={run:tr("发起验真"),manual:tr("免令牌自测"),pelican:tr("鹈鹕测试"),library:tr("样本库"),reports:tr("公开报告"),mine:tr("我的检测")}
 export function useResource<T,>(path:string,revision:string|number=""):{item?:T,error?:string}{
@@ -53,7 +52,7 @@ export function IdentityPanel({p,g,model}:FocusedService){
     </div>
   </section>
 }
-type ShareRow=Pick<CheckResult,"group"|"kind"|"id"|"model"|"service"|"score"|"scoreKind"|"ability"|"verdict"|"testedAt"|"expiresAt"|"providerName"|"domain"|"modelAlias">
+type ShareRow=Pick<CheckResult,"group"|"kind"|"id"|"model"|"service"|"score"|"scoreKind"|"ability"|"verdict"|"testedAt"|"expiresAt"|"providerName"|"domain"|"modelAlias"|"custom">
 function useSharedReports(service?:string){
   const {item,error}=useResource<ShareRow[]>("verification/shared"+(service?"?service="+encodeURIComponent(service):""))
   const [now,tick]=useState(Date.now)
@@ -69,57 +68,124 @@ export function SharedReports({service,exclude}:{service?:string,exclude?:string
   const {records}=useSharedReports(service)
   return <SharedRows records={records?.filter(row=>row.id!==exclude)} service={service}/>
 }
-function SharedRows({service,records}:{service?:string,records?:ShareRow[]}){
+type ReportSource="personal"|"platform"
+type PublicPage={page:number,pages:number,size:number,total:number,rows:ShareRow[]}
+type ReportView={query:string,filter:string,source:ReportSource,personal:{page:number,size:number},platform:{page:number,size:number}}
+function ReportSummary({row,service}:{row:ShareRow,service?:string}){
+  const provider=byId(row.service)
+  const group=provider?.groups.find(group=>group.id===row.group)
+  const model=models.find(m=>m.id===row.model)
+  const label=provider?.name||row.providerName||row.domain||tr("未收录服务商")
+  const name=model?.name||row.modelAlias||tr("自定义模型")
+  const domain=provider?.domain||row.domain
+  return <Link className="public-report-entry" to={"check/"+encodeURIComponent(row.id)}>
+    {!service&&<span className="report-provider">
+      {provider?<SiteMark p={provider} size={30}/>:<span className="report-unknown"><Globe size={16}/></span>}
+      <span><bdi>{label}</bdi>{domain&&label!==domain?<small dir="ltr">{domain}</small>:!provider&&label!==tr("未收录服务商")&&<small>{tr("未收录服务商")}</small>}</span>
+    </span>}
+    <span className="report-model">
+      <ModelIcon model={model??{brand:"other"}} size={18}/>
+      <span><bdi>{name}</bdi>{group?<small data-group>{group.name}{row.custom&&" · "+tr("用户自选")}</small>:model?.alias&&model.alias!==name&&<small dir="ltr">{model.alias}</small>}</span>
+    </span>
+    <span className="report-outcome">
+      {row.kind==="quick"?<span className="report-quick">{tr("快测")}</span>:<VerdictTag verdict={row.verdict}/>}
+      <small>{summaryScore(row)}{row.ability!=null&&row.scoreKind!=="ability"&&row.kind!=="quick"&&" · "+tr("能力")+" "+scoreText(row.ability)}</small>
+    </span>
+    <time dateTime={new Date(row.testedAt).toISOString()}>{timestamp(row.testedAt)}</time>
+    <span className="report-open">{tr("查看报告")}<ChevronRight size={15}/></span>
+  </Link>
+}
+function SharedRows({service,records,embedded=false}:{service?:string,records?:ShareRow[],embedded?:boolean}){
   if(!records?.length)return null
-  return <section className="shared-runs">
-    <header><h2>{tr("用户实测")}</h2><span>{tr("永久保存")}</span></header>
-    {records.map(row=><Link key={row.id} to={"check/"+row.id}>
-      <b>{!service&&(byId(row.service)?.name??row.providerName??row.domain??tr("未收录服务商"))+" · "}{models.find(m=>m.id===row.model)?.name??row.modelAlias??tr("自定义模型")}
-        {row.group&&byId(row.service)&&<small> · {byId(row.service)?.groups.find(g=>g.id===row.group)?.name}（{tr("用户自选")}）</small>}</b>
-      <time>{timestamp(row.testedAt)}</time>
-      <strong>{row.kind==="quick"?summaryScore(row):<>{tr(verdicts[row.verdict])}<small>{summaryScore(row)}</small></>}</strong>
-      <span className="read-link">{tr("查看报告")}<ChevronRight size={14}/></span>
-    </Link>)}
+  return <section className="report-stream" data-site={!!service}>
+    {!embedded&&<header><h2>{tr("用户实测")}</h2><Link className="read-link" to="verify?tab=reports">{tr("公开报告")}<ChevronRight size={14}/></Link></header>}
+    <div className="report-stream-head" aria-hidden="true">
+      {!service&&<span>{tr("服务商")}</span>}<span>{tr("型号")}</span><span>{tr("验真结论")}</span><span>{tr("检测时间")} · UTC+8</span><span/>
+    </div>
+    {records.map(row=><ReportSummary key={row.id} row={row} service={service}/>)}
   </section>
+}
+function ReportPager({info,onChange}:{info:PublicPage,onChange:(page:number,size:number)=>void}){
+  const {page,pages,size,total}=info
+  const step=(next:number)=>onChange(next,size)
+  return <nav className="public-report-pages" aria-label={tr("结果分页")}>
+    <div>
+      <span>{tr("{{from}}–{{to}} 条，共 {{total}} 条",{from:formatCount((page-1)*size+1),to:formatCount(Math.min(total,page*size)),total:formatCount(total)})}</span>
+      <NativeSelect aria-label={tr("每页条数")} value={size} onChange={e=>onChange(1,Number(e.target.value))}>
+        {[10,20,50,100].map(n=><option key={n} value={n}>{n} {tr("条 / 页")}</option>)}
+      </NativeSelect>
+    </div>
+    {pages>1&&<div className="report-page-buttons">
+      <button type="button" disabled={page<=1} aria-label={tr("上一页")} onClick={()=>step(page-1)}><ChevronLeft size={16}/></button>
+      {pageSteps(page,pages).map((n,i)=>n?<button type="button" aria-current={n===page?"page":undefined} key={n} onClick={()=>step(n)}>{n}</button>:<span key={"gap"+i}>…</span>)}
+      <button type="button" disabled={page>=pages} aria-label={tr("下一页")} onClick={()=>step(page+1)}><ChevronRight size={16}/></button>
+    </div>}
+  </nav>
 }
 function PublicReports(){
   const {r,patch}=useApp()
-  const [filter,setFilter]=useState("")
-  const query=r.q.toLowerCase().trim()
-  const remote=useResource<{rows:ShareRow[],total:number}>("verification/public-reports?size=100&q="+encodeURIComponent(query)+(filter?"&verdict="+filter:""))
-  const shared=remote.item?.rows??[]
-  const results=recentChecks().filter(c=>{
-    if(c.line!==r.line||filter&&c.verdict!==filter)return false
-    const p=byId(c.service)!
-    const model=models.find(m=>m.id===c.model)!
-    return [p.name,p.domain,model.name,model.alias,c.suite].join(" ").toLowerCase().includes(query)
-  }).sort((a,b)=>b.testedAt-a.testedAt)
-  const info=paginate(results,r.num,r.size)
-  return <>
-    <div className="lab-toolbar">
-      <SearchBox placeholder={tr("搜索服务商、型号或方案")}/>
-      <div className="monitor-actions">
-        <NativeSelect aria-label={tr("按验真结论筛选")} value={filter} onChange={e=>{setFilter(e.target.value);patch({num:1})}}>
-          <option value="">{tr("全部结论")}</option>
+  const [revision,refresh]=useState(0)
+  const [view,setView]=useState<ReportView>(()=>{
+    const saved=history.state?.reports as ReportView|undefined
+    if(saved?.query===r.q.trim()&&saved.personal?.page===r.num&&saved.platform&&["personal","platform"].includes(saved.source))return saved
+    return {query:r.q.trim(),filter:"all",source:"personal",personal:{page:r.num,size:10},platform:{page:1,size:10}}
+  })
+  const {query,filter,source}=view
+  const choose=(source:ReportSource)=>setView(previous=>({...previous,source}))
+  useEffect(()=>{
+    history.replaceState({...history.state,reports:view},"",location.href)
+  },[view])
+  useEffect(()=>{
+    if(query===r.q.trim())return
+    const timer=window.setTimeout(()=>setView(previous=>({...previous,query:r.q.trim(),personal:{...previous.personal,page:1},platform:{...previous.platform,page:1}})),250)
+    return ()=>window.clearTimeout(timer)
+  },[query,r.q])
+  const update=(filter:string,q=r.q)=>{
+    setView({...view,query:q.trim(),filter,personal:{...view.personal,page:1},platform:{...view.platform,page:1}})
+    patch({q,num:1})
+  }
+  const request=(key:ReportSource)=>{
+    const {page,size}=view[key]
+    return "verification/public-reports?"+new URLSearchParams({source:key,page:String(page),size:String(size),q:query,verdict:filter})
+  }
+  const personal=useResource<PublicPage>(request("personal"),revision)
+  const platform=useResource<PublicPage>(request("platform"),revision)
+  const reports={personal,platform}
+  const {item,error}=reports[source]
+  const filtering=query!==r.q.trim()
+  const move=(page:number,size:number)=>{
+    setView(previous=>({...previous,[source]:{page,size}}))
+    if(source==="personal")patch({num:page})
+    document.getElementById("public-report-browser")?.scrollIntoView({block:"start"})
+  }
+  const sections={personal:tr("用户实测"),platform:tr("平台检查")}
+  return <section className="public-report-browser" id="public-report-browser" aria-label={tr("公开报告")}>
+    <div className="public-report-toolbar">
+      <div className="report-sources" role="group" aria-label={tr("报告来源")}>
+        {(["personal","platform"] as const).map(key=><button key={key} type="button" aria-pressed={source===key} onClick={()=>choose(key)}>
+          {sections[key]}<span>{filtering?"…":reports[key].error?"!":reports[key].item?formatCount(reports[key].item!.total):"…"}</span>
+        </button>)}
+      </div>
+      <div className="public-report-filters">
+        <SearchBox placeholder={tr("搜索服务商、模型或报告编号")}/>
+        <NativeSelect aria-label={tr("按验真结论筛选")} value={filter} onChange={e=>update(e.target.value)}>
+          <option value="all">{tr("全部结论")}</option>
           {Object.entries(verdicts).map(([id,name])=><option key={id} value={id}>{tr(name)}</option>)}
         </NativeSelect>
+        {(r.q||filter!=="all")&&<button className="read-link" type="button" onClick={()=>update("all","")}>{tr("重置")}</button>}
       </div>
     </div>
-    <SharedRows records={shared}/>
-    {info.total?<><div className="check-list">
-      <div className="check-row list-head"><span>{tr("服务商 / 分组")}</span><span>{tr("型号")}</span><span>{tr("模型验真")}</span><span>{tr("任务能力")}</span><span>{tr("检测时间")}</span><span/></div>
-      {info.rows.map(c=>{
-        const p=byId(c.service)!,model=models.find(m=>m.id===c.model)!
-        return <Link className="check-row" key={c.id} to={"check/"+c.id}>
-          <span className="list-provider"><SiteMark p={p} size={30}/><span><b>{p.name}</b><small>{p.groups.find(g=>g.id===c.group)?.name}</small></span></span>
-          <span className="list-model"><ModelIcon model={model} size={16}/>{model.name}</span>
-          <Rating report={c}/><span className="ability-col"><small>{tr("能力")} </small>{scoreText(c.ability)}</span>
-          <time>{shortDateTime(c.testedAt)}</time><ChevronRight size={15}/>
-        </Link>
-      })}
-    </div><Pager info={info}/></>:shared.length?null:remote.error?<p role="alert">{remote.error}</p>:!remote.item?<p>{tr("正在读取历史报告…")}</p>:<NoResults title={tr("暂无符合条件的公开报告")} reset={()=>{setFilter("");patch({q:""})}}/>}
-    <p className="lab-help">{tr("按服务商、分组和型号保留最新的公开结果。个人验真不参与汇总。")}</p>
-  </>
+    <div aria-busy={filtering||!item&&!error} aria-label={sections[source]}>
+      {filtering||!item&&!error?<p className="report-status" role="status">{tr("正在读取历史报告…")}</p>:
+        error?<div className="report-status" role="alert">{error}<button className="read-link" type="button" onClick={()=>refresh(value=>value+1)}>{tr("重试")}</button></div>:
+        item?.total?<><SharedRows embedded records={item.rows}/><ReportPager info={item} onChange={move}/></>:
+        <div className="report-status" role="status">{tr("暂无符合条件的公开报告")}
+          {!!reports[source==="personal"?"platform":"personal"].item?.total&&<button type="button" className="read-link" onClick={()=>choose(source==="personal"?"platform":"personal")}>
+            {sections[source==="personal"?"platform":"personal"]}<ChevronRight size={14}/>
+          </button>}
+        </div>}
+    </div>
+  </section>
 }
 export function MyReports(){
   const [page,change]=useState(1)
@@ -134,20 +200,20 @@ export function MyReports(){
     catch(error){notify(messageFor(error),"error")}
     finally{setBusy(false)}
   }
-  if(!item)return <p>{error||tr("正在读取个人检测…")}</p>
+  useEffect(()=>{
+    if(item&&!item.entries.length&&page>1)change(page-1)
+  },[item,page])
+  if(error)return <div className="report-status" role="alert">{error}<button className="read-link" type="button" onClick={()=>refresh(n=>n+1)}>{tr("重试")}</button></div>
+  if(!item||!item.entries.length&&page>1)return <p role="status">{tr("正在读取个人检测…")}</p>
   return <>
-    <p className="lab-help">{tr("报告默认永久保存，可随时停止公开；管理员可按日期、型号和类型清理。")}</p>
-    {item.entries.length?<section className="check-list mine-list">{item.entries.map(c=>
-      <div key={c.id} className="personal-run">
-        <Link to={"check/"+c.id}>
-          <ClipboardCheck size={16}/><b>{byId(c.service)?.name??tr(c.service)}{(c.group||c.groupId)&&<small> · {byId(c.service)?.groups.find(g=>g.id===(c.group||c.groupId))?.name}</small>}</b><span>{models.find(m=>m.id===c.model)?.name??tr("自定义模型")}</span>
-          <span>{c.kind==="quick"?summaryScore(c):<>{tr(verdicts[c.verdict])}<small>{summaryScore(c)}{c.ability!==null&&c.scoreKind!=="ability"&&" · "+tr("能力")+" "+scoreText(c.ability)}</small></>}</span>
-          <time>{timestamp(c.testedAt)}</time><ChevronRight size={15}/>
-        </Link>
-        {c.published?<button className="read-link" disabled={busy} onClick={()=>void unshare(c.id)}>{tr("停止分享")}</button>:<span>{tr("私密")}</span>}
+    <p className="lab-help">{tr("个人检测报告默认永久保存，管理员可按条件清理。提前结束的报告不公开。")}</p>
+    {item.entries.length?<section className="report-stream my-report-stream">{item.entries.map(c=>
+      <div key={c.id} className="report-owner-row">
+        <ReportSummary row={{...c,group:c.group||c.groupId||""}}/>
+        {c.published?<button type="button" className="read-link" disabled={busy} onClick={()=>void unshare(c.id)}>{tr("停止分享")}</button>:<span>{tr("私密")}</span>}
       </div>
     )}</section>:<NoResults title={tr("还没有发起过验真")} description={tr("填写自己的 API 地址和模型，完成后可回看本次证据。")} action={tr("发起验真")} reset={()=>go("#/verify")}/>}
-    {(page>1||item.more)&&<nav className="personal-pages">
+    {(page>1||item.more)&&<nav className="personal-pages" aria-label={tr("结果分页")}>
       <button type="button" disabled={page<=1||busy} onClick={()=>change(page-1)}>{tr("上一页")}</button><span>{page}</span>
       <button type="button" disabled={!item.more||busy} onClick={()=>change(page+1)}>{tr("下一页")}</button>
     </nav>}
@@ -193,12 +259,21 @@ export function VerificationReport(){
   const query=verify===null?"":"?verify="+encodeURIComponent(verify.length>64?"invalid":verify)
   const {item,error}=useResource<CheckResult>(r.check?"verification/"+encodeURIComponent(r.check)+query:"",revision)
   useEffect(()=>{
+    const recheck=()=>{if(!document.hidden)refresh(n=>n+1)}
+    document.addEventListener("visibilitychange",recheck)
+    return ()=>document.removeEventListener("visibilitychange",recheck)
+  },[])
+  useEffect(()=>{
     if(!item?.expiresAt)return
     const expiry=item.expiresAt
     let timer:number
     const schedule=()=>{
       const delay=expiry-Date.now()+30
-      if(delay<=0){refresh(n=>n+1);return}
+      if(delay<=0){
+        window.dispatchEvent(new Event("report-visibility"))
+        refresh(n=>n+1)
+        return
+      }
       // A 30-day delay exceeds the browser's signed 32-bit timer range.
       timer=window.setTimeout(schedule,Math.min(delay,86400000))
     }

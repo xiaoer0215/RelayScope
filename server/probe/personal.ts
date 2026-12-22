@@ -29,6 +29,7 @@ import {discoverModels} from "./models.ts"
 import {progressSections,aliasPattern,baseAddress,inferBrand,selectProtocol,type PublicPlan,type VerificationProgress} from "../../src/endpoint.ts"
 import {abilityScore,evaluate,type CheckBrief,type CheckResult,type Evidence,type Suite} from "../../src/verification.ts"
 import type {Model} from "../../src/data.ts"
+import {reportIdentity,reportProvider} from "../../src/report-provider.ts"
 
 const modelListRequest=z.object({address:z.string().trim().min(1).max(280),protocol:protocolKey,token:ephemeralToken}).strict()
 const request=z.object({
@@ -43,10 +44,9 @@ const request=z.object({
   extension:z.number().int().min(0).max(7).optional(),
   recovery:z.number().int().min(0).max(2).optional(),
   token:ephemeralToken.optional(),acknowledged:z.literal(true).optional(),requestLimit:z.number().int().min(1).max(256).optional(),suiteNumber:z.number().int().positive(),
-  providerName:z.string().trim().normalize("NFKC").min(1).max(100).optional(),
-  // New reports are retained permanently by default. Older clients may still
-  // explicitly request a finite lifetime for compatibility.
-  permanent:z.boolean().default(true)
+  providerName:z.string().trim().normalize("NFKC").min(1).max(100).refine(value=>!!reportProvider(value),"请填写公开名称或域名，勿包含密钥、路径或联系方式。").optional(),
+  // Accept the old client flag without letting it change retention.
+  permanent:z.boolean().optional()
 }).strict().refine(value=>value.acknowledged||value.requestLimit!==undefined)
   .refine(value=>!value.conversation||value.cache&&value.kind==="full")
   .refine(value=>!value.preset||value.kind==="full"&&value.requestLimit!==undefined)
@@ -218,8 +218,8 @@ async function runPersonal(input:z.infer<typeof request>,db:Database,signal:Abor
     // persisted brief.  The canonical catalog alias is enough for a known
     // model, while custom runs intentionally expose neither a private URL
     // host nor the caller's opaque alias.
-    model:found?.id??"",...(found?.alias?{modelAlias:found.alias}:{}),providerName:input.providerName,testedAt:Date.now(),verdict:details.verdict,score:details.score,ability,suite:details.version,
-    permanent:input.permanent&&input.share!==false}
+    model:found?.id??"",...(found?.alias?{modelAlias:found.alias}:{}),...reportIdentity(input),testedAt:Date.now(),verdict:details.verdict,score:details.score,ability,suite:details.version,
+    permanent:true}
   const safe:CheckResult={...brief,details,evidence:publicEvidence(evidence)}
   return {brief,safe,image}
 }
@@ -242,13 +242,13 @@ export async function personalReport(tx:Executor,id:string,req:FastifyRequest,op
     const [image]=await tx.rows<{image_data:string}>("SELECT image_data FROM run_illustrations WHERE run_id=?",[id])
     if(image)Object.assign(report.evidence.pelican,readPelican(image.image_data))
   }
-  return {...report,...visibility,canUnshare:own&&visibility.published}
+  return {...report,...visibility,...reportIdentity(report),canUnshare:own&&visibility.published}
 }
 export async function personalSummaries(tx:Executor,key?:string,ids?:string[],asOf=Date.now()){
   if(ids&&!ids.length)return []
   const query=(key?"AND p.viewer_hash=? ":"")+(ids?"AND p.run_id IN ("+ids.map(()=>"?").join(",")+") ":"")+"ORDER BY p.tested_at DESC,p.run_id DESC LIMIT "+(key?15:ids?100:1000)
   const rows=await tx.rows("SELECT p.brief,v.expires_at,v.is_shared,s.service_id FROM private_runs p LEFT JOIN run_visibility v ON v.run_id=p.run_id LEFT JOIN services s ON s.service_id=v.service_id AND s.active=1 AND s.domain=v.bound_domain WHERE (v.expires_at IS NULL OR v.expires_at=0 OR v.expires_at>?) "+query,[asOf,...key?[key]:[],...ids??[]])
-  const reports=rows.map(row=>({...JSON.parse(String(row.brief)),service:row.service_id??"自定义接口",private:!row.is_shared,published:!!row.is_shared,expiresAt:Number(row.expires_at)||undefined,permanent:!!row.is_shared&&Number(row.expires_at)===0} as CheckBrief))
+  const reports=rows.map(row=>({...JSON.parse(String(row.brief)),service:row.service_id??"自定义接口",private:!row.is_shared,published:!!row.is_shared,expiresAt:Number(row.expires_at)||undefined,permanent:row.expires_at!=null&&Number(row.expires_at)===0} as CheckBrief))
   if(!reports.some(row=>row.group))return reports
   const visible=await publicGroupIndex(tx)
   return reports.map(r=>r.group&&(!r.published||!visible(r.service,r.group,r.model))?{...r,group:""}:r)
@@ -260,32 +260,67 @@ const checksQuery=z.object({
   verdict:z.enum(["all","consistent","review","conflict","insufficient"]).default("all"),
   q:z.string().trim().max(100).default("")
 }).strict()
+const cleanupInteger=z.union([z.number(),z.string().regex(/^\d+$/).transform(Number)]).pipe(z.number().int().nonnegative())
+const cleanupLimit=cleanupInteger.pipe(z.number().min(1).max(500))
+const cleanupModel=z.string().trim().min(1).max(80)
+const cleanupDate=(end:boolean)=>z.union([
+  cleanupInteger.pipe(z.number().max(8640000000000000)),
+  z.iso.date().transform(value=>Date.parse(value+(end?"T23:59:59.999+08:00":"T00:00:00+08:00")))
+]).pipe(z.number().int().nonnegative())
 const cleanupQuery=z.object({
-  model:z.string().trim().max(80).optional(),kind:z.enum(["quick","full"]).optional(),
-  from:z.union([z.coerce.number().int().nonnegative(),z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).transform(value=>typeof value==="number"?value:Date.parse(value+"T00:00:00+08:00")).optional(),
-  to:z.union([z.coerce.number().int().nonnegative(),z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).transform(value=>typeof value==="number"?value:Date.parse(value+"T23:59:59.999+08:00")).optional(),
-  limit:z.coerce.number().int().min(1).max(500).default(100),dedupe:z.boolean().default(false)
+  model:cleanupModel.optional(),limit:cleanupLimit.optional(),
+  models:z.array(z.object({model:cleanupModel,limit:cleanupLimit}).strict()).min(1).max(500).optional(),
+  kind:z.enum(["quick","full"]).optional(),from:cleanupDate(false).optional(),to:cleanupDate(true).optional(),
+  dedupe:z.boolean().default(false)
 }).strict().refine(v=>v.from===undefined||v.to===undefined||v.from<=v.to,{message:"日期范围无效"})
-function cleanupCandidates(rows:{id:string,testedAt:number,brief:string}[],dedupe:boolean,limit:number){
-  const selected=[] as typeof rows
-  const seen=new Set<string>()
-  for(const row of rows){
-    const brief=JSON.parse(row.brief) as CheckBrief
-    const key=brief.service+"|"+(brief.domain??"")+"|"+brief.group+"|"+(brief.modelAlias??brief.model)+"|"+brief.line
-    if(dedupe&&seen.has(key))continue
-    seen.add(key);selected.push(row)
-    if(selected.length>=limit)break
-  }
-  return selected
-}
-async function cleanupList(tx:Executor,input:z.infer<typeof cleanupQuery>){
+  .refine(v=>!v.models||(!v.model&&v.limit===undefined&&new Set(v.models.map(m=>m.model.toLowerCase())).size===v.models.length&&
+    v.models.reduce((total,m)=>total+m.limit,0)<=500&&Buffer.byteLength(JSON.stringify(v.models))<=64000))
+
+type CleanupRow={id:string,testedAt:number,brief:string,service_id:string|null,bound_domain:string|null,expires_at:number}
+async function cleanupList(tx:Executor,input:z.infer<typeof cleanupQuery>,lock=false){
   const where=["v.is_shared=1","(v.expires_at=0 OR v.expires_at>?)","p.brief IS NOT NULL"]
   const args:(number|string)[]=[Date.now()]
   if(input.from!==undefined){where.push("p.tested_at>=?");args.push(input.from)}
   if(input.to!==undefined){where.push("p.tested_at<=?");args.push(input.to)}
-  const rows=await tx.rows<{id:string,testedAt:number,brief:string}>("SELECT p.run_id AS id,p.tested_at AS testedAt,p.brief FROM private_runs p JOIN run_visibility v ON v.run_id=p.run_id WHERE "+where.join(" AND ")+" ORDER BY p.tested_at ASC,p.run_id ASC",args)
-  const filtered=input.model||input.kind?rows.filter(row=>{const b=JSON.parse(row.brief) as CheckBrief;return (!input.model||b.model===input.model||b.modelAlias===input.model)&&(!input.kind||b.kind===input.kind)}):rows
-  return cleanupCandidates(filtered,input.dedupe,input.limit)
+  const quotas=new Map((input.models??(input.model?[{model:input.model,limit:input.limit??100}]:[])).map(m=>[m.model,m.limit]))
+  const json=(key:string)=>tx.driver==="mysql"?"JSON_UNQUOTE(JSON_EXTRACT(p.brief,'$."+key+"'))":"json_extract(p.brief,'$."+key+"')"
+  if(input.kind){where.push(json("kind")+"=?");args.push(input.kind)}
+  if(quotas.size){
+    const marks=" IN ("+Array.from(quotas,()=>"?").join(",")+")"
+    where.push("("+json("model")+marks+" OR "+json("modelAlias")+marks+")")
+    args.push(...quotas.keys(),...quotas.keys())
+  }
+  const rows=await tx.rows<CleanupRow>("SELECT p.run_id AS id,p.tested_at AS testedAt,p.brief,v.service_id,v.bound_domain,v.expires_at "+
+    "FROM private_runs p JOIN run_visibility v ON v.run_id=p.run_id WHERE "+where.join(" AND ")+
+    " ORDER BY p.tested_at DESC,p.run_id DESC"+(lock&&tx.driver==="mysql"?" FOR UPDATE":""),args)
+  const seen=new Set<string>()
+  const candidates:{row:CleanupRow,model:string}[]=[]
+  for(const row of rows){
+    const brief=JSON.parse(row.brief) as CheckBrief
+    if(input.kind&&input.kind!==brief.kind)continue
+    const alias=brief.modelAlias||brief.model
+    const model=quotas.has(brief.model)?brief.model:alias
+    if(quotas.size&&!quotas.has(model))continue
+    if(model!==alias&&quotas.has(alias))throw new AppError(400,"同一型号只能设置一个清理上限")
+    if(input.dedupe){
+      // The brief often says only “自定义接口”. Missing identities cannot prove a duplicate.
+      const domain=(row.bound_domain||brief.domain||"").trim().toLowerCase()
+      if((!row.service_id&&!domain)||!alias)continue
+      const key=JSON.stringify([row.service_id,domain,brief.group??"",alias,brief.line??""])
+      if(!seen.has(key)){seen.add(key);continue}
+    }
+    candidates.push({row,model})
+  }
+  const counts=new Map(Array.from(quotas.keys(),model=>[model,0]))
+  const selected:CleanupRow[]=[]
+  for(const {row,model} of candidates.reverse()){
+    const count=counts.get(model)??0
+    if(quotas.size&&count>=quotas.get(model)!)continue
+    selected.push(row)
+    counts.set(model,count+1)
+    if(selected.length>=(input.limit??(quotas.size?500:100)))break
+  }
+  return {selected,byModel:Array.from(counts,([model,count])=>({model,count}))}
 }
 
 // Page both sources in one snapshot. Dashboard summaries are deliberately bounded
@@ -348,14 +383,122 @@ async function checksPage(tx:Executor,query:z.infer<typeof checksQuery>){
 
 export function registerPersonal(app:FastifyInstance,db:Database){
   registerShares(app,db)
-  app.get("/api/v1/verification/public-reports",{config:rate(120)},async req=>{
-    const query=z.object({page:z.coerce.number().int().min(1).default(1),size:z.coerce.number().int().min(10).max(100).default(25),q:z.string().trim().max(100).default(""),verdict:z.enum(["all","consistent","review","conflict","insufficient"]).default("all")}).parse(req.query)
-    const rows=await db.rows<{brief:string,expires_at:number,is_shared:number,service_id:string|null}>("SELECT p.brief,v.expires_at,v.is_shared,v.service_id FROM private_runs p JOIN run_visibility v ON v.run_id=p.run_id WHERE v.is_shared=1 AND (v.expires_at=0 OR v.expires_at>?) ORDER BY p.tested_at DESC,p.run_id DESC",[Date.now()])
-    const q=query.q.toLowerCase()
-    let all=rows.map(row=>{const b=JSON.parse(row.brief) as CheckBrief;return {...b,service:row.service_id??b.service,expiresAt:Number(row.expires_at)||undefined,permanent:Number(row.expires_at)===0,published:true,private:false}}).filter(row=>(query.verdict==="all"||row.verdict===query.verdict)&&(!q||[row.providerName,row.domain,row.model,row.modelAlias,row.service].filter(Boolean).join(" ").toLowerCase().includes(q)))
-    if(all.some(row=>row.group&&row.service&&row.service!=="自定义接口")){const visible=await publicGroupIndex(db);all=all.map(row=>row.group&&!visible(row.service,row.group,row.model)?{...row,group:""}:row)}
-    const start=(query.page-1)*query.size
-    return {page:query.page,size:query.size,total:all.length,pages:Math.max(1,Math.ceil(all.length/query.size)),rows:all.slice(start,start+query.size)}
+  app.get("/api/v1/verification/public-reports",{config:rate(120)},async(req,reply)=>{
+    const query=z.object({
+      source:z.enum(["personal","platform"]).default("personal"),
+      page:z.coerce.number().int().min(1).max(10000000).default(1),
+      size:z.coerce.number().int().min(10).max(100).default(25),
+      q:z.string().trim().max(100).default(""),
+      verdict:z.enum(["all","consistent","review","conflict","insufficient"]).default("all")
+    }).strict().parse(req.query)
+    reply.header("Cache-Control","private, no-store")
+    return db.transaction(async tx=>{
+      // Query only public summaries. Never index credentials, evidence, route prefixes or raw requests.
+      const {size,q,verdict}=query
+      const personal=query.source==="personal"
+      const json=(column:string,key:string)=>tx.driver==="mysql"
+        ?"JSON_UNQUOTE(JSON_EXTRACT("+column+",'$."+key+"'))"
+        :"json_extract("+column+",'$."+key+"')"
+      const now=Date.now()
+      const args:(string|number)[]=[now]
+      const where=["p.tested_at BETWEEN 1 AND ?",
+        tx.driver==="mysql"?"p.run_id REGEXP '^[a-z0-9_-]{1,70}$'":"length(p.run_id) BETWEEN 1 AND 70 AND p.run_id NOT GLOB '*[^a-z0-9_-]*'",
+        "COALESCE(CAST("+json("s.profile","simulated")+" AS CHAR),'0') IN ('0','false')"]
+      const visibleAlias=(value?:string)=>typeof value==="string"&&value.length<=80&&aliasPattern.test(value)&&
+        !/\b(?:sk|rk|pk)-[a-z0-9_-]{8,}|\bbearer\s/iu.test(value)?value:undefined
+      let joins:string,columns:string
+      if(personal){
+        joins="private_runs p JOIN run_visibility v ON p.run_id=v.run_id LEFT JOIN services s ON s.service_id=v.service_id AND s.active=1 AND s.domain=v.bound_domain"
+        columns="p.brief,v.expires_at,v.service_id AS boundService"
+        where.push("(v.expires_at=0 OR v.expires_at>?)","v.is_shared=1","(v.service_id IS NULL OR s.service_id IS NOT NULL)",
+          "COALESCE("+json("p.brief","origin")+",'user')='user'")
+        args.push(now)
+        if(q)joins+=" LEFT JOIN catalog_models m ON m.model_id=p.model_id"
+      }else{
+        const [config]=await tx.rows<{settings:string}>("SELECT settings FROM app_config WHERE config_id=1")
+        const lines=JSON.parse(config.settings).lines as {id:string,enabled:boolean}[]
+        args.push(lines.find(line=>line.enabled)?.id??"main")
+        joins="model_checks p JOIN report_scores r ON r.run_id=p.run_id JOIN services s ON s.service_id=p.service_id AND s.active=1"+
+          " JOIN catalog_models m ON m.model_id=p.model_id JOIN service_groups g ON g.service_id=p.service_id AND g.group_id=p.group_id"+
+          " LEFT JOIN target_history h ON h.service_id=p.service_id AND h.group_id=p.group_id AND h.model_id=p.model_id"
+        columns="p.group_id AS groupId,r.score,r.ability,r.verdict,r.version_label AS suite,p.origin,p.line_id AS line"
+        where.push("p.line_id=?","p.is_published=1","p.origin IN ('collector','supplier')",
+          "NOT EXISTS (SELECT 1 FROM user_checks u WHERE u.run_id=p.run_id)",
+          "NOT EXISTS (SELECT 1 FROM private_runs existing WHERE existing.run_id=p.run_id)",
+          "(h.valid_from IS NULL OR p.tested_at>=h.valid_from)",
+          "COALESCE(CAST("+json("g.profile","hidden")+" AS CHAR),'0') IN ('0','false')",
+          tx.driver==="mysql"?"JSON_CONTAINS(g.profile,JSON_QUOTE(p.model_id),'$.modelIds')=1":
+            "EXISTS (SELECT 1 FROM json_each(g.profile,'$.modelIds') members WHERE members.value=p.model_id)")
+      }
+      if(verdict!=="all"){
+        where.push((personal?json("p.brief","verdict"):"r.verdict")+"=?")
+        args.push(verdict)
+      }
+      const search=q.toLowerCase()
+      if(q){
+        const fields=["p.run_id","s.service_id","s.domain",json("s.profile","name"),"p.model_id",json("m.profile","name"),json("m.profile","alias")]
+        if(personal){
+          fields.push(json("p.brief","modelAlias"))
+          for(const key of ["providerName","domain"])fields.push("CASE WHEN v.service_id IS NULL THEN "+json("p.brief",key)+" END")
+        }else fields.push("r.version_label",json("g.profile","name"))
+        const term="%"+search.replace(/[!%_]/g,"!$&")+"%"
+        where.push("("+fields.map(field=>"LOWER("+field+") LIKE ? ESCAPE '!'").join(" OR ")+")")
+        args.push(...fields.map(()=>term))
+      }
+      const from=" FROM "+joins+" WHERE "+where.join(" AND ")
+      const order=" ORDER BY p.tested_at DESC,p.run_id DESC"
+      let total=0
+      let ids:string[]|undefined
+      if(personal&&search){
+        // Legacy display labels may contain non-public data. Apply the same validation
+        // to search as to the resulting page, including its counts and page boundaries.
+        const offset=(query.page-1)*size
+        const matches:string[]=[],tail:string[]=[]
+        type Candidate={id:string,testedAt:number,service:string|null,domain:string|null,name:string|null,model:string,modelName:string|null,alias:string|null,providerName:string|null,userDomain:string|null,modelAlias:string|null}
+        const select="SELECT p.run_id AS id,p.tested_at AS testedAt,s.service_id AS service,s.domain,"+json("s.profile","name")+" AS name,"+
+          "p.model_id AS model,"+json("m.profile","name")+" AS modelName,"+json("m.profile","alias")+" AS alias,"+
+          json("p.brief","providerName")+" AS providerName,"+json("p.brief","domain")+" AS userDomain,"+json("p.brief","modelAlias")+" AS modelAlias"
+        let cursor:Candidate|undefined
+        for(;;){
+          const batch:Candidate[]=await tx.rows<Candidate>(select+from+(cursor?" AND (p.tested_at,p.run_id)<(?,?)":"")+order+" LIMIT 500",
+            cursor?[...args,cursor.testedAt,cursor.id]:args)
+          for(const item of batch){
+            const custom=item.service?undefined:reportIdentity({providerName:item.providerName,domain:item.userDomain})
+            if(![item.id,item.service,item.domain,item.name,item.model,item.modelName,item.alias,custom?.providerName,custom?.domain,visibleAlias(item.modelAlias??undefined)]
+              .some(text=>text?.toLowerCase().includes(search)))continue
+            if(total>=offset&&matches.length<size)matches.push(item.id)
+            if(total%size===0)tail.length=0
+            tail.push(item.id)
+            total++
+          }
+          if(batch.length<500)break
+          cursor=batch.at(-1)
+        }
+        ids=matches.length?matches:tail
+      }else total=Number((await tx.rows("SELECT COUNT(*) AS n"+from,args))[0].n)
+      if(!total)return {page:1,pages:1,size,total,rows:[]}
+      const pages=Math.ceil(total/size),page=Math.min(query.page,pages)
+      const selected=await tx.rows<{id:string,testedAt:number,model:string,service:string|null,providerName:string|null,domain:string|null,
+        brief:string,expires_at:number,boundService:string|null,groupId:string,score:number|null,ability:number|null,
+        verdict:CheckBrief["verdict"],suite:string,line:string,origin:CheckBrief["origin"]}>(
+        "SELECT p.run_id AS id,p.tested_at AS testedAt,p.model_id AS model,s.service_id AS service,s.domain,"+json("s.profile","name")+" AS providerName,"+columns+
+        from+(ids?" AND p.run_id IN ("+ids.map(()=>"?").join(",")+")":"")+order+" LIMIT "+size+" OFFSET "+(ids?0:(page-1)*size),
+        ids?[...args,...ids]:args)
+      const visible=personal&&selected.some(row=>row.service&&JSON.parse(row.brief).group)?await publicGroupIndex(tx):undefined
+      const rows=selected.map(row=>{
+        const {id,model,service,testedAt}=row
+        const entry={id,model,service:service??"自定义接口",testedAt:Number(testedAt),published:true,private:false,
+          providerName:row.providerName??undefined,domain:row.domain??undefined}
+        if(!personal)return {...entry,group:row.groupId,verdict:row.verdict,score:row.score,ability:row.ability,suite:row.suite,line:row.line,origin:row.origin}
+        const brief=JSON.parse(row.brief) as CheckBrief
+        if(!row.boundService)Object.assign(entry,reportIdentity(brief))
+        return {...entry,custom:true,modelAlias:visibleAlias(brief.modelAlias),
+          group:service&&brief.group&&visible?.(service,brief.group,model)?brief.group:"",
+          kind:brief.kind,scoreKind:brief.scoreKind,verdict:brief.verdict,score:brief.score,ability:brief.ability,
+          expiresAt:Number(row.expires_at)||undefined,permanent:Number(row.expires_at)===0}
+      })
+      return {page,pages,size,total,rows}
+    })
   })
   app.get("/api/v1/ops/checks",async req=>{
     operator(req)
@@ -364,21 +507,43 @@ export function registerPersonal(app:FastifyInstance,db:Database){
   })
   app.post("/api/v1/ops/checks/cleanup/preview",{onRequest:app.csrfProtection,config:rate(20)},async req=>{
     const actor=operator(req),input=cleanupQuery.parse(req.body)
-    return db.transaction(async tx=>{const rows=await cleanupList(tx,input),id=randomUUID(),expires=Date.now()+10*60*1000
-      await tx.run("INSERT INTO report_cleanup_previews(preview_id,operator_name,criteria,candidate_ids,created_at,expires_at) VALUES(?,?,?,?,?,?)",[id,actor,JSON.stringify(input),JSON.stringify(rows.map(r=>r.id)),Date.now(),expires])
-      return {previewId:id,expiresAt:expires,total:rows.length,rows:rows.map(r=>({id:r.id,testedAt:r.testedAt,...JSON.parse(r.brief)}))}
+    return db.transaction(async tx=>{
+      const {selected,byModel}=await cleanupList(tx,input)
+      const id=randomUUID(),now=Date.now(),expiresAt=now+10*60*1000
+      const criteria={input,session:digest(req.session.sessionId),fingerprint:digest(JSON.stringify(selected))}
+      await tx.run("DELETE FROM report_cleanup_previews WHERE expires_at<=?",[now])
+      await tx.run("INSERT INTO report_cleanup_previews(preview_id,operator_name,criteria,candidate_ids,created_at,expires_at) VALUES(?,?,?,?,?,?)",
+        [id,actor,JSON.stringify(criteria),JSON.stringify(selected.map(r=>r.id)),now,expiresAt])
+      return {previewId:id,expiresAt,total:selected.length,byModel,rows:selected.map(row=>{
+        const brief=JSON.parse(row.brief) as CheckBrief
+        return {...brief,id:row.id,testedAt:row.testedAt,service:row.service_id??brief.service,domain:row.bound_domain??brief.domain,published:true,private:false}
+      })}
     })
   })
   app.post("/api/v1/ops/checks/cleanup",{onRequest:app.csrfProtection,config:rate(10)},async req=>{
     const actor=operator(req),input=z.object({previewId:z.uuid()}).strict().parse(req.body)
     return db.transaction(async tx=>{
-      const [preview]=await tx.rows<{operator_name:string,criteria:string,candidate_ids:string,expires_at:number,consumed_at:number}>("SELECT * FROM report_cleanup_previews WHERE preview_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[input.previewId])
-      if(!preview||preview.operator_name!==actor||preview.consumed_at||Number(preview.expires_at)<=Date.now())throw new AppError(409,"清理预览已失效，请重新预览")
-      const criteria=cleanupQuery.parse(JSON.parse(preview.criteria)),rows=await cleanupList(tx,criteria),expected=JSON.parse(preview.candidate_ids) as string[],actual=rows.map(r=>r.id)
-      if(expected.length!==actual.length||expected.some((id,i)=>id!==actual[i]))throw new AppError(409,"候选报告已变化，请重新预览")
-      for(const row of rows){const brief=JSON.parse(row.brief) as CheckBrief;const [linked]=await tx.rows<{service_id:string}>("SELECT service_id FROM run_visibility WHERE run_id=?",[row.id]);if(linked?.service_id)await recordPersonalHeat(tx,linked.service_id,brief,-1);await tx.run("DELETE FROM run_visibility WHERE run_id=?",[row.id]);await tx.run("DELETE FROM run_illustrations WHERE run_id=?",[row.id]);await tx.run("DELETE FROM private_runs WHERE run_id=?",[row.id])}
-      await tx.run("UPDATE report_cleanup_previews SET consumed_at=? WHERE preview_id=?",[Date.now(),input.previewId]);await recordChange(tx,actor,"清理公开个人验真报告",input.previewId,"删除 "+rows.length+" 份公开报告")
-      return {ok:true,deleted:rows.length}
+      const [preview]=await tx.rows<{operator_name:string,criteria:string,candidate_ids:string,expires_at:number,consumed_at:number|null}>(
+        "SELECT * FROM report_cleanup_previews WHERE preview_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[input.previewId])
+      const expired=new AppError(409,"清理预览已失效，请重新预览")
+      const changed=new AppError(409,"候选报告已变化，请重新预览")
+      if(!preview||preview.operator_name!==actor||preview.consumed_at!==null||Number(preview.expires_at)<=Date.now())throw expired
+      const criteria=JSON.parse(preview.criteria)
+      if(criteria.session!==digest(req.session.sessionId))throw expired
+      const {selected}=await cleanupList(tx,cleanupQuery.parse(criteria.input),true)
+      if(!selected.length||preview.candidate_ids!==JSON.stringify(selected.map(r=>r.id))||criteria.fingerprint!==digest(JSON.stringify(selected)))throw changed
+      const now=Date.now()
+      if(!await tx.run("UPDATE report_cleanup_previews SET consumed_at=? WHERE preview_id=? AND consumed_at IS NULL AND expires_at>?",[now,input.previewId,now]))throw expired
+      for(const row of selected){
+        if(row.service_id)await recordPersonalHeat(tx,row.service_id,{...JSON.parse(row.brief),id:row.id,testedAt:row.testedAt},-1)
+      }
+      const ids=selected.map(row=>row.id),marks=" WHERE run_id IN ("+ids.map(()=>"?").join(",")+")"
+      if(await tx.run("DELETE FROM run_visibility"+marks+" AND is_shared=1 AND (expires_at=0 OR expires_at>?)",[...ids,Date.now()])!==ids.length)throw changed
+      await tx.run("DELETE FROM run_illustrations"+marks,ids)
+      await tx.run("DELETE FROM run_heat"+marks,ids)
+      if(await tx.run("DELETE FROM private_runs"+marks,ids)!==ids.length)throw changed
+      await recordChange(tx,actor,"清理公开个人验真报告",input.previewId,"删除 "+ids.length+" 份公开报告")
+      return {ok:true,deleted:ids.length}
     })
   })
   const jobs=new VerificationJobs()
@@ -408,7 +573,7 @@ export function registerPersonal(app:FastifyInstance,db:Database){
         await tx.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",
           [brief.id,key,brief.model,brief.testedAt,JSON.stringify(brief),JSON.stringify(safe)])
         if(image)await tx.run("INSERT INTO run_illustrations(run_id,image_data) VALUES(?,?)",[brief.id,JSON.stringify(image)])
-        await recordVisibility(tx,brief,share,base,input.permanent)
+        await recordVisibility(tx,brief,share,base)
         await recordChange(tx,"前台用户","个人模型验真",brief.id,(brief.model||"自定义模型")+" · "+brief.suite)
         if(cancel.aborted)throw new AppError(408,"检测已取消")
       })
@@ -452,13 +617,12 @@ export function registerPersonal(app:FastifyInstance,db:Database){
             const catalog=await getModels(db)
             const known=catalog.find(model=>model.id===input.alias)??resolveModelPlan(catalog,input.alias)
             const modelName=known?.name??"自定义模型"
-            await db.run("INSERT INTO pelican_runs(run_id,model_alias,model_name,tested_at,expires_at,verdict,duration_ms,usage,animated,image_data) VALUES(?,?,?,?,?,?,?,?,?,?)",[
-              version,known?.id??"",modelName,testedAt,testedAt+30*24*60*60*1000,drawing.assessment?.verdict??"unknown",drawing.durationMs,
+            await db.run("INSERT INTO pelican_runs(run_id,model_alias,model_name,tested_at,expires_at,verdict,duration_ms,`usage`,animated,image_data) VALUES(?,?,?,?,?,?,?,?,?,?)",[
+              version,known?.id??"",modelName,testedAt,0,drawing.assessment?.verdict??"unknown",drawing.durationMs,
               drawing.call?.usage?JSON.stringify(drawing.call.usage):null,Number(!!drawing.animated),JSON.stringify({png:drawing.png,svg:drawing.svg,animated:drawing.animated,assessment:drawing.assessment,review:drawing.review})])
             drawing.version=version
             drawing.modelName=modelName
             drawing.testedAt=testedAt
-            drawing.expiresAt=testedAt+30*24*60*60*1000
           }
         }catch(err){if(!(err instanceof AppError))throw err}
       }

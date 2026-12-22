@@ -18,11 +18,13 @@ function mysqlExecutor(db:Pool|PoolConnection):Executor{
   return {
     driver:"mysql",
     async rows<T>(sql:string,args:SqlValue[]=[]){
-      const [data]=await db.execute(sql,args)
+      // Constant statements need no prepared handle. MySQL can invalidate
+      // those handles during concurrent schema changes (ER_NEED_REPREPARE).
+      const [data]=args.length?await db.execute(sql,args):await db.query(sql)
       return data as T[]
     },
     async run(sql,args=[]){
-      const [info]=await db.execute<ResultSetHeader>(sql,args)
+      const [info]=args.length?await db.execute<ResultSetHeader>(sql,args):await db.query<ResultSetHeader>(sql)
       return info.affectedRows
     }
   }

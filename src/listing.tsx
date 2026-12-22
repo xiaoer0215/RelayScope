@@ -15,17 +15,17 @@ import {ModelIcon} from "./visuals"
 import {Input} from "./ui/input"
 import {Button} from "./ui/button"
 
-export function PublishedPlans({p}:{p:Provider}){
+function PublishedPlans({p}:{p:Provider}){
   const [filter,search]=useState("")
   const [page,move]=useState(1)
-  const plans=p.listing?.plans.filter(plan=>!p.groups.some(g=>g.name===plan.name||g.id===plan.groupId))??[]
+  const plans=p.listing?.plans??[]
   const query=filter.trim().toLowerCase()
   const filtered=plans.filter(plan=>!query||[plan.name,...plan.models].some(v=>v.toLowerCase().includes(query)))
   const info=paginate(filtered,page,8)
-  if(!plans.length)return p.groups.length?null:<p className="listing-empty">{tr("尚未公布分组及倍率。")}</p>
+  if(!plans.length)return <p className="listing-empty">{tr("尚未公布分组及倍率。")}</p>
   return <div className="published-plans">
     <div className="listing-tools">
-      <span><Layers3 size={15}/>{plans.length} {p.groups.length?tr("个历史分组"):tr("个公开分组")}{!p.groups.length&&p.listing?.asOf?" · "+dateLabel(p.listing.asOf)+tr(" 更新"):""}</span>
+      <span><Layers3 size={15}/>{plans.length} {tr("个公开分组")}{p.listing?.asOf?" · "+dateLabel(p.listing.asOf)+tr(" 更新"):""}</span>
       <label><Search size={14}/><Input type="search" aria-label={tr("搜索分组或型号")} placeholder={tr("搜索分组或型号")} value={filter} onChange={e=>{search(e.target.value);move(1)}}/></label>
     </div>
     <div className="listing-table" role="table" aria-label={tr("已收录分组与倍率")}>

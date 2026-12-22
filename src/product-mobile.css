@@ -90,6 +90,8 @@
  .rank-meta{flex-wrap:wrap;gap:11px}
  .score-legend{order:3;width:100%}
  .rank-caption{align-items:flex-start}
+ .rank-caption>span{min-width:0;flex:1}
+ .rank-caption .read-link{display:inline-flex;white-space:nowrap}
  .rank-caption svg{margin-top:3px}
  .monitor-actions .search-box{width:100%;min-width:0}
  .reports .simple-head>.monitor-actions{width:100%}

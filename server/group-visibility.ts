@@ -1,20 +1,28 @@
 import type {ServiceRecord,GroupRecord} from "../src/contracts.ts"
 import type {Model} from "../src/data.ts"
 import type {Executor} from "./database.ts"
+import {discoveredGroupId} from "./directory-identifiers.ts"
 
 // Hide presentation only. Discovery, operator edits and authorized schedules
 // must keep the complete routing configuration and its existing history.
 export function publicService(site:ServiceRecord,models:Model[]):ServiceRecord{
-  const hidden=site.groups.filter(g=>g.hidden)
-  if(!hidden.length)return site
-  const groups=site.groups.filter(g=>!g.hidden)
+  if(!site.groups.length)return site
+  const visible=site.groups.filter(g=>!g.hidden)
+  // Only join protocol routes generated from exactly the same public name.
+  // A look-alike or a manually repriced channel remains a separate plan.
+  const groups=visible.map(g=>{
+    if(!g.name.endsWith(" · "+g.protocol)||!g.id.startsWith("grp-"))return g
+    const base=visible.find(b=>b!==g&&b.protocol!==g.protocol&&b.name.slice(0,18)+" · "+g.protocol===g.name&&
+      b.ratio===g.ratio&&b.use===g.use&&b.rpm===g.rpm&&b.concurrency===g.concurrency&&
+      discoveredGroupId(b.name,b.protocol)===b.id&&discoveredGroupId(b.name,g.protocol)===g.id)
+    return base?{...g,planId:base.id}:g
+  })
   if(!site.listing)return {...site,groups}
-  const plans=site.listing.plans.filter(p=>!hidden.some(g=>g.id===p.groupId||g.name===p.name))
+  // Once a site has routes, its imported plans are for operator review only.
+  // Hiding every current route must not bring the historical list back.
   const ids=new Set(groups.flatMap(g=>g.modelIds))
-  const declared=new Set(plans.flatMap(p=>p.models.map(name=>name.toLowerCase())))
-  for(const m of models)if(declared.has(m.alias.toLowerCase())||declared.has(m.name.toLowerCase()))ids.add(m.id)
   const brands=[...new Set(models.filter(m=>ids.has(m.id)).map(m=>m.brand))]
-  return {...site,groups,listing:{...site.listing,plans,brands,modelIds:[...ids]}}
+  return {...site,groups,listing:{...site.listing,plans:[],brands,modelIds:[...ids]}}
 }
 
 export function routeVisible(profile:string,model:string){

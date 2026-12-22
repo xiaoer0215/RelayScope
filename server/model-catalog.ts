@@ -125,6 +125,9 @@ export async function installCatalogModels(db:Database){
     const known=await getModels(tx)
     const suites=await getSuites(tx,known)
     const ids=new Set(known.map(model=>model.id))
+    // Installation is additive. Respect explicit removals across restarts.
+    const removed=await tx.rows<{resource:string}>("SELECT DISTINCT resource FROM audit_events WHERE operation=?",["删除型号"])
+    for(const {resource} of removed)ids.add(resource)
     const aliases=new Set([...known.map(m=>m.alias),...suites.flatMap(s=>s.aliases??[])].map(v=>v.toLowerCase()))
     let count=0
     for(const [brand,family,vendor,type,items] of families){

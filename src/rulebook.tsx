@@ -11,9 +11,9 @@ import {Badge} from "./ui/badge"
 const topics={
   about:[ClipboardCheck,"评测方法与资料来源","2026-12-21"],
   positions:[Scale,"综合排名、最新上架与广告边界","2026-12-21"],
-  heat:[Flame,"热度计算、每月调整与违规处理","2026-12-21"],
+  heat:[Flame,"热度计算、每月调整与违规处理","2026-12-22"],
   feedback:[MessageSquareText,"星级、回复、举报与申诉","2026-12-21"],
-  certification:[Landmark,"站点归属与企业资料","2026-12-21"],
+  certification:[Landmark,"站点归属与企业资料","2026-12-22"],
   terms:[FileText,"使用条件、责任与风险","2026-12-21"],
   privacy:[LockKeyhole,"公开范围、资料保留与撤回","2026-12-21"]
 } as const
@@ -44,6 +44,7 @@ function HeatRules(){
       <Badge className="heat-warning"><ShieldAlert size={14} aria-hidden="true"/>{tr("不诚信服务商")}</Badge>
       <figcaption>{tr("例如，查实时为 10,256，处置后显示为 −10,256。重复处置不会恢复正值。")}</figcaption>
     </figure>
+    <aside><ShieldAlert size={17}/><div>{tr("平台不颁发“诚信服务商”标识，也不为任何服务商担保。没有违规标记不代表交易安全，任何服务商都可能停运或失联。")}</div></aside>
     <p>{tr("如有异议，站长可通过工单提交流量来源和推广记录，申请复核。")} <Link className="read-link" to="account/support">{tr("联系我们")}<ChevronRight size={14}/></Link></p>
     <p>{tr("处置期间继续记录正常活动。超级管理员或系统主复核撤销后，按原始记录重新计算热度。")}</p>
   </>
@@ -80,6 +81,7 @@ function Certification(){
     <p>{tr("任何人都可提交站点的支付和售后信息。为防止冒用，只有认证站长可提交公开联系方式。")}</p>
     <h2>{tr("认领站点")}</h2>
     <p>{tr("通过 DNS TXT、网站文件或网页徽章证明域名归属。点击检查后系统自动核验，通过即生效。")}</p>
+    <p>{tr("认领成功后，账号获得“认证站长”标识，站点显示“官方入驻”。这两项标识仅说明站点归属已核实。")}</p>
     <p>{tr("通过审核后可维护站名、图标、联系方式和分组可见性。域名和结算币种不能自行修改。")}</p>
     <h2>{tr("企业与商家认证")}</h2>
     <p>{tr("提交营业执照副本、经办人身份证正反面和联系方式。委托办理还需企业授权书。企业或商家认证不授予站点管理权。")}</p>
@@ -120,7 +122,7 @@ function Privacy(){
     <p>{tr("证件、联系人与核验说明加密保存，仅供授权审核人员查看。审核完成、申请撤回或待审满 30 天后清除。")}</p>
     <p>{tr("保留企业登记编号、名称、审核结论与操作记录用于防止重复认证和处理争议，证件不进入公开页面。")}</p>
     <h2>{tr("访问统计")}</h2>
-    <p>{tr("平台使用会话和设备标识维持登录、去重与风控。语言和收藏保存在本机。前往第三方网站后，适用对方的隐私政策。")}</p>
+    <p>{tr("平台使用会话和设备标识维持登录、去重与风控。语言偏好保存在本机，收藏保存在账号中。前往第三方网站后，适用对方的隐私政策。")}</p>
     <Link to="account/profile" className="read-link">{tr("个人资料")}<ChevronRight size={15}/></Link>
   </>
 }

@@ -1,17 +1,15 @@
 import {tr} from "./i18n"
 import {WebsiteStatus} from "./web-status"
 import {useId,useState,type PointerEvent} from "react"
-import {Activity,ArrowDownRight,Globe2,Layers3} from "lucide-react"
-import {groupModel,protocols,ratioText,type Group,type Model,type Provider} from "./data"
-import {dateTime,percent,rangeLabel,type History,type Target} from "./health"
+import {Activity,ArrowDownRight,Globe2} from "lucide-react"
+import type {Group,Model,Provider} from "./data"
+import {dateTime,percent,rangeLabel,type History,type SiteApiOverview,type Target} from "./health"
 import {Legend,PeriodPicker,StatusDot,Timeline,WebsiteLegend,websiteBreakdown} from "./monitor"
 import {useApp} from "./state"
 import {shortStamp,stampLabel} from "./api"
-import {NativeSelect} from "./ui/native-select"
-import {ModelIcon} from "./visuals"
 
 export type FocusedService={p:Provider,g:Group,model:Model}
-type ChannelProps={h:History,subject:string,onOpen:(target:Target,bucket:number)=>void}
+type ChannelProps={h:History|SiteApiOverview,subject:string,onOpen:(target:Target,bucket:number)=>void}
 
 function AvailabilityPlot({h,onOpen}:ChannelProps){
   const id=useId()
@@ -77,10 +75,10 @@ function ChannelCard({h,subject,onOpen,site}:ChannelProps&{site?:Provider}){
   return <article className={"channel-card "+h.target}>
     <header>
       <h3><Icon size={17}/>{api?tr("API 调用"):tr("官网连通性")}</h3>
-      {!site&&<StatusDot status={h.latest.status}/>}
-      <button onClick={()=>onOpen(h.target,active>=0?active:h.buckets.findLastIndex(b=>b.slices.length>0))} title={api?tr("查看")+subject+tr("检测记录"):websiteBreakdown(h)}>{h.coverage?<>{h.successful} / {h.coverage} {api?tr("次成功"):tr("次连通")}</>:tr("检测记录")} <ArrowDownRight size={14}/></button>
+      {api&&<StatusDot status={h.status}/>}
+      <button onClick={()=>onOpen(h.target,active>=0?active:h.buckets.findLastIndex(b=>b.expected>0))} title={api?tr("查看")+subject+tr("检测记录"):websiteBreakdown(h)}>{h.coverage?<>{h.successful} / {h.coverage} {api?tr("次成功"):tr("次连通")}</>:tr("检测记录")} <ArrowDownRight size={14}/></button>
     </header>
-    {site&&<WebsiteStatus site={site} h={h}/>}
+    {site&&h.target==="web"&&<WebsiteStatus site={site} h={h}/>}
     <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     <AvailabilityPlot h={h} subject={subject} onOpen={onOpen}/>
     <Timeline active={active} history={h} name={subject} onSelect={i=>onOpen(h.target,i)}/>
@@ -92,30 +90,15 @@ function ChannelCard({h,subject,onOpen,site}:ChannelProps&{site?:Provider}){
   </article>
 }
 
-export function Performance({p,g,model,api,web,open}:{api:History,web:History,open:ChannelProps["onOpen"]}&FocusedService){
-  const {r,patch}=useApp()
+export function Performance({p,api,web,open}:{p:Provider,api:SiteApiOverview,web:History,open:ChannelProps["onOpen"]}){
+  const {r}=useApp()
   return <section className="performance-block" id="performance" tabIndex={-1} aria-label={tr("服务运行概览")}>
     <div className="performance-tools" data-snapshot={shortStamp()+" "+stampLabel()}>
-      <div className="service-selectors">
-        <div className="pick-service">
-          <Layers3 size={15}/>
-          <NativeSelect aria-label={tr("监测分组")} value={g.id} onChange={e=>{
-            const next=p.groups.find(group=>group.id===e.target.value)!
-            patch({group:next.id,probe:groupModel(next,model.id).id,target:"api",section:"performance"})
-          }}>{p.groups.map(group=><option key={group.id} value={group.id}>{group.name} · {tr(ratioText(group.ratio))}</option>)}</NativeSelect>
-        </div>
-        <div className="pick-service">
-          <ModelIcon model={model} size={16}/>
-          <NativeSelect aria-label={tr("监测模型")} value={model.id} onChange={e=>patch({probe:e.target.value,target:"api",section:"performance"})}>
-            {g.models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
-          </NativeSelect>
-        </div>
-        <span>{tr(protocols[g.protocol].title)}</span>
-      </div>
+      <h2 className="text-base font-semibold">{tr("运行概览")} <span className="ms-1 text-xs font-normal text-[var(--soft)]">{tr("全部分组")} · {tr("全部模型")}</span></h2>
       <div className="monitor-actions"><PeriodPicker/></div>
     </div>
     <div className="channel-comparison">
-      <ChannelCard key={api.period+model.id+g.id} h={api} subject={p.name+" "+g.name+" "+model.name} onOpen={open}/>
+      <ChannelCard key={api.period+p.id} h={api} subject={p.name+" "+tr("API 调用")+" · "+tr("全部分组")} onOpen={open}/>
       <ChannelCard site={p} key={p.domain} h={web} subject={p.name+tr(" 官网")} onOpen={open}/>
     </div>
     <div className="channel-note">

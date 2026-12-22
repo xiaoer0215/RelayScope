@@ -2,7 +2,7 @@ import {tr} from "./i18n"
 import {Fragment,useSyncExternalStore,useMemo,useState,useRef,type KeyboardEvent} from "react"
 import { ArrowRight,ArrowUpRight,ChevronLeft,ChevronRight,Clock3,Info,Search } from "lucide-react"
 import { protocols,requestPath,sitePath,type Group,type Model,type Provider } from "./data"
-import {monitorRevision,onWebChange,historyFor,overviewFor,latestFor,descriptions,periods,dateTime,rangeLabel,clock,snapshot,percent,interval,type Status,type Overview,type OverviewBucket,type Period,type Target,type Bucket,type History} from "./health"
+import {monitorRevision,onWebChange,siteApiOverview,historyFor,overviewFor,latestFor,descriptions,periods,dateTime,rangeLabel,clock,snapshot,percent,interval,type Status,type Overview,type OverviewBucket,type Period,type Target,type Bucket,type History,type SiteApiOverview} from "./health"
 import {slowWebsiteMs,verySlowWebsiteMs} from "./sample-series"
 import {stampLabel} from "./api"
 import {Link,useApp} from "./state"
@@ -32,6 +32,11 @@ export function useHistory(p:Provider,g:Group|undefined,target:Target,period:Per
   const {r}=useApp()
   const generation=useSyncExternalStore(onWebChange,()=>monitorRevision)
   return useMemo(()=>historyFor(p,g,target,period,model),[p,g,target,period,model,r.line,generation])
+}
+export function useSiteApiOverview(p:Provider,period:Period){
+  const {r}=useApp()
+  const generation=useSyncExternalStore(onWebChange,()=>monitorRevision)
+  return useMemo(()=>siteApiOverview(p,period),[p,period,r.line,generation])
 }
 export function WebsiteLegend(){
   return <div className="web-legend" aria-label={tr("官网响应时间")}>
@@ -202,17 +207,48 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
     </Table>
   </div>
 }
-export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History}){
+function RouteRecords({api,index}:{api:SiteApiOverview,index:number}){
+  const {r,patch}=useApp()
+  const routes=api.routes.filter(row=>row.buckets[index].expected>0)
+    .sort((a,b)=>b.buckets[index].failed-a.buckets[index].failed||b.buckets[index].coverage-a.buckets[index].coverage)
+  const info=paginate(routes,r.num,12)
+  if(!routes.length)return <p className="empty-line">{tr("当前时段没有安排探测。")}</p>
+  return <div className="records rounded-b-md border border-t-0 border-[var(--line)] p-3 sm:p-5">
+    <Table aria-label={tr("监测分组 / 模型")}>
+      <TableHeader><TableRow>
+        <TableHead>{tr("监测分组 / 模型")}</TableHead><TableHead>{tr("成功 / 采样")}</TableHead>
+        <TableHead>{tr("可用率")}</TableHead><TableHead>{tr("探测明细")}</TableHead>
+      </TableRow></TableHeader>
+      <TableBody>{info.rows.map(({group,model,buckets})=>{
+        const b=buckets[index]
+        return <TableRow className="sample-row" key={group.id+"/"+model.id}>
+          <TableCell className="min-w-32 whitespace-normal [overflow-wrap:anywhere]">{group.name}<small className="block text-[var(--soft)]">{model.name}</small></TableCell>
+          <TableCell title={bucketDetail(b)}>{b.successful} / {b.coverage}</TableCell>
+          <TableCell><span className={"status-text "+b.status}><i/>{percent(b.uptime)}</span></TableCell>
+          <TableCell><button type="button" className="ms-auto" aria-label={group.name+" · "+model.name+" · "+tr("探测明细")}
+            onClick={()=>patch({group:group.id,probe:model.id,bucket:index,section:"checks"})}>{tr("查看")}<ChevronRight size={13}/></button></TableCell>
+        </TableRow>
+      })}</TableBody>
+    </Table>
+    {info.pages>1&&<div className="pagination mt-3 flex items-center justify-end gap-2">
+      <Button variant="outline" size="icon-sm" aria-label={tr("上一页")} disabled={info.page===1} onClick={()=>patch({num:info.page-1})}><ChevronLeft/></Button>
+      <span>{info.page} / {info.pages}</span>
+      <Button variant="outline" size="icon-sm" aria-label={tr("下一页")} disabled={info.page===info.pages} onClick={()=>patch({num:info.page+1})}><ChevronRight/></Button>
+    </div>}
+  </div>
+}
+export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History|SiteApiOverview}){
   const {r,patch}=useApp()
   const web=r.target==="web"
-  const active=h.buckets[r.bucket]?r.bucket:Math.max(0,h.buckets.findLastIndex(b=>b.slices.length>0))
+  const active=h.buckets[r.bucket]?r.bucket:Math.max(0,h.buckets.findLastIndex(b=>b.expected>0))
   const selected=h.buckets[active]
   const [all,setAll]=useState(false)
-  const details=all?h.events:h.events.slice(0,6)
+  const details="events" in h?(all?h.events:h.events.slice(0,6)):[]
   return <section id="checks" className="evidence-block" tabIndex={-1}>
     <header className="station-heading">
-      <div><h2>{tr("检测记录")}</h2><span>{web?(p.simulated?tr("样例官网未配置"):tr("官网连通性")):g.name+" · "+model.name} {tr("· 近")} {tr(periods[r.period])}</span></div>
+      <div><h2>{tr("检测记录")}</h2><span>{web?(p.simulated?tr("样例官网未配置"):tr("官网连通性")):"routes" in h?tr("全部分组")+" · "+tr("全部模型"):g.name+" · "+model.name} {tr("· 近")} {tr(periods[r.period])}</span></div>
       <div className="source-switch" role="group" aria-label={tr("检测记录类型")}>
+        {!web&&"events" in h&&<button type="button" onClick={()=>patch({group:"",probe:"",section:"checks",bucket:active})}>{tr("全部分组")}</button>}
         {(["api","web"] as const).map(k=><button key={k} aria-pressed={k===r.target} onClick={()=>patch({target:k,section:"checks"})}>{k==="api"?tr("API 调用"):tr("官网访问")}</button>)}
       </div>
     </header>
@@ -229,8 +265,8 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
       </div>
       <span>{bucketDetail(selected,web)}{web&&selected.coverage>0&&<> · {tr("在线率")} {percent(selected.uptime)}</>}</span>
     </div>
-    <div className="report-grid">
-      <SampleList bucket={selected} index={active} p={p} g={g} model={model} key={selected.start+"-"+r.period+"-"+g.id+"-"+r.target+"-"+model.id}/>
+    {"routes" in h?<RouteRecords api={h} index={active}/>:<div className="report-grid">
+      <SampleList bucket={h.buckets[active]} index={active} p={p} g={g} model={model} key={selected.start+"-"+r.period+"-"+g.id+"-"+r.target+"-"+model.id}/>
       <div className="incidents">
         <div className="section-head"><h2>{tr("异常与缺测")} <span>{h.events.length}</span></h2></div>
         {h.events.length===0?<p>{tr("此时间段未记录异常。")}</p>:details.map(list=>{
@@ -253,6 +289,6 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
         {h.events.length>6&&<Button variant="ghost" onClick={()=>setAll(!all)}>{all?tr("收起记录"):tr("查看全部 ")+h.events.length+tr(" 条记录")}</Button>}
         <div className="monitor-foot"><Info size={15}/><p>{web?websiteRateNote:tr("有效采样只计算有结果的请求。")+tr("检测限于以上模型和分组，接口回复为空计为失败。")} <Link to="about">{tr("如何统计")}</Link></p></div>
       </div>
-    </div>
+    </div>}
   </section>
 }

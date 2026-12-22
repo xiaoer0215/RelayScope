@@ -26,6 +26,7 @@ function SiteReading({site,h}:{site:Provider,h:History}){
     if(!active)return
     const controller=new AbortController()
     let timer=0
+    let manual=attempt>0
     async function refresh(){
       timer=0
       if(document.hidden||controller.signal.aborted)return
@@ -33,18 +34,20 @@ function SiteReading({site,h}:{site:Provider,h:History}){
       loading(true)
       failed("")
       try{
-        const result=await post<WebReading|null>("web-status",{service:site.id},controller.signal)
+        const result=await post<WebReading|null>("web-status",{service:site.id,...(manual?{recheck:true}:{})},controller.signal)
         if(controller.signal.aborted)return
         if(result!==null){
           if(!isWebsiteReading(result))throw Error("Invalid website reading")
           rememberWeb(site,result)
           setSample(normalizeWebsite(result))
+          if(manual&&sample?.time===result.time)notify(tr("已显示最新采样。异常后满 15 分钟可补测，正常时每小时更新。"))
         }
       }catch(e){
         if(controller.signal.aborted)return
         failed(messageFor(e))
-        if(attempt)notify(messageFor(e),"error")
+        if(manual)notify(messageFor(e),"error")
       }finally{
+        manual=false
         if(!controller.signal.aborted){
           loading(false)
           timer=window.setTimeout(refresh,3600000)
@@ -58,15 +61,18 @@ function SiteReading({site,h}:{site:Provider,h:History}){
   },[site.id,site.domain,attempt,active])
   const recent=sample&&sample.time+28800000>=h.latest.time?sample:undefined
   const reading=recent??h.latest
+  const ready=!!sample||!busy&&!error
   return <div className="website-check" aria-live="polite">
     {busy&&!sample?<span className="website-pending"><LoaderCircle size={14}/>{tr("正在检查官网…")}</span>:
       error&&!sample?<span title={error} className="website-pending"><Globe2 size={14}/>{tr("暂时无法确认")}</span>:
       <><StatusDot status={reading.status}/>
         {reading.status!=="unknown"&&<><span>{/^\d{3}$/.test(reading.code)?"HTTP "+reading.code:tr(reading.note)}</span>
           {/^2\d\d$/.test(reading.code)&&reading.status!=="normal"&&<span>{tr(reading.note)}</span>}
-          {reading.latencyMs&&<span dir="ltr">{reading.latencyMs} ms</span>}
-          <time>{timestamp(recent?(recent.checkedAt??recent.time):reading.time-28800000)} · UTC+8</time></>}</>}
-    {active&&<button type="button" title={tr("刷新官网状态")} aria-label={tr("刷新官网状态")} disabled={busy} onClick={()=>retry(n=>n+1)}><RefreshCw size={13}/></button>}
+          {reading.latencyMs&&<span dir="ltr">{reading.latencyMs} ms</span>}</>}</>}
+    <span className="website-sample-time">
+      {ready&&reading.status!=="unknown"&&<time dir="ltr">{timestamp(recent?(recent.checkedAt??recent.time):reading.time-28800000)} · UTC+8</time>}
+      {active&&<button type="button" title={tr("刷新官网状态")} aria-label={tr("刷新官网状态")} disabled={busy} onClick={()=>retry(n=>n+1)}><RefreshCw size={13}/></button>}
+    </span>
     {active&&reading.status!=="unknown"&&<small className="website-sampling-note">
       <bdi>{monitorPoint(activeLine)}</bdi>
       {reading.status==="degraded"&&<> · {tr("官网已连通，但响应时间达到 5 秒，未计入达标次数。")}</>}

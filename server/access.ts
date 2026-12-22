@@ -12,7 +12,7 @@ declare module "fastify" {
   interface Session {operatorMember?:string,operatorEpoch?:number,operatorGrant?:string}
 }
 const routes:Record<string,Permission|"overview"|"access"|"owner">={
-  dashboard:"overview",access:"access",auth:"owner",members:"members",claims:"claims",companies:"companies",traffic:"traffic",
+  dashboard:"overview",access:"access",auth:"owner",updates:"owner",members:"members",claims:"claims",companies:"companies",traffic:"traffic",
   review:"applications","application-account":"owner","application-token":"owner",service:"services","refresh-profile":"services",
   "directory-jobs":"services",models:"models","model-price":"models",suites:"models",fingerprints:"models",
   config:"settings",checks:"checks",publication:"checks",branding:"branding",messages:"messages",support:"support",

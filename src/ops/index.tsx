@@ -29,13 +29,14 @@ import {LifeBuoy} from "lucide-react"
 import {SupportPanel} from "./support"
 
 import {AuthSettingsPage} from "./auth"
-import {LockKeyhole} from "lucide-react"
+import {CloudDownload,LockKeyhole} from "lucide-react"
+import {ApplicationUpdates} from "./updates"
 
-const titles={overview:tr("概览"),traffic:tr("访问统计"),services:tr("服务商"),applications:tr("收录审核"),models:tr("型号与方案"),checks:tr("验真记录"),grants:tr("探测与授权"),settings:tr("排名规则"),members:tr("用户管理"),claims:tr("站长认证"),companies:tr("企业认证"),risk:tr("风控中心"),access:tr("管理权限"),offers:tr("福利审核"),reviews:tr("用户评价"),orders:tr("充值订单"),auth:tr("登录与安全"),branding:tr("网站与 SEO"),messages:tr("公告与站内信"),support:tr("工单管理"),audit:tr("操作日志")}
-const pages={overview:Overview,traffic:TrafficPanel,services:Services,applications:Applications,models:ModelPlans,checks:ReviewChecks,grants:Grants,settings:Configuration,members:Members,claims:Claims,companies:Companies,risk:RiskCenter,access:AccessManagement,offers:OfferReview,reviews:Reviews,orders:Orders,auth:AuthSettingsPage,branding:SeoSettings,messages:MessagesPanel,support:SupportPanel,audit:Audit}
-const icons={overview:LayoutDashboard,traffic:BarChart3,services:Layers3,applications:FileCheck2,models:Fingerprint,checks:CheckCircle2,grants:ShieldCheck,settings:Settings,members:Users,claims:Store,companies:Building2,risk:ShieldAlert,access:UserCog,offers:Ticket,reviews:MessageSquareText,orders:Wallet,auth:LockKeyhole,branding:Globe2,messages:Megaphone,support:LifeBuoy,audit:History}
+const titles={overview:tr("概览"),traffic:tr("访问统计"),services:tr("服务商"),applications:tr("收录审核"),models:tr("型号与方案"),checks:tr("验真记录"),grants:tr("探测与授权"),settings:tr("排名规则"),members:tr("用户管理"),claims:tr("站长认证"),companies:tr("企业认证"),risk:tr("风控中心"),access:tr("管理权限"),offers:tr("福利审核"),reviews:tr("用户评价"),orders:tr("充值订单"),auth:tr("登录与安全"),branding:tr("网站与 SEO"),messages:tr("公告与站内信"),support:tr("工单管理"),updates:tr("版本与更新"),audit:tr("操作日志")}
+const pages={overview:Overview,traffic:TrafficPanel,services:Services,applications:Applications,models:ModelPlans,checks:ReviewChecks,grants:Grants,settings:Configuration,members:Members,claims:Claims,companies:Companies,risk:RiskCenter,access:AccessManagement,offers:OfferReview,reviews:Reviews,orders:Orders,auth:AuthSettingsPage,branding:SeoSettings,messages:MessagesPanel,support:SupportPanel,updates:ApplicationUpdates,audit:Audit}
+const icons={overview:LayoutDashboard,traffic:BarChart3,services:Layers3,applications:FileCheck2,models:Fingerprint,checks:CheckCircle2,grants:ShieldCheck,settings:Settings,members:Users,claims:Store,companies:Building2,risk:ShieldAlert,access:UserCog,offers:Ticket,reviews:MessageSquareText,orders:Wallet,auth:LockKeyhole,branding:Globe2,messages:Megaphone,support:LifeBuoy,updates:CloudDownload,audit:History}
 const groupIcons=[LayoutDashboard,Fingerprint,Users,ShieldAlert,Settings]
-const navGroups:[string,Section[]][]=[[tr("运营"),["overview","traffic","services","applications","support"]],[tr("模型评测"),["models","checks","grants","settings"]],[tr("用户与认证"),["members","claims","companies","offers","orders"]],[tr("评价与风控"),["reviews","risk"]],[tr("系统"),["branding","auth","messages","access","audit"]]]
+const navGroups:[string,Section[]][]=[[tr("运营"),["overview","traffic","services","applications","support"]],[tr("模型评测"),["models","checks","grants","settings"]],[tr("用户与认证"),["members","claims","companies","offers","orders"]],[tr("评价与风控"),["reviews","risk"]],[tr("系统"),["branding","auth","messages","access","updates","audit"]]]
 type Section=keyof typeof pages
 const section=():Section=>{const k=location.hash.slice(1);return Object.hasOwn(pages,k)?k as Section:"overview"}
 function Overview(){
@@ -75,9 +76,9 @@ function Overview(){
      <div><dt>{tr("公开验真")}</dt><dd>{formatCount(data.checkTotals.public)} {tr("份")}</dd></div>
    </dl>
   </Block>}
-  {data.access.role==="admin"&&<Block title={tr("Version and updates")} hint={tr("The current version is shown for deployment checks. Online updates must be reviewed by an operator before publishing. Sketches and local data are excluded from source packages.")}>
-    <dl className="ops-facts"><div><dt>{tr("Current version")}</dt><dd>v{data.version}</dd></div><div><dt>{tr("Update method")}</dt><dd>{tr("Reviewed manual release")}</dd></div></dl>
-  </Block>}
+  <Block title={tr("当前版本")} action={can("updates")&&<a href="#updates">{tr("版本与更新")} ↗</a>}>
+    <div className="ops-inline"><strong>RelayScope v{data.version}</strong></div>
+  </Block>
   {can("audit")&&<Audit compact/>}
  </>
 }

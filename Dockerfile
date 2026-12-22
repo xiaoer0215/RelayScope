@@ -26,11 +26,12 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/licenses ./licenses
 COPY package.json ./
 COPY server ./server
-COPY src/*.ts ./src/
+COPY src/*.ts src/*.json ./src/
 COPY src/vendor/dubias ./src/vendor/dubias/
 COPY scripts/import-legacy.mjs scripts/refresh-directory.mjs ./scripts/
 RUN mkdir -p /app/.runtime && chown node:node /app/.runtime
 USER node
+RUN node --input-type=module -e "await import('./server/install.ts')"
 EXPOSE 18878
 # MySQL may still be applying schema migrations on a slow Windows volume.
 HEALTHCHECK --interval=15s --timeout=7s --start-period=15m --retries=5 CMD ["node","-e","fetch('http://127.0.0.1:18878/healthz',{signal:AbortSignal.timeout(5500)}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status)}).catch(e=>{console.error(e.cause?.code||e.message);process.exit(1)})"]

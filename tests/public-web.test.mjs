@@ -11,7 +11,8 @@ import {syncBuiltinESMExports} from "node:module"
 import {readFileSync} from "node:fs"
 import {admin,browser,instance,random} from "./support.mjs"
 import {createApp} from "../server/app.ts"
-import {saveService,slotOf} from "../server/repository.ts"
+import {batchInsert} from "../server/database.ts"
+import {getModels,saveService,slotOf} from "../server/repository.ts"
 import {languages} from "../src/public-paths.ts"
 
 const entry={name:"Test & Cloud",id:"directory-12",summary:"Public summary & directory",domain:"www.uocode.example",revision:0,active:true,area:"未提供",registration:"邮箱注册",access:"https://api.uocode.example",color:"#2788aa",topics:["综合接入"],notice:"测试",intro:"测试组",groups:[
@@ -24,6 +25,142 @@ async function renderApp(t){
  await db.run("INSERT INTO legacy_records(kind,source_id,service_id,sealed,created_at) VALUES('sites','34',?,'offline',1)",[entry.id])
  return {app,db}
 }
+
+const testedAt=Date.parse("2026-01-02T17:20:00.000Z")
+async function personalFixture(db,id,{shared=1,expires=0,service=null,domain=null,brief={},model="gpt"}={}){
+ await db.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",
+  [id,"private-viewer",model,testedAt,JSON.stringify({origin:"user",verdict:"review",...brief}),JSON.stringify({address:"https://internal.example/team/restricted",token:"sk-never-expose"})])
+ await db.run("INSERT INTO run_visibility(run_id,is_shared,service_id,bound_domain,expires_at) VALUES(?,?,?,?,?)",[id,shared,service,domain,expires])
+}
+
+test("公开访客验真按授权关联站点，撤销后立即退出站点地图和搜索元数据",async t=>{
+ const {app,db}=await renderApp(t)
+ const model=(await getModels(db)).find(item=>item.id==="gpt")
+ await personalFixture(db,"shared",{service:entry.id,domain:entry.domain,brief:{providerName:"Override",modelAlias:"team/restricted"}})
+ await personalFixture(db,"unlisted",{expires:Date.now()+3600000,brief:{providerName:"Lab Relay",domain:"lab.example"}})
+ await personalFixture(db,"domain-only",{brief:{domain:"public.example"}})
+ await personalFixture(db,"sensitive",{model:"",brief:{providerName:"admin@secret.example",domain:"https://api.example/team?token=hidden",modelAlias:"custom-secret-model",verdict:"DO-NOT-PRINT"}})
+ await personalFixture(db,"private-host",{brief:{domain:"private.internal",providerName:"sk-never-expose"}})
+ await personalFixture(db,"private",{shared:0,expires:Date.now()+3600000})
+ await personalFixture(db,"previous",{expires:Date.now()-10})
+ await personalFixture(db,"simulation",{brief:{origin:"demo"}})
+ await personalFixture(db,"stale",{service:entry.id,domain:"old.example"})
+ await personalFixture(db,"deleted")
+ await db.run("DELETE FROM private_runs WHERE run_id='deleted'")
+ const sitemap=await app.inject("/sitemap.xml")
+ assert.match(sitemap.headers["cache-control"],/no-store/)
+ for(const id of ["shared","unlisted","domain-only"]){
+   assert.ok(sitemap.body.includes("<loc>"+siteOrigin+"/check/"+id+"</loc>"))
+   assert.ok(sitemap.body.includes("<loc>"+siteOrigin+"/en/check/"+id+"</loc>"))
+ }
+ for(const id of ["private","previous","simulation","stale","deleted"]){
+   assert.ok(!sitemap.body.includes("/check/"+id+"</loc>"),id)
+   const res=await app.inject("/check/"+id)
+   assert.equal(res.headers["x-robots-tag"],"noindex,nofollow",id)
+   assert.doesNotMatch(res.body,/rel="canonical"|application\/ld\+json|Test &amp; Cloud|private-viewer/)
+ }
+ const page=await app.inject("/en/check/shared?verify=private-signature")
+ assert.equal(page.headers["x-robots-tag"],"index,follow")
+ assert.match(page.headers["cache-control"],/no-store/)
+ assert.ok(page.body.includes("<title>Test &amp; Cloud · "+model.name+" · Public Verification Report · Jan 3, 2026"))
+ assert.ok(page.body.includes('rel="canonical" href="'+siteOrigin+'/en/check/shared"'))
+ assert.ok(page.body.includes('hreflang="ar" href="'+siteOrigin+'/ar/check/shared"'))
+ assert.ok(page.body.includes('href="/en/site/directory-12/uocode.example"'))
+ assert.ok(page.body.includes('href="/en/model/gpt"'))
+ assert.doesNotMatch(page.body,/private-viewer|Override|restricted|sk-never-expose|private-signature|internal\.example/)
+ const ld=JSON.parse(page.body.match(/application\/ld\+json">([^<]*)<\/script>/)[1])
+ assert.equal(ld["@type"],"Report")
+ assert.equal(ld.datePublished,new Date(testedAt).toISOString())
+ assert.equal(ld.about[0].name,entry.name)
+ assert.equal(ld.about[0].url,"https://"+entry.domain)
+ assert.equal(ld.about[1].name,model.name)
+ assert.equal(ld.inLanguage,"en")
+ const metadata=await app.inject({url:"/en/check/shared",headers:{accept:"application/json"}})
+ assert.deepEqual(metadata.json(),ld)
+ assert.match(metadata.headers.vary,/Accept/)
+ assert.ok(ld.description.includes("Test & Cloud")&&ld.description.includes(model.name)&&ld.description.includes("Jan 3, 2026"))
+ assert.match((await app.inject("/check/unlisted")).body,/<title>Lab Relay · [^<]+公开验真报告/)
+ assert.match((await app.inject("/check/domain-only")).body,/<title>public\.example · /)
+ for(const id of ["private-host","sensitive"]){
+   const res=await app.inject("/en/check/"+id)
+   assert.doesNotMatch(res.body,/private\.internal|sk-never-expose|secret\.example|team\/restricted|api\.example|custom-secret-model|DO-NOT-PRINT|private-viewer|自定义/)
+ }
+ // Unsharing does not bump the catalog revision. Test the next request against the warm directory.
+ await db.run("UPDATE run_visibility SET is_shared=0,service_id=NULL,bound_domain=NULL WHERE run_id='shared'")
+ assert.doesNotMatch((await app.inject("/sitemap.xml")).body,/\/check\/shared</)
+ const withdrawn=await app.inject("/en/check/shared")
+ assert.equal(withdrawn.headers["x-robots-tag"],"noindex,nofollow")
+ const noLongerShared=await app.inject({url:"/en/check/shared",headers:{accept:"application/json"}})
+ assert.equal(noLongerShared.json(),null)
+ assert.doesNotMatch(withdrawn.body,/Test &amp; Cloud|application\/ld\+json|rel="canonical"/)
+})
+
+test("仅公开有效线路、可见分组和在用服务商的正式平台报告可被收录",async t=>{
+ const {app,db}=await renderApp(t)
+ const model=(await getModels(db)).find(item=>item.id==="gpt")
+ const rows=[
+   ["collector","collector"],["supplier","supplier"],["demo","demo"],["personal","user"],["legacy","collector"],
+   ["removed","supplier",0],["disabled-line","collector",1,"retired"],["removed-group","collector",1,"main","gone"],
+   ["other-model","collector",1,"main","g1","sonnet"]
+ ]
+ for(const [id,origin,published=1,line="main",group="g1",modelId="gpt"] of rows){
+   await db.run("INSERT INTO model_checks(run_id,service_id,group_id,model_id,line_id,tested_at,is_published,origin,evidence) VALUES(?,?,?,?,?,?,?,?,?)",
+    [id,entry.id,group,modelId,line,testedAt,published,origin,JSON.stringify({address:"sensitive-path"})])
+   await db.run("INSERT INTO report_scores(run_id,suite_num,version_label,verdict,score,ability,assessment) VALUES(?,1,'example','consistent',90,90,'{}')",[id])
+ }
+ await db.run("INSERT INTO user_checks(run_id,viewer_hash) VALUES('legacy','hidden-user')")
+ const sitemap=(await app.inject("/sitemap.xml")).body
+ for(const [id] of rows){
+   const visible=id==="collector"||id==="supplier"
+   assert.equal(sitemap.includes("/check/"+id+"</loc>"),visible,id)
+   const page=await app.inject("/check/"+id)
+   assert.equal(page.headers["x-robots-tag"],visible?"index,follow":"noindex,nofollow",id)
+   assert.doesNotMatch(page.body,/sensitive-path|hidden-user/)
+   if(visible){
+     assert.ok(page.body.includes("<title>Test &amp; Cloud · "+model.name+" · 公开验真报告 · 2026年1月3日"))
+     assert.match(page.body,/与目标型号吻合/)
+   }else assert.doesNotMatch(page.body,/Test &amp; Cloud|rel="canonical"/)
+ }
+ const hidden=async()=>{
+   assert.doesNotMatch((await app.inject("/sitemap.xml")).body,/\/check\//)
+   assert.equal((await app.inject("/check/supplier")).headers["x-robots-tag"],"noindex,nofollow")
+ }
+ await db.run("UPDATE service_groups SET profile=? WHERE service_id=?",[JSON.stringify({...entry.groups[0],hidden:true}),entry.id])
+ await hidden()
+ await db.run("UPDATE service_groups SET profile=? WHERE service_id=?",[JSON.stringify({...entry.groups[0],hidden:false}),entry.id])
+ assert.match((await app.inject("/sitemap.xml")).body,/\/check\/supplier</)
+ await db.run("INSERT INTO target_history(service_id,group_id,model_id,valid_from) VALUES(?,'g1','gpt',?)",[entry.id,testedAt+1])
+ await hidden()
+ await db.run("DELETE FROM target_history WHERE service_id=?",[entry.id])
+ await db.run("UPDATE services SET active=0 WHERE service_id=?",[entry.id])
+ await hidden()
+ await db.run("UPDATE services SET active=1,profile=? WHERE service_id=?",[JSON.stringify({...entry,simulated:true}),entry.id])
+ await hidden()
+})
+
+test("报告地图跨页保持原有网站和型号，每个公开报告的各语言网址仅出现一次",async t=>{
+ const {app,db}=await renderApp(t)
+ const urls=xml=>Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g),m=>m[1])
+ const base=urls((await app.inject("/sitemap.xml")).body)
+ const length=2501
+ const fixtures=Array.from({length},(_,i)=>["public-"+i,"viewer","gpt",testedAt,"{}","{}"])
+ await db.transaction(async tx=>{
+   await batchInsert(tx,"INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report)",fixtures)
+   await batchInsert(tx,"INSERT INTO run_visibility(run_id,is_shared,expires_at)",fixtures.map(([id])=>[id,1,0]))
+ })
+ const index=await app.inject("/sitemap.xml")
+ assert.deepEqual(urls(index.body),[siteOrigin+"/sitemap-1.xml",siteOrigin+"/sitemap-2.xml"])
+ const first=urls((await app.inject("/sitemap-1.xml")).body)
+ const last=urls((await app.inject("/sitemap-2.xml")).body)
+ assert.equal(first.length,30000)
+ assert.ok(last.length>0&&last.length<=30000)
+ const total=new Set([...first,...last])
+ assert.equal(total.size,first.length+last.length)
+ assert.equal(total.size,base.length+length*Object.keys(languages).length)
+ assert.ok(base.every(path=>total.has(path)))
+ assert.ok(total.has(siteOrigin+"/ar/check/public-0")&&total.has(siteOrigin+"/check/public-2500"))
+ assert.equal((await app.inject("/sitemap-3.xml")).statusCode,404)
+})
 
 test("语言包包含同一组文案及插值字段，客户端与服务器使用相同资源",()=>{
  const read=code=>JSON.parse(readFileSync(new URL("../src/locales/"+code+".json",import.meta.url)))
@@ -210,6 +347,49 @@ test("官网检查仅访问已启用站点，复用同一时段，独立记录�
  assert.equal(samples.length,1)
  assert.equal(samples[0].group_id,"")
  assert.equal(samples[0].model_id,"")
+})
+
+test("官网超时允许 15 分钟后手动补测，复用并发结果并保留原始失败样本",async t=>{
+ const {app,db}=await instance(t,"live","public_web_retry",{DIRECTORY_WEB_CHECKS:"1"})
+ await db.transaction(tx=>saveService(tx,entry,"QA"))
+ const {request}=await browser(app)
+ const other=(await browser(app)).request
+ const lookup=dns.lookup,original=https.request
+ t.after(()=>{dns.lookup=lookup;https.request=original;syncBuiltinESMExports()})
+ t.mock.timers.enable({apis:["Date"],now:Date.UTC(2026,11,22,10,2,32)})
+ dns.lookup=async()=>({address:"93.184.216.34",family:4})
+ let calls=0
+ https.request=(_,callback)=>{
+   const req=new EventEmitter()
+   req.end=()=>queueMicrotask(()=>{
+     if(++calls===1)return req.emit("error",Object.assign(Error("Timeout"),{code:"ETIMEDOUT"}))
+     const res=new EventEmitter()
+     res.statusCode=200
+     res.destroy=()=>{}
+     callback(res)
+     res.emit("data",Buffer.from("Back online"))
+     res.emit("end")
+   })
+   return req
+ }
+ syncBuiltinESMExports()
+ const input={service:entry.id},manual={...input,recheck:true}
+ const failed=await request("web-status",input)
+ assert.equal(failed.code,"超时")
+ t.mock.timers.tick(15*60000-1)
+ assert.deepEqual(await other("web-status",manual),failed)
+ t.mock.timers.tick(1)
+ assert.deepEqual(await request("web-status",input),failed)
+ assert.equal(calls,1)
+ const [latest,second]=await Promise.all([request("web-status",manual),other("web-status",manual)])
+ assert.deepEqual(second,latest)
+ assert.equal(latest.status,"normal")
+ assert.equal(latest.checkedAt-failed.checkedAt,15*60000)
+ t.mock.timers.tick(15*60000)
+ assert.deepEqual(await request("web-status",manual),latest)
+ assert.equal(calls,2)
+ const history=await db.rows("SELECT payload FROM measurements WHERE service_id=? ORDER BY measured_at",[entry.id])
+ assert.deepEqual(history.map(row=>JSON.parse(row.payload).status),["down","normal"])
 })
 
 test("官网采样区分连接失败、超时与响应中断，只有连接失败才会在原期限内重试一次",async t=>{

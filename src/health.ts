@@ -249,6 +249,46 @@ export type OverviewBucket=Omit<Bucket,"slices">
 export type Overview=Summary&Pick<History,"latest"|"target">&{buckets:OverviewBucket[]}
 const rollups=new Map<string,Overview>()
 
+export type SiteApiOverview=Summary&{
+  target:"api",period:Period,buckets:OverviewBucket[],
+  routes:{group:Group,model:Model,buckets:OverviewBucket[]}[]
+}
+
+// One request belongs to one group/model pair. Sum the counts before computing
+// rates so simultaneous probes and routes with different schedules keep their weight.
+export function siteApiOverview(p:Provider,period:Period):SiteApiOverview{
+  const routes:SiteApiOverview["routes"]=[]
+  const seen=new Set<string>()
+  const size=lengths[period]*step/bucketCounts[period]
+  const start=end-lengths[period]*step
+  const totals=Array.from({length:bucketCounts[period]},()=>({coverage:0,successful:0,expected:0}))
+  let coverage=0,successful=0,expected=0
+  for(const group of p.groups){
+    if(group.hidden)continue
+    for(const model of group.models){
+      const path=sampleKey(p,group,"api",model)
+      if(seen.has(path))continue
+      seen.add(path)
+      if(mode==="live"&&!received.has(path)&&!series.has(path)&&!schedules.has(path))continue
+      const row=overviewFor(p,group,"api",period,model)
+      if(!row.expected&&!row.coverage)continue
+      routes.push({group,model,buckets:row.buckets})
+      coverage+=row.coverage
+      successful+=row.successful
+      expected+=row.expected
+      row.buckets.forEach((bucket,i)=>{
+        totals[i].coverage+=bucket.coverage
+        totals[i].successful+=bucket.successful
+        totals[i].expected+=bucket.expected
+      })
+    }
+  }
+  const buckets=totals.map((b,i)=>({
+    start:start+i*size,end:start+(i+1)*size,...counts(b.coverage,b.successful,b.expected)
+  }))
+  return {...counts(coverage,successful,expected),target:"api",period,buckets,routes}
+}
+
 // Store only the values used in a list row. The individual request log is reserved for the report page.
 export function overviewFor(p:Provider,g:Group|undefined,target:Target,period:Period,model:Model|undefined=g?.models[0]):Overview{
   const path=sampleKey(p,g,target,model)

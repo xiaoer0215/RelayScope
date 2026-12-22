@@ -1,0 +1,43 @@
+[Unit]
+Description=RelayScope approved application updates
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+ConditionPathExists=/opt/relayscope/compose.yaml
+ConditionPathExists=/opt/relayscope/deploy/compose.update.yaml
+
+[Service]
+Type=simple
+User=relayscope-update
+Group=relayscope-update
+SupplementaryGroups=docker
+WorkingDirectory=/opt/relayscope
+ExecStart=/usr/bin/node /opt/relayscope/scripts/update-host.mjs
+RuntimeDirectory=relayscope-update
+RuntimeDirectoryMode=0711
+RuntimeDirectoryPreserve=yes
+StateDirectory=relayscope-update
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=10s
+KillMode=mixed
+TimeoutStopSec=75min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

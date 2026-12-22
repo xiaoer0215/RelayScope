@@ -3,6 +3,7 @@ import {execFileSync} from "node:child_process"
 import {resolve,dirname} from "node:path"
 import {randomBytes} from "node:crypto"
 import {openDatabase} from "../server/database.ts"
+import {installedEnvironment} from "../server/install-config.ts"
 import {migrate} from "../server/schema.ts"
 import {importDirectory} from "../server/legacy/import.ts"
 
@@ -17,12 +18,13 @@ function protectLocalKey(path){
 }
 
 async function main(){
-  const source=process.argv[2],target=process.env.SQLITE_PATH
-  const mysql=process.env.DB_CLIENT==="mysql"
+  const env=installedEnvironment(process.env)
+  const source=process.argv[2],target=env.SQLITE_PATH
+  const mysql=env.DB_CLIENT==="mysql"
   if(!source||!statSync(source).isFile()||process.argv.length!==3)throw Error("source")
   if(!mysql&&(!target||!statSync(target).isFile()||realpathSync(source)===realpathSync(target)||statSync(source).ino===statSync(target).ino&&statSync(source).dev===statSync(target).dev))throw Error("target")
   const path=process.env.LEGACY_KEY_FILE??resolve(".runtime/local-legacy.key")
-  const db=await openDatabase(process.env)
+  const db=await openDatabase(env)
   try{
     const [cfg]=await db.rows("SELECT mode_name FROM app_config WHERE config_id=1")
     if(cfg?.mode_name!=="live")throw Error("mode")

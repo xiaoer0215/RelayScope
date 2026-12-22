@@ -11,11 +11,11 @@ import {createHmac,randomUUID} from "node:crypto"
 import type {FastifyInstance,FastifyRequest} from "fastify"
 import {z} from "zod"
 import {operator,rate} from "./auth.ts"
-import {AppError,serviceId} from "./validation.ts"
+import {AppError,hostname,serviceId} from "./validation.ts"
 import {merchantDomain,merchantName,validMerchantName} from "../src/merchant-profile.ts"
 import {dateOf,recordChange} from "./repository.ts"
 import {secret,type Database,type Executor} from "./database.ts"
-import type {BusinessProfile,Member,Listing,Entry,AccountData,Claim,Order} from "../src/community.ts"
+import type {BusinessProfile,Member,Listing,Entry,AccountData,Claim,Order,SavedProvider} from "../src/community.ts"
 import {markMessagesRead,memberMessages,messageSummary,notifyMember} from "./notifications.ts"
 import {revokeServiceGrants} from "./probe/consent.ts"
 import {paymentReady} from "./wallet.ts"
@@ -57,11 +57,16 @@ export async function ordersFor(tx:Executor,id?:string){
   const fixtureFilter=config?.mode_name==="live"?" AND m.handle NOT LIKE '演示·%'":""
   return tx.rows<Order&{handle:string}>("SELECT o.order_id AS id,o.cents,o.stage,o.channel,o.created_at AS createdAt,o.paid_at AS paidAt,m.handle FROM payment_orders o JOIN members m ON m.member_id=o.member_id "+(id?"WHERE o.member_id=?":"WHERE 1=1")+fixtureFilter+" ORDER BY o.created_at DESC LIMIT "+(id?50:500),id?[id]:[])
 }
+const favoriteInput=z.object({service:serviceId,domain:hostname,saved:z.boolean(),expectedMember:z.uuid()}).strict()
+function memberFavorites(tx:Executor,id:string){
+  // Restrict the list to the exact provider the member saved, even after a directory change.
+  return tx.rows<SavedProvider>("SELECT f.service_id AS service,f.domain,f.saved_at AS savedAt FROM member_favorites f JOIN services s ON s.service_id=f.service_id AND s.domain=f.domain AND s.active=1 WHERE f.member_id=? ORDER BY f.saved_at DESC,f.service_id",[id])
+}
 async function account(tx:Executor,req:FastifyRequest,env:NodeJS.ProcessEnv):Promise<AccountData>{
   const mode=env.DATA_MODE==="demo"?"demo":"live"
   const payments=paymentReady(env)
   const emptyBusiness:BusinessProfile={enabled:false,mainDomain:null,businessName:null,openedAt:null}
-  if(!req.session.memberId)return {member:null,business:emptyBusiness,messages:[],ledger:[],orders:[],listings:[],reviews:[],claims:[],offers:[],owned:[],usage:[],mode,payments}
+  if(!req.session.memberId)return {member:null,business:emptyBusiness,favorites:[],messages:[],ledger:[],orders:[],listings:[],reviews:[],claims:[],offers:[],owned:[],usage:[],mode,payments}
   const user=await requireMember(tx,req)
   const id=user.member_id
   const [signed]=await tx.rows("SELECT 1 AS found FROM points_checkin WHERE member_id=? AND day_label=?",[id,dateOf(Date.now())])
@@ -74,13 +79,37 @@ async function account(tx:Executor,req:FastifyRequest,env:NodeJS.ProcessEnv):Pro
   const ledger=await tx.rows<Entry>("SELECT entry_id AS entryId,event_name AS event,points,credit,created_at AS createdAt FROM member_ledger WHERE member_id=? ORDER BY created_at DESC LIMIT 100",[id])
   const owned=(await tx.rows("SELECT o.service_id AS id FROM service_owners o JOIN service_claims c ON c.claim_id=o.claim_id AND c.proof<>'demo-only' JOIN services s ON s.service_id=o.service_id AND s.domain=o.domain WHERE o.member_id=? AND s.active=1",[id])).map(row=>String(row.id))
   return {member,business,profile:await ownProfile(tx,id),enterprise:await enterpriseCase(tx,id),messages,messageSummary:await messageSummary(tx,id),ledger,orders:await ordersFor(tx,id),listings,reviews:await listReviews(tx,"mine",id),claims:await claimsFor(tx,id),
-    offers:await listOffers(tx,"mine",id),owned,usage:await listOffers(tx,"usage",id),mode,payments}
+    favorites:await memberFavorites(tx,id),offers:await listOffers(tx,"mine",id),owned,usage:await listOffers(tx,"usage",id),mode,payments}
 }
 
 export function registerMembers(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const guard={onRequest:app.csrfProtection}
 
   app.get("/api/v1/account",async req=>account(db,req,env))
+  app.get("/api/v1/account/summary",async req=>{
+    const {member_id:member}=await requireMember(db,req)
+    return {member,favorites:await memberFavorites(db,member),...await messageSummary(db,member)}
+  })
+  app.post("/api/v1/account/favorites",{...guard,config:rate(60)},async req=>{
+    const {service,domain,saved,expectedMember}=favoriteInput.parse(req.body)
+    return db.transaction(async tx=>{
+      const {member_id:id}=await requireMember(tx,req)
+      if(id!==expectedMember)throw new AppError(409,"登录账号已切换，请刷新后重试。")
+      if(!saved){
+        await tx.run("DELETE FROM member_favorites WHERE member_id=? AND service_id=? AND domain=?",[id,service,domain])
+        return {saved}
+      }
+      const [current]=await tx.rows("SELECT domain FROM services WHERE service_id=? AND active=1"+(tx.driver==="mysql"?" FOR UPDATE":""),[service])
+      if(!current||current.domain!==domain)throw new AppError(404,"服务商不存在")
+      const upsert=tx.driver==="mysql"?
+        " ON DUPLICATE KEY UPDATE saved_at=IF(domain=?,saved_at,?),domain=?":
+        " ON CONFLICT(member_id,service_id) DO UPDATE SET domain=excluded.domain,saved_at=excluded.saved_at WHERE member_favorites.domain<>excluded.domain"
+      const now=Date.now()
+      await tx.run("INSERT INTO member_favorites(member_id,service_id,domain,saved_at) VALUES(?,?,?,?)"+upsert,
+        [id,service,domain,now,...(tx.driver==="mysql"?[domain,now,domain]:[])])
+      return {saved}
+    })
+  })
   app.get("/api/v1/announcements",async()=>db.rows("SELECT p.message_id AS id,p.title,p.body,p.created_at AS createdAt,COALESCE(a.top_bar,0) AS topBar,COALESCE(a.popup,0) AS popup FROM platform_messages p LEFT JOIN announcement_placement a ON a.message_id=p.message_id WHERE p.kind='announcement' AND p.member_id IS NULL AND p.published_at IS NOT NULL ORDER BY p.created_at DESC,p.message_id LIMIT 50"))
   app.get("/api/v1/ops/messages",async req=>{
     operator(req)

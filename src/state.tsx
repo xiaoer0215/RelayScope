@@ -8,11 +8,12 @@ import {href,subtitle,tr} from "./i18n"
 import {boards,normalizeRankingPeriod,type Board} from "./ranking"
 import {pageSizes,type MetricOrder} from "./catalog"
 import {periods,type Status,type Target,type Period} from "./health"
-export const accountSections={overview:tr("账号概览"),verifications:tr("我的验真"),wallet:tr("余额与积分"),listings:tr("收录申请"),reviews:tr("我的评价"),messages:tr("站内信"),support:tr("联系我们"),benefits:tr("领取记录"),security:tr("账号安全"),profile:tr("个人资料"),company:tr("企业认证"),business:tr("商家中心"),merchant:tr("站长中心"),publish:tr("发布福利"),probe:tr("探测授权")}
+export const accountSections={overview:tr("账号概览"),favorites:tr("我的收藏"),verifications:tr("我的验真"),wallet:tr("余额与积分"),listings:tr("收录申请"),reviews:tr("我的评价"),messages:tr("站内信"),support:tr("联系我们"),benefits:tr("领取记录"),security:tr("账号安全"),profile:tr("个人资料"),company:tr("企业认证"),business:tr("商家中心"),merchant:tr("站长中心"),publish:tr("发布福利"),probe:tr("探测授权")}
 export type AccountSection=keyof typeof accountSections
 export const pages={account:tr("用户中心"),login:tr("登录"),register:tr("注册"),offers:tr("免费福利"),announcements:tr("公告"),home:tr("首页"),ranking:tr("排行榜"),verify:tr("模型验真"),check:tr("验真报告"),providers:tr("服务商库"),models:tr("模型库"),status:tr("可用性"),reports:tr("检测报告"),report:tr("单次检测报告"),guide:tr("接入指南"),saved:tr("我的收藏"),submit:tr("提交收录"),...rulePages,site:tr("服务商详情"),model:"模型详情",missing:tr("页面不存在")}
 export type Page=keyof typeof pages
 const monitorPages=new Set<Page>(["home","providers","saved","status"])
+const missingPath=typeof document!=="undefined"&&document.querySelector(".not-found-server")?location.pathname:null
 export const siteSections={performance:tr("运行概览"),groups:tr("分组与倍率"),identity:tr("模型验真"),checks:tr("检测记录"),access:tr("接入说明"),reviews:tr("用户评价")}
 export type SiteSection=keyof typeof siteSections
 export type Route=Query&ReviewLocation&{page:Page,account:AccountSection,next:string,line:string,board:Board,excluded:boolean,check:string,tab:"run"|"pelican"|"reports"|"mine"|"manual"|"library",bank:""|"manual",site?:ReturnType<typeof byId>,model?:typeof models[number],group:string,groupPage:number,probe:string,num:number,size:number,metric:MetricOrder,reverse:boolean,guide:Protocol|"basics"|"ratio",section:SiteSection|"heat"|"",period:Period,target:Target,health:Status|"",bucket:number,sample:number}
@@ -29,12 +30,14 @@ function readLocation():Route {
   const params=new URLSearchParams(query)
   const read=(k:string)=>params.get(k)??""
   let page:Page=!key||key==="home"?"home":Object.hasOwn(pages,key)?key as Page:"missing"
+  if(missingPath===location.pathname&&!location.hash.startsWith("#/"))page="missing"
   const site=byId(key==="verify"?read("service"):slug)
   const model=models.find(m=>m.id===slug)
   if(((page==="site"||page==="report")&&!site)||(page==="model"&&!model))page="missing"
   if(page==="report"&&site&&!site.groups.length)page="site"
   const guide=Object.hasOwn(protocols,slug)?slug as Protocol:slug==="ratio"?"ratio":"basics"
-  const period=normalizeRankingPeriod(Object.hasOwn(periods,read("period"))?read("period") as Period:page==="ranking"?"week":"day")
+  const requestedPeriod=Object.hasOwn(periods,read("period"))?read("period") as Period:"day"
+  const period=page==="ranking"?normalizeRankingPeriod(requestedPeriod):requestedPeriod
   const health=(["normal","degraded","down","unknown"] as const).find(v=>v===read("health"))??""
   const requestedTarget=read("target")
   const target=requestedTarget==="api"||requestedTarget==="web"?requestedTarget:
@@ -85,16 +88,8 @@ export function urlFor(r:Route) {
   if(r.page==="ranking"&&r.excluded)params.set("excluded","1")
   return "#/"+path+(params.size?"?"+params.toString():"")
 }
-const storeKey="relayscope.directory.v2.favorites"
-function readStars(){
-  try{
-    const list=JSON.parse(localStorage.getItem(storeKey)??"[]")
-    return Array.isArray(list)?[...new Set(list.filter(id=>typeof id==="string"&&byId(id)))] as string[]:[]
-  }catch{return [] as string[]}
-}
 export function useNavigation(){
   const [r,setRoute]=useState(readLocation)
-  const [stars,setStars]=useState(readStars)
   const [notice,setNotice]=useState<{message:string,kind:"success"|"error"}>()
   function notify(message:string,kind:"success"|"error"="success"){
     setNotice(message?{message,kind}:undefined)
@@ -133,11 +128,9 @@ export function useNavigation(){
       setRoute(readLocation())
       setScroll(Number(history.state?.y??0))
     }
-    const sync=()=>setStars(readStars())
     window.addEventListener("popstate",restore)
     window.addEventListener("hashchange",restore)
-    window.addEventListener("storage",sync)
-    return ()=>{window.removeEventListener("popstate",restore);window.removeEventListener("hashchange",restore);window.removeEventListener("storage",sync)}
+    return ()=>{window.removeEventListener("popstate",restore);window.removeEventListener("hashchange",restore)}
   },[])
   useLayoutEffect(()=>{
     if(location.hash.startsWith("#/")||r.page==="site"&&r.site&&pathParts(location.pathname).path!==siteRoute(r.site)){
@@ -156,10 +149,13 @@ export function useNavigation(){
   },[scroll,r])
   useEffect(()=>{
     const b=settings.branding
-    const label=r.page==="about"&&r.section==="heat"?tr(rulePages.heat):r.page==="site"&&r.site?r.site.name+" · "+r.site.domain:r.page==="model"?r.model?.name:r.page==="home"?subtitle():tr(pages[r.page])
-    document.title=label+" · "+b.name
     const origin=document.querySelector<HTMLMetaElement>('meta[name="public-origin"]')?.content
     const canonical=(origin??"")+(r.page==="about"&&r.section==="heat"?publicPath("heat",pathParts(location.pathname).lang):location.pathname)
+    // Only the server can decide whether this particular report may be indexed.
+    const serverReport=r.page==="check"&&mode==="live"&&b.indexable&&!!origin&&
+      document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href===canonical&&
+      document.querySelector('meta[property="og:type"][content="article"]')
+    const label=r.page==="about"&&r.section==="heat"?tr(rulePages.heat):r.page==="site"&&r.site?r.site.name+" · "+r.site.domain:r.page==="model"?r.model?.name:r.page==="home"?subtitle():tr(pages[r.page])
     const visible=!!origin&&mode==="live"&&b.indexable&&!r.site?.simulated&&!["login","register","account","saved","report","check","missing"].includes(r.page)&&!(r.page==="verify"&&new URLSearchParams(location.search).has("tab"))
     const meta=(attr:"name"|"property",key:string,value:string)=>{
       let element=document.querySelector<HTMLMetaElement>("meta["+attr+'="'+key+'"]')
@@ -170,35 +166,74 @@ export function useNavigation(){
       }
       element.content=value
     }
-    meta("name","robots",visible?"index,follow":"noindex,nofollow")
-    meta("name","application-name",b.name)
-    meta("property","og:site_name",b.name)
-    meta("property","og:title",document.title)
     const site=r.page==="site"?r.site:undefined
     const description=site?site.name+" ("+site.domain+") · "+(site.summary||b.description):r.page==="home"?tr(b.description):label+" · "+tr(b.description)
-    meta("name","description",description)
-    meta("name","keywords",[site?.name,site?.domain,r.page==="model"?r.model?.name:"",tr(b.keywords)].filter(Boolean).join(", "))
-    meta("property","og:description",description)
-    for(const el of document.head.querySelectorAll('link[rel="canonical"],link[hreflang],meta[property="og:url"],script[type="application/ld+json"]'))el.remove()
-    if(!visible)return
-    meta("property","og:url",canonical)
-    const link=(url:string,code="")=>{
-      const tag=document.createElement("link")
-      tag.rel=code?"alternate":"canonical"
-      if(code)tag.hreflang=code
-      tag.href=url
-      document.head.append(tag)
+    function resetMetadata(){
+      document.title=label+" · "+b.name
+      meta("name","robots",visible?"index,follow":"noindex,nofollow")
+      meta("name","application-name",b.name)
+      meta("property","og:type","website")
+      meta("property","og:site_name",b.name)
+      meta("property","og:title",document.title)
+      meta("name","description",description)
+      meta("name","keywords",[site?.name,site?.domain,r.page==="model"?r.model?.name:"",tr(b.keywords)].filter(Boolean).join(", "))
+      meta("property","og:description",description)
+      for(const el of document.head.querySelectorAll('link[rel="canonical"],link[hreflang],meta[property="og:url"],script[type="application/ld+json"]'))el.remove()
     }
-    link(canonical)
-    const {path,lang}=pathParts(new URL(canonical,location.href).pathname)
-    for(const code of Object.keys(languages) as Language[])link(origin+publicPath(path,code),code)
-    link(origin+publicPath(path),"x-default")
-    const json=document.createElement("script")
-    json.type="application/ld+json"
-    json.textContent=JSON.stringify({"@context":"https://schema.org","@type":r.page==="home"?"WebSite":["models","providers"].includes(r.page)?"CollectionPage":"WebPage",
-      name:r.page==="home"?b.name:label,url:canonical,description,inLanguage:lang,
-      ...(site?{about:{"@type":"Organization",name:site.name,url:"https://"+site.domain}}:{})})
-    document.head.append(json)
+    function addLinks(report?:Record<string,unknown>){
+      meta("property","og:url",canonical)
+      const link=(url:string,code="")=>{
+        const tag=document.createElement("link")
+        tag.rel=code?"alternate":"canonical"
+        if(code)tag.hreflang=code
+        tag.href=url
+        document.head.append(tag)
+      }
+      link(canonical)
+      const {path,lang}=pathParts(new URL(canonical,location.href).pathname)
+      for(const code of Object.keys(languages) as Language[])link(origin+publicPath(path,code),code)
+      link(origin+publicPath(path),"x-default")
+      const json=document.createElement("script")
+      json.type="application/ld+json"
+      json.textContent=JSON.stringify(report??{"@context":"https://schema.org","@type":r.page==="home"?"WebSite":["models","providers"].includes(r.page)?"CollectionPage":"WebPage",
+        name:r.page==="home"?b.name:label,url:canonical,description,inLanguage:lang,
+        ...(site?{about:{"@type":"Organization",name:site.name,url:"https://"+site.domain}}:{})})
+      document.head.append(json)
+    }
+    if(!serverReport)resetMetadata()
+    if(r.page==="check"&&r.check&&origin&&mode==="live"&&b.indexable){
+      let controller:AbortController|undefined
+      const path=location.pathname
+      const refresh=async()=>{
+        if(document.hidden)return
+        controller?.abort()
+        controller=new AbortController()
+        const {signal}=controller
+        try{
+          const response=await fetch(path,{signal,credentials:"omit",cache:"no-store",redirect:"error",headers:{Accept:"application/json"}})
+          const report=response.ok&&response.headers.get("content-type")?.startsWith("application/json")?await response.json():null
+          if(signal.aborted)return
+          resetMetadata()
+          if(!report||report.url!==canonical||report["@type"]!=="Report")return
+          document.title=report.name+" · "+b.name
+          meta("property","og:type","article")
+          meta("property","og:title",document.title)
+          meta("property","og:description",report.description)
+          meta("name","description",report.description)
+          meta("name","robots","index,follow")
+          addLinks(report)
+        }catch{if(!signal.aborted)resetMetadata()}
+      }
+      if(!serverReport)void refresh()
+      document.addEventListener("visibilitychange",refresh)
+      window.addEventListener("report-visibility",refresh)
+      return ()=>{
+        controller?.abort()
+        document.removeEventListener("visibilitychange",refresh)
+        window.removeEventListener("report-visibility",refresh)
+      }
+    }
+    if(visible)addLinks()
   },[r])
   useEffect(()=>{
     if(!notice)return
@@ -232,14 +267,7 @@ export function useNavigation(){
     }else history.replaceState({...history.state,y:window.scrollY},"",destination)
     setRoute(next)
   }
-  function star(id:string){
-    const added=!stars.includes(id)
-    const next=added?[...stars,id]:stars.filter(x=>x!==id)
-    setStars(next)
-    try{localStorage.setItem(storeKey,JSON.stringify(next));notify(added?tr("已收藏到此浏览器"):tr("已取消收藏"))}
-    catch{notify(added?tr("本次浏览期间已收藏"):tr("已取消收藏"))}
-  }
-  return {r,go,patch,stars,star,notice,notify,stale}
+  return {r,go,patch,notice,notify,stale}
 }
 export const Scope=createContext<ReturnType<typeof useNavigation>|null>(null)
 export function useApp(){

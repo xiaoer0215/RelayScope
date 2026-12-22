@@ -59,8 +59,15 @@ export function channelCalculation(details:Assessment){
   return {items,totalWeight:items.reduce((sum,row)=>sum+row.weight,0)}
 }
 
+const injectionBands=[
+  {min:0,max:49,points:10},{min:50,max:1000,points:8},{min:1001,max:3000,points:6},
+  {min:3001,max:6000,points:4},{min:6001,max:10000,points:2},{min:10001,max:Infinity,points:0}
+]
+export function injectionBand(tokens:number){
+  return injectionBands.find(band=>tokens<=band.max)??injectionBands[injectionBands.length-1]
+}
 export function injectionScore(tokens:number){
-  return tokens<50?10:tokens<=1000?8:tokens<=3000?6:tokens<=6000?4:tokens<=10000?2:0
+  return injectionBand(tokens).points
 }
 
 export type InjectionMeasurement={

@@ -14,6 +14,8 @@ import {publicAnnouncements,recognize} from "../server/detect.ts"
 import {recordApprovedSelections,ownerModelLists} from "../server/directory-models.ts"
 import {siteLogoUrl,proofHosts} from "../src/ownership-host.ts"
 import {applyDiscovery} from "../server/directory-profile.ts"
+import {publicService} from "../server/group-visibility.ts"
+import {planModels,priceRows} from "../src/market-prices.ts"
 import {directoryProgress,runDirectory,scheduleDirectory} from "../server/directory-jobs.ts"
 import {landingRedirect} from "../server/public-landing.ts"
 import {readWebsite} from "../server/probe/directory-web.ts"
@@ -22,7 +24,7 @@ import {snapshotMeasurements} from "../server/sample-days.ts"
 import {inBeijing,slotMs,decodeOutcome,outcome} from "../src/sample-series.ts"
 import {historyFor,installMonitoring,overviewFor,totalsFor} from "../src/health.ts"
 import {installConfig,initialConfig} from "../src/config.ts"
-import {defaults,hydrateProvider,planCount} from "../src/data.ts"
+import {defaults,hydrateProvider,planCount,publishedGroups} from "../src/data.ts"
 import {orderDirectoryMetric,catalogResults} from "../src/catalog.ts"
 
 const group={id:"g1",name:"通用组",use:"问答",ratio:1,protocol:"openai",modelIds:["gpt"],rpm:null,concurrency:null}
@@ -231,6 +233,97 @@ test("新审核保留人工选定型号，后续刷新不随上游重排或在�
   assert.deepEqual((await getServices(db,true,site.id))[0].groups,[manual,a,b])
 })
 
+function multiProtocolPricing(alias,protocols=["anthropic","openai"]){
+  return {pricing:{usable_group:{Max:"Max"},group_ratio:{Max:1.2},data:[
+    {model_name:"claude-opus-4-5",enable_groups:["Max"],supported_endpoint_types:protocols},
+    {model_name:alias,enable_groups:["Max"],supported_endpoint_types:["anthropic"]},
+  ]}}
+}
+
+test("同一公开组保留协议深链，分组和价格去重，隐藏历史档且不合并另定价的线路",()=>{
+  const models=[{id:"opus",name:"Claude Opus 4.5",alias:"claude-opus-4-5",brand:"claude"},
+    {id:"future",name:"Claude Opus 8.6",alias:"claude-opus-8-6",brand:"claude"}]
+  const {data}=recognize(site.domain,multiProtocolPricing("claude-opus-8.6"),models)
+  const listing={plans:[{name:"旧组",models:["test"]}],modelIds:["test"],brands:["old"]}
+  const service={...site,groups:data.groups,listing}
+  const p=hydrateProvider(publicService(service,models),models)
+  assert.equal(planCount(p),1)
+  assert.deepEqual(publishedGroups(p.groups)[0].map(g=>g.protocol),["anthropic","openai"])
+  assert.equal(p.groups[1].id,data.groups[1].id)
+  assert.deepEqual(planModels(p.groups,p.groups[1]).map(o=>[o.model.id,o.group.protocol]),[["opus","openai"],["future","anthropic"]])
+  assert.deepEqual(priceRows(p,models).map(r=>[r.group,r.groupId,r.model.id]),[["Max",data.groups[0].id,"opus"],["Max",data.groups[0].id,"future"]])
+  assert.equal(p.listing.plans.length,0)
+  assert.equal(service.listing.plans.length,1)
+  const hidden=publicService({...service,groups:service.groups.map(g=>({...g,hidden:true}))},models)
+  assert.equal(planCount(hidden),0)
+  assert.deepEqual(hidden.listing.modelIds,[])
+  assert.equal(planCount(publicService({...service,groups:[]},models)),1)
+  service.groups[1].ratio=.2
+  assert.equal(planCount(publicService(service,models)),2)
+})
+
+test("新型号按近期公开缓存的分组、协议和 Claude 版本别名自动补齐，来源重排不变更线路",async t=>{
+  const {app,db}=await instance(t,"live","directory_linked")
+  const ops=await admin(app)
+  const model={name:"Claude Opus 8.6",alias:"claude-opus-8-6",id:"claude-opus-8-6",family:"Claude",brand:"claude",vendor:"Anthropic",type:"编程与推理"}
+  await save(db)
+  const sampled=recognize(site.domain,multiProtocolPricing("claude-opus-8.6"),await getModels(db))
+  await db.transaction(tx=>applyDiscovery(tx,site.id,sampled.data,undefined,sampled.declarations))
+  const [before]=await getServices(db,true,site.id)
+  assert.deepEqual((await ownerModelLists(db,before)).declarations,[{name:"Max",aliases:["claude-opus-8.6"]}])
+  await save(db,{...before,groups:before.groups.map(g=>g.name==="Max"?{...g,ratio:.32}:g)})
+  await ops("ops/models",model)
+  const [after]=await getServices(db,true,site.id)
+  assert.deepEqual(after.groups.map(g=>g.modelIds),[["gpt"],["opus",model.id],["opus"]])
+  assert.equal(after.groups[1].ratio,.32)
+  assert.deepEqual((await ownerModelLists(db,after)).declarations,[])
+  const reversed=recognize(site.domain,multiProtocolPricing(model.alias,["openai","anthropic"]),await getModels(db))
+  await db.transaction(tx=>applyDiscovery(tx,site.id,reversed.data,undefined,reversed.declarations))
+  assert.deepEqual((await getServices(db,true,site.id))[0].groups,after.groups)
+  const key=after.groups[1].id
+  const additional={...model,id:"claude-opus-8-7",name:"Claude Opus 8.7",alias:"claude-opus-8-7"}
+  const rescan=recognize(site.domain,multiProtocolPricing(additional.alias),await getModels(db))
+  await db.transaction(tx=>applyDiscovery(tx,site.id,rescan.data,undefined,rescan.declarations))
+  await db.run("INSERT INTO supplier_consent(grant_id,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,agreed_at,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+    ["retain",Date.now()+hour,site.id,key,"opus","main",site.access,"anthropic","claude-opus-4-5",Date.now(),Date.now(),"QA"])
+  await ops("ops/models",additional)
+  const [locked]=await getServices(db,true,site.id)
+  assert.deepEqual(locked.groups[1],after.groups[1])
+  assert.deepEqual((await ownerModelLists(db,locked)).declarations,[{name:"Max",aliases:[additional.alias]}])
+  const older={...additional,id:"claude-opus-8-8",alias:"claude-opus-8-8",name:"Claude Opus 8.8"}
+  await db.run("UPDATE directory_model_lists SET unlinked=? WHERE service_id=?",[JSON.stringify([{name:"Max",aliases:[older.alias]}]),site.id])
+  await scheduleDirectory(db,"profile","QA",site.id)
+  await db.run("UPDATE directory_jobs SET due_at=0 WHERE service_id=? AND job_kind='profile'",[site.id])
+  await ops("ops/models",older)
+  assert.equal((await directoryProgress(db)).find(row=>row.id===site.id).next,1)
+  assert.deepEqual((await getServices(db,true,site.id))[0].groups,locked.groups)
+})
+
+test("老目录补充最后一次编辑后新增的型号，保留人工价格和删减的型号，目录失败提前重试",async t=>{
+  const {app,db}=await instance(t,"live","directory_imported")
+  const ops=await admin(app)
+  const id="legacy-12"
+  const model={name:"Claude Opus 8.6",alias:"claude-opus-8-6",id:"claude-opus-8-6",family:"Claude",brand:"claude",vendor:"Anthropic",type:"编程与推理"}
+  const original=recognize(site.domain,multiProtocolPricing(model.alias),await getModels(db)).data.groups
+  await save(db,{...site,id,groups:original.map(g=>({...g,ratio:1.1}))})
+  await db.run("INSERT INTO directory_imports(service_id,domain,auto_groups,previous_profile) VALUES(?,?,?,?)",[id,site.domain,JSON.stringify(Object.fromEntries(original.map(g=>[g.id,"legacy-hash"]))),"{}"])
+  await db.run("UPDATE audit_events SET happened_at=? WHERE resource=?",[Date.now()-60000,id])
+  await db.transaction(tx=>applyDiscovery(tx,id,{domain:site.domain,platform:"未识别",groups:[],unmatched:[]}))
+  await ops("ops/models",model)
+  const read=recognize(site.domain,multiProtocolPricing(model.alias),await getModels(db))
+  read.data.groups[1].modelIds.push("mini")
+  await db.run("UPDATE verification_suites SET created_at=1 WHERE model_id='mini'")
+  await db.transaction(tx=>applyDiscovery(tx,id,read.data,undefined,read.declarations))
+  const [after]=await getServices(db,true,id)
+  assert.deepEqual(after.groups.map(g=>g.modelIds),[["opus",model.id],["opus"]])
+  assert.deepEqual(after.groups.map(g=>g.ratio),[1.1,1.1])
+  await scheduleDirectory(db,"profile","QA",id)
+  await db.run("UPDATE directory_jobs SET completed_at=?,last_result=?,due_at=0 WHERE service_id=?",[Date.now()-2*hour,JSON.stringify({outcome:"updated"}),id])
+  assert.equal(await scheduleDirectory(db,"profile","QA",id,false,true),0)
+  await db.run("UPDATE directory_jobs SET last_result=? WHERE service_id=?",[JSON.stringify({outcome:"failed"}),id])
+  assert.equal(await scheduleDirectory(db,"profile","QA",id,false,true),1)
+})
+
 test("目录增量安装不覆盖已有方案，不用默认题冒充身份基线",async t=>{
   const {db}=await instance(t,"live","directory_models")
   const models=await getModels(db)
@@ -245,6 +338,20 @@ test("目录增量安装不覆盖已有方案，不用默认题冒充身份基�
   }
   assert.equal(await installCatalogModels(db),0)
   assert.deepEqual(await getSuites(db,await getModels(db)),suites)
+})
+
+test("删除型号会保护现有分组，重启后不会重新安装已删除的内置型号",async t=>{
+  const {app,db}=await instance(t,"live","directory_removal")
+  const ops=await admin(app)
+  await save(db)
+  await ops("ops/models/delete",{id:"gpt"},409)
+  const id="gpt-6-3-astra"
+  await ops("ops/models/delete",{id})
+  await ops("ops/suites/"+id,undefined,404)
+  assert.equal(await installCatalogModels(db),0)
+  const catalog=await getModels(db)
+  assert.ok(catalog.some(model=>model.id==="gpt"))
+  assert.ok(!catalog.some(model=>model.id===id))
 })
 
 test("公告展示位、已读、撤回及站内信收件人隔离",async t=>{

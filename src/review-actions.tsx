@@ -20,7 +20,7 @@ export function ReplyHeading({row,reply,domain}:{row:Review,reply:ReviewReply,do
   const recipient=reply.parent?row.replies?.find(r=>r.id===reply.parent)?.card.nickname:row.author
   return <header className="reply-head">
     <Author card={reply.card} official={reply.official} domain={domain} showBadge={reply.official}/>
-    <span>{tr("回复")} <bdi>{nameFor(recipient??"用户")}</bdi></span><time>{timestamp(reply.at)}</time>
+    <span>{tr("回复")} <bdi>{nameFor(recipient??"用户")}</bdi></span><time dateTime={new Date(reply.at).toISOString()}>{timestamp(reply.at)}</time>
   </header>
 }
 export function ReviewActions({row,done,target}:{row:Review,done:(reply:ReviewReply)=>void,target?:ReviewReply}){

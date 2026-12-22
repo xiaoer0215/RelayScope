@@ -80,6 +80,7 @@ services:
       - payment_key
     volumes:
       - mysql_socket:/var/run/mysqld:ro
+      - app_data:/app/.runtime
     networks: [public]
 
   import-directory:
@@ -98,15 +99,17 @@ services:
       MYSQL_USER: relayscope
       MYSQL_PASSWORD_FILE: /run/secrets/mysql_app
       LEGACY_KEY_FILE: /run/secrets/legacy_key
+      AUTH_KEY_FILE: /run/secrets/auth_key
     volumes:
       - mysql_socket:/var/run/mysqld:ro
+      - app_data:/app/.runtime
       - type: bind
         source: ${LEGACY_DB_PATH:-./.runtime/import/site.db}
         target: /import/site.db
         read_only: true
         bind:
           create_host_path: false
-    secrets: [mysql_app,legacy_key]
+    secrets: [mysql_app,legacy_key,auth_key]
 secrets:
   legacy_key:
     file: .secrets/legacy_key
@@ -138,5 +141,7 @@ networks:
   public:
 volumes:
   mysql_socket:
+  app_data:
+    name: ${APP_DATA_VOLUME:-relayscope_live_app}
   mysql_data:
     name: ${MYSQL_VOLUME:-relayscope_live_mysql}

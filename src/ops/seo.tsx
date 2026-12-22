@@ -61,7 +61,7 @@ export function SeoSettings(){
       <div className="grid gap-4 p-5 text-sm">
         <label className="flex items-center gap-2"><input name="indexable" type="checkbox" checked={draft.indexable} onChange={e=>set({indexable:e.target.checked})}/>{tr("允许搜索引擎收录公开页面")}</label>
         <label className="flex items-center gap-2"><input name="sitemap" type="checkbox" checked={draft.sitemap} onChange={e=>set({sitemap:e.target.checked})}/>{tr("自动生成网站地图")}</label>
-        <p className="ops-help">{tr("仅收录公开页面、已展示的真实服务商和模型。后台、个人资料与私人报告始终排除。")}</p>
+        <p className="ops-help">{tr("网站地图包含公开报告、已收录的服务商和模型，排除私密、已撤回或过期的报告。")}</p>
         <div className="ops-links flex-wrap">
           <a className="read-link" href="/robots.txt" target="_blank" rel="noreferrer">robots.txt <ArrowUpRight size={14}/></a>
           {data.settings.branding.sitemap&&data.settings.branding.indexable&&data.mode==="live"&&<a href="/sitemap.xml" target="_blank" className="read-link" rel="noreferrer">sitemap.xml <ArrowUpRight size={14}/></a>}

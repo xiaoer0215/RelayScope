@@ -7,7 +7,7 @@ import {authSettings,sealAuthData} from "../server/auth-settings.ts"
 const origin="https://portal.example"
 const address="tester@qa.example"
 
-test("未配邮件即可注册，开启邮箱注册强制校验，关闭后邮箱登录和找回密码继续可用",async t=>{
+test("密码注册始终要求验证邮箱，关闭注册后已有账号仍能登录和找回密码",async t=>{
   const env={DATA_MODE:"live",DB_CLIENT:"sqlite",SQLITE_PATH:":memory:",SESSION_SECRET:random(),AUTH_KEY:random(),PUBLIC_ORIGIN:origin,TRUST_PROXY:"1"}
   const inbox=new Map()
   const {app,db}=await createApp({env,staticFiles:false,worker:false,mailDelivery:async(_,msg)=>{
@@ -17,8 +17,9 @@ test("未配邮件即可注册，开启邮箱注册强制校验，关闭后邮�
   const owner=await admin(app)
   const {request}=await browser(app)
   assert.deepEqual(await request("account/auth-options"),{mail:false,emailRegistration:false,providers:[]})
-  await request("account/register",{handle:"NoMailRequired",password:random()})
-  assert.deepEqual(await request("account/email"),{email:null,passwordSet:true})
+  await request("account/register",{handle:"NoMailRequired",password:random()},403)
+  await request("account/email",undefined,401)
+  assert.equal((await db.rows("SELECT member_id FROM members")).length,0)
   assert.equal(inbox.size,0)
   const config=await authSettings(db,env)
   config.emailRegistration=true
@@ -40,9 +41,10 @@ test("未配邮件即可注册，开启邮箱注册强制校验，关闭后邮�
   await plain("account/email/request",{purpose:"register",email:"other@qa.example"},409)
   assert.equal(inbox.size,1)
   const plainLogin={handle:"SimpleAccount",password:random()}
-  await plain("account/register",{...plainLogin,email:address,code:"000000"},400)
-  await plain("account/register",plainLogin)
-  assert.deepEqual(await plain("account/email"),{email:null,passwordSet:true})
+  await plain("account/register",{...plainLogin,email:address,code:"000000"},403)
+  await plain("account/register",plainLogin,403)
+  await plain("account/login",login)
+  assert.deepEqual(await plain("account/email"),{email:address,passwordSet:true})
   const {request:mailLogin}=await browser(app)
   await mailLogin("account/email/request",{purpose:"login",email:address})
   await mailLogin("account/email/login",{email:address,code:inbox.get(address)})
@@ -56,7 +58,7 @@ test("未配邮件即可注册，开启邮箱注册强制校验，关闭后邮�
   const {request:protectedUser}=await browser(app)
   const blocked=await protectedUser("account/register",{handle:"ProtectedAccount",password:random()},403)
   assert.match(blocked.error,/人机验证/)
-  assert.equal((await db.rows("SELECT * FROM members")).length,3)
+  assert.equal((await db.rows("SELECT * FROM members")).length,1)
 })
 
 test("旧版认证配置按邮件状态迁移，旧后台保存其他设置不会覆盖已明确关闭的邮箱注册",async t=>{
@@ -144,7 +146,7 @@ test("邮件发送期间关闭 SMTP 会撤销验证码，旧的发码请求不�
     await owner("ops/auth",config)
   }finally{done.resolve()}
   await pending
-  await request("account/register",{handle:"TestReader",password:random(),email:address,code:message.text.match(/\b\d{6}\b/)[0]},400)
+  await request("account/register",{handle:"TestReader",password:random(),email:address,code:message.text.match(/\b\d{6}\b/)[0]},403)
   assert.equal((await db.rows("SELECT * FROM members")).length,0)
 })
 

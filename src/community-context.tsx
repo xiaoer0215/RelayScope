@@ -7,7 +7,7 @@ import {createPortal} from "react-dom"
 import {ArrowUpRight,BadgeCheck,Star,Globe2,ShieldAlert,X} from "lucide-react"
 import {get,messageFor,post,RequestError,sessionEvents,sessionInfo} from "./api"
 import {emptyEngagement,type AccountData,type DirectoryStats,type MessageSummary} from "./community"
-import {formatCount,providers,type Provider} from "./data"
+import {byId,formatCount,providers,type Provider} from "./data"
 import {currentRoute,useApp} from "./state"
 import {checkRevision as catalogRevision} from "./verification"
 import {siteTieBreak} from "./ranking"
@@ -50,22 +50,25 @@ function useCommunityState(){
     if(!member)return
     const controller=new AbortController()
     let checking=false
-    async function checkInbox(){
+    async function checkAccount(){
       if(checking||document.hidden)return
       checking=true
       const key=sequence.current
       try{
-        const latest=await get<MessageSummary&{member:string}>("account/messages/summary",controller.signal)
+        const latest=await get<MessageSummary&{member:string,favorites:AccountData["favorites"]}>("account/summary",controller.signal)
         if(controller.signal.aborted||key!==sequence.current)return
         const last=account?.messageSummary
-        if(latest.member!==member||latest.total!==last?.total||latest.unread.messages!==last.unread.messages||latest.unread.support!==last.unread.support)await refresh()
+        const saved=account?.favorites
+        const favoritesChanged=latest.favorites.length!==saved?.length||latest.favorites.some((item,index)=>
+          item.service!==saved[index].service||item.domain!==saved[index].domain||item.savedAt!==saved[index].savedAt)
+        if(latest.member!==member||favoritesChanged||latest.total!==last?.total||latest.unread.messages!==last.unread.messages||latest.unread.support!==last.unread.support)await refresh()
       }catch(error){
         if(!controller.signal.aborted&&error instanceof RequestError&&error.status===401)await refresh()
       }finally{checking=false}
     }
-    const timer=window.setInterval(()=>void checkInbox(),30000)
+    const timer=window.setInterval(()=>void checkAccount(),30000)
     return ()=>{controller.abort();window.clearInterval(timer)}
-  },[member,account?.messageSummary,refresh])
+  },[member,account?.messageSummary,account?.favorites,refresh])
   const refreshStats=useCallback(async()=>{
     const key=++statsKey.current
     try{
@@ -94,7 +97,10 @@ function useCommunityState(){
       void refreshStats()
     }
     const timer=window.setInterval(()=>{if(!document.hidden)void refreshStats()},90000)
-    const changed=()=>{void refresh()}
+    const changed=(event:MessageEvent)=>{
+      if(event.data==="changed")setAccount(undefined)
+      void refresh()
+    }
     const restored=(event:PageTransitionEvent)=>{if(event.persisted)update()}
     sessionEvents?.addEventListener("message",changed)
     window.addEventListener("pageshow",restored)
@@ -117,7 +123,11 @@ function useCommunityState(){
   const heatRanks=useMemo(()=>new Map(providers.filter(p=>(stats[p.id]?.heat??0)>0&&!stats[p.id]?.dishonest)
     .sort((a,b)=>stats[b.id].heat-stats[a.id].heat||siteTieBreak(a,b))
     .slice(0,5).map((p,i)=>[p.id,i+1])),[stats,catalogRevision])
-  return {account,accountError,refresh,stats,heatRanks,refreshStats,statsReady:stats!==pendingStats,statsError,visit}
+  const favorites=useMemo(()=>account?.favorites?.flatMap(item=>{
+    const provider=byId(item.service)
+    return provider?.domain===item.domain?[provider]:[]
+  })??[],[account?.favorites,catalogRevision])
+  return {account,accountError,favorites,refresh,stats,heatRanks,refreshStats,statsReady:stats!==pendingStats,statsError,visit}
 }
 const Community=createContext<ReturnType<typeof useCommunityState>|null>(null)
 export function CommunityProvider({children}:{children:ReactNode}){
@@ -175,7 +185,7 @@ export function Heat({p,label=false}:{p:Provider,label?:boolean}){
   const rank=heatRanks.get(p.id)
   const hint=tr("热度由独立访问、主动探测、公开验真与星级评价共同计算。")
   return <span data-dishonest={dishonest} data-heat-rank={rank} className="heat-count" title={dishonest?tr("不诚信服务商"):hint}>
-    <HeatFlame/>{label?(dishonest?tr("黑热度"):tr("热度 ")):""}<bdi dir="ltr">{statsReady?formatCount(heat):"—"}</bdi>
+    <HeatFlame/>{label&&<span className="heat-label">{dishonest?tr("黑热度"):tr("热度 ")}</span>}<bdi dir="ltr">{statsReady?formatCount(heat):"—"}</bdi>
   </span>
 }
 export function StarsSummary({p,label=false}:{p:Provider,label?:boolean}){
@@ -183,7 +193,7 @@ export function StarsSummary({p,label=false}:{p:Provider,label?:boolean}){
   const {statsReady,statsError}=useCommunity()
   if(!statsReady||statsError)return <span className="stars-summary none"><Star size={14}/>—</span>
   return <span className={"stars-summary"+(reviews?"":" none")} title={reviews?reviews+tr(" 条评价，满分 5 星"):tr("还没有用户评价")}>
-    <Star size={14} fill={reviews?"currentColor":"none"}/>{rating===null?tr("暂无"):rating.toFixed(1)}{label&&" · "+reviews+tr(" 条评价")}</span>
+    <Star size={14} fill={reviews?"currentColor":"none"}/>{rating===null?tr("暂无"):rating.toFixed(1)}{label&&<span className="rating-count">· {reviews}{tr(" 条评价")}</span>}</span>
 }
 export function Official({p,children,primary=false,contact}:{p:Provider,children?:ReactNode,primary?:boolean,contact?:ContactKind}){
   const {visit}=useCommunity(),{notify}=useApp()

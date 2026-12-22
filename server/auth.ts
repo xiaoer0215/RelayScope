@@ -72,13 +72,32 @@ export function requireCollector(req:FastifyRequest,env:NodeJS.ProcessEnv){
   if(key.length<32||!matchText(req.headers.authorization??"","Bearer "+key))throw new AppError(401,"采样源未授权")
 }
 
-export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
+export function installationPolicy(env:NodeJS.ProcessEnv){
   const remote=!!env.HOST&&!["127.0.0.1","localhost","::1"].includes(env.HOST)
   const setupCode=secret(env,"OPS_SETUP_CODE")
   const sessionSecret=secret(env,"SESSION_SECRET")
   const secure=env.PUBLIC_ORIGIN?.startsWith("https://")??false
   if(remote&&sessionSecret.length<32)throw new Error("非回环部署必须设置足够长的 SESSION_SECRET")
   if(remote&&!secure)throw new Error("正式部署必须配置 HTTPS 的 PUBLIC_ORIGIN")
+  const needsCode=remote||!!setupCode
+  function authorize(req:FastifyRequest,code?:string){
+    const local=["127.0.0.1","::1","::ffff:127.0.0.1"].includes(req.ip)
+    if((needsCode||!local)&&(setupCode.length<20||!matchText(code??"",setupCode)))throw new AppError(403,"初始化授权码无效")
+  }
+  return {needsCode,validCode:setupCode.length>=20&&setupCode.length<=250,sessionSecret,secure,authorize}
+}
+
+export async function createOwner(db:Database,login:string,password:string){
+  const salt=freshId()
+  const hash=(await derive(password,salt)).toString("hex")
+  await db.transaction(async tx=>{
+    await tx.run("INSERT INTO operators(slot,login_name,password_hash,created_at) VALUES(1,?,?,?)",[login,salt+"."+hash,Date.now()])
+    await recordChange(tx,login,"创建管理账号","工作台","完成首次初始化")
+  })
+}
+
+export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
+  const {needsCode,sessionSecret,secure,authorize}=installationPolicy(env)
   await app.register(limiter,{max:200,timeWindow:"1 minute"})
   await app.register(cookie)
   await app.register(session,{secret:sessionSecret||freshId(),cookieName:"rs_session",cookie:{httpOnly:true,secure,sameSite:"strict",path:"/",maxAge:8*3600000},
@@ -89,20 +108,14 @@ export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.Pro
   const state=async(req:FastifyRequest,reply:FastifyReply)=>{
     const active=await resolveAccess(db,req)
     return {loggedIn:!!active,login:active?.actor??"",access:active?.access,memberId:req.session.memberId??null,
-      initialized:await initialized(),needsCode:remote||!!setupCode,csrf:reply.generateCsrf()}
+      initialized:await initialized(),needsCode,csrf:reply.generateCsrf()}
   }
   app.get("/api/v1/session",{config:rate(60)},state)
   app.post("/api/v1/session/setup",{config:rate(6,300000),onRequest:app.csrfProtection},async(req,reply)=>{
     if(await initialized())throw new AppError(409,"工作台已初始化，请登录")
     const data=loginInput.parse(req.body)
-    const local=["127.0.0.1","::1","::ffff:127.0.0.1"].includes(req.ip)
-    if((remote||!!setupCode||!local)&&(setupCode.length<20||!matchText(data.code??"",setupCode)))throw new AppError(403,"初始化授权码无效")
-    const salt=freshId()
-    const hash=(await derive(data.password,salt)).toString("hex")
-    await db.transaction(async tx=>{
-      await tx.run("INSERT INTO operators(slot,login_name,password_hash,created_at) VALUES(1,?,?,?)",[data.login,salt+"."+hash,Date.now()])
-      await recordChange(tx,data.login,"创建管理账号","工作台","完成首次初始化")
-    })
+    authorize(req,data.code)
+    await createOwner(db,data.login,data.password)
     await req.session.regenerate(["viewerId","memberId","memberEpoch"])
     req.session.operator=data.login
     return state(req,reply)

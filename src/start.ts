@@ -2,7 +2,9 @@ import {initializeLanguage} from "./i18n"
 
 async function boot(){
   try{
-    if(await initializeLanguage())await import("./main")
+    if(!await initializeLanguage())return
+    if(document.getElementById("root")?.hasAttribute("data-install"))await import("./install")
+    else await import("./main")
   }catch(error){
     console.error("Application startup failed",error instanceof Error?error.name:"Error")
     const button=document.createElement("button")

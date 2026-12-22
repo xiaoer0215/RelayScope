@@ -1,8 +1,8 @@
 import {tr,localizedBankLabel} from "./i18n"
 import {DrawingPanel,ToolReport,UsageReport} from "./usage-report"
-import {auditFindings,injectionNote,outputLimitWarning,prefixMessage,problemName,scoreLabel,tokenizerNote} from "./report-findings"
+import {auditFindings,injectionNote,toolConclusion,outputLimitWarning,prefixMessage,problemName,scoreLabel,tokenizerNote} from "./report-findings"
 import {ChartNoAxesColumn,ChevronDown,ChevronRight,ExternalLink,ListChecks,ArrowRight,CheckCircle2,CircleHelp,ShieldAlert,TriangleAlert,FlaskConical,Clock3,Hash,Layers3} from "lucide-react"
-import {sectionNames,channelCalculation} from "./chanshui-score"
+import {sectionNames,channelCalculation,injectionBand} from "./chanshui-score"
 import {chanshuiRules} from "./chanshui-family"
 import {timestamp} from "./api"
 import {models,protocols} from "./data"
@@ -37,9 +37,7 @@ export function CompactScore({report}:{report:Summary}){
 export function Rating({report}:{report:CheckBrief}){
   return <span className="rating"><b title={summaryScore(report)}>{scoreText(report.score)}</b><VerdictTag verdict={report.verdict}/></span>
 }
-function ChannelFormula({report}:{report:CheckResult}){
-  const calculation=channelCalculation(report.details)
-  if(!calculation)return null
+function ChannelFormula({calculation}:{calculation:NonNullable<ReturnType<typeof channelCalculation>>}){
   const {items,totalWeight}=calculation
   const source="https://github.com/kiss-kedaya/chanshui/blob/"+chanshuiRules+"/internal/"
   return <details className="channel-formula">
@@ -95,6 +93,10 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
   const findings=auditFindings(report)
   const observationsOnly=identity&&report.score===100&&!e.partial
   const scored=d.items.filter(item=>item.max>0)
+  const calculation=identity?channelCalculation(d):undefined
+  const losses=calculation?.items.filter(item=>item.points<item.max)??[]
+  const extra=e.injection?.state==="measured"?e.injection.tokens:undefined
+  const band=extra!==undefined&&Number.isSafeInteger(extra)&&extra>=0?injectionBand(extra):undefined
   const allFull=observationsOnly&&scored.length>0&&scored.every(item=>item.points===item.max)&&scored.reduce((sum,item)=>sum+item.points,0)===100
   const partial=e.usage&&(e.usage.completeRequests??e.usage.reportedRequests)<e.usage.totalRequests
   const rejected=shortage?.samples.find(s=>!s.usable&&s.error)
@@ -152,6 +154,18 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
         <div className="score-lines">{scored.map(item=><div className="point-row" key={item.name} data-lost={item.points<item.max}>
           <strong>{tr(item.name)}</strong><span className="score-meter"><i style={{width:Math.max(0,Math.min(100,item.points/item.max*100))+"%"}}/></span>
           <span><b>{item.points}</b> / {item.max}</span></div>)}</div>
+        {losses.length>0&&<div className="score-deductions">
+          {losses.map(item=>{
+            const measured=item.key==="injection"&&band&&band.points===item.rawPoints&&item.rawMax===10
+            const range=measured?token(band.min)+(Number.isFinite(band.max)?"–"+token(band.max):"+"):""
+            return <div key={item.key}>
+              <strong>{tr(item.name)} · {tr("扣 {{points}} 分",{points:item.max-item.points})}</strong>
+              {measured?<><p>{tr("估计额外输入约 {{count}} Token。",{count:token(extra)})} {tr("对应 {{range}} Token 档，原始分 {{raw}}，加权后取整为 {{weighted}}。",{range,raw:item.rawPoints+"/10",weighted:item.points+"/"+item.max})}</p>
+                <p>{tr("输入用量取决于网关的处理和计数方式，仅凭这项估算无法判断模型是否被替换。")}</p></>:
+                <p>{item.key==="injection"&&e.injection?injectionNote(e.injection):item.note?tr(item.note):item.key==="tools"&&e.toolCheck?toolConclusion(e.toolCheck):tr("计入总分")+" "+item.points+" / "+item.max}</p>}
+            </div>
+          })}
+        </div>}
         {provisional?<div className="provisional-formula">
           <bdi dir="ltr">{provisional.earned} / {provisional.possible} × 100 ≈ {rawScore}{rawScore!==report.score&&<><ArrowRight size={14}/>{report.score}</>}</bdi>
           <span>{tr("按有效计分项折算，四舍五入。证据不足时最高 {{cap}} 分。",{cap:provisional.cap})}</span>
@@ -165,7 +179,7 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
           <p>{tr("本次只有数值指纹计分。{{weight}} 是目标型号在候选中的相对权重，与得分分开计算。",{weight:weight(e.numeric.targetWeight)})}</p>
           <p>{tr("至少 3 组有效回复。其他候选权重达到 99.9% 或检测到回放特征时，指纹项计零分。满分不证明型号。")}</p>
         </div>:null}
-        {identity&&<ChannelFormula report={report}/>}
+        {calculation&&<ChannelFormula calculation={calculation}/>}
         {reportVersion.startsWith("RS-ID ")&&reportVersion!==version?<p className="report-caption historical-score">{tr("本报告保留 {{original}} 的评分。再次验真将采用 {{current}}。",{original:reportVersion,current:version})}</p>:null}
         {identity&&((e.numeric&&!shortage)||!!e.calls?.length)&&<div className="evidence-links">
           {e.numeric&&!shortage&&<button type="button" aria-controls="numeric-samples" onClick={()=>inspectDetails("numeric-samples")}><ListChecks size={15}/>{tr("查看采样质量")}<ChevronRight size={13}/></button>}
@@ -198,7 +212,7 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
       {e.injection.state==="failed"&&<p className="lab-help">{tr("采样失败，本项得 0 分。无法据此判断是否存在额外输入。")}</p>}
       {e.injection.state==="measured"&&<p className="lab-help">{e.injection.method==="cache"&&e.injection.nominal!==undefined&&e.injection.threshold!==undefined?
         tr("缓存基准 {{nominal}} Token，首次命中时输入 {{threshold}} Token。该差值用于估算，网关的缓存规则可能影响结果。",{nominal:e.injection.nominal,threshold:e.injection.threshold}):
-        tr(e.injection.method==="linear"?"按长短请求的输入差值估算。":"按缓存阈值与输入用量估算。")}</p>}
+        tr(e.injection.method==="cache"?"按缓存阈值与输入用量估算。":"按长短请求的输入差值估算。")}</p>}
     </section>}
     {e.toolCheck&&<ToolReport value={e.toolCheck}/>}
     {e.pelican&&<DrawingPanel drawing={e.pelican}/>}

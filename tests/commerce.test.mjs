@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {randomUUID} from "node:crypto"
 import {admin,browser,instance,member} from "./support.mjs"
-import {newestPrices} from "../src/market-prices.ts"
+import {newestModels,newestPrices} from "../src/market-prices.ts"
 import {afterSalesSupport,groupPrice,savingsPercent,exchangeSnapshot,priceComparison,priceAmounts,emptyCommerce} from "../src/commerce.ts"
 import {createPriceLookup} from "../server/price-terms.ts"
 import {recognize} from "../server/detect.ts"
@@ -112,6 +112,22 @@ test("市场价只比较同型号，按同行去重取最低分组和中位数�
   assert.deepEqual(peerPrices(self,all,[m],{} )({model:m,ratio:.25}),{peers:3,cheaper:["a","b"],saving:50})
   assert.equal(compare({model:m,ratio:null}),undefined)
   assert.equal(compare({model:{id:"missing"},ratio:.5}),undefined)
+})
+
+test("Claude 同型号按原始分组倍率分档，边界包含，档间、超范围和低于起点不混入",async()=>{
+  const {peerPrices}=await import("../src/market-prices.ts")
+  const model={id:"claude-test",brand:"claude",price:{input:2,output:5}}
+  const site=(id,ratios)=>({id,domain:id+".example",groups:ratios.map((ratio,i)=>({id:"g"+i,ratio,models:[model]}))})
+  const self=site("self",[])
+  const peers=[site("a",[.01,.5,.75,1.4,1.8,3]),site("b",[.5,1.4,3]),site("gap",[0,.005,.5001,.74,1.41,1.79,3.01])]
+  const compare=peerPrices(self,peers,[model],{a:2,b:2,gap:2},2)
+  for(const [a,b] of [[.01,.5],[.75,1.4],[1.8,3]]){
+    assert.deepEqual(compare({model,ratio:a})?.cheaper,["b"])
+    assert.deepEqual(compare({model,ratio:b})?.cheaper,[])
+    assert.equal(compare({model,ratio:(a+b)/2})?.saving,0)
+    assert.equal(compare({model,ratio:a})?.peers,2)
+  }
+  for(const ratio of [0,.005,.501,.749,1.401,1.799,3.01])assert.equal(compare({model,ratio}),undefined)
 })
 
 test("充值比例快照隔离旧域名和过期报价，人工设置优先，下架立即失效",async t=>{
@@ -308,4 +324,14 @@ test("报价按发布日期、型号数字版本排序，同款分组相邻，�
   const rows=list.map((name,i)=>({name,model:{vendor:name.split(/[- ]/)[0],releasedOn:i>6?"2026-10-0"+(i-6):undefined},group:"g"+i}))
   assert.deepEqual(newestPrices(rows).map(row=>row.name),["Other","Future","Claude Opus 5.5","Claude Opus 5.5","Claude Opus 5","Claude Opus 4.8","GPT-6.3","GPT-5.10","GPT-5.9"])
   assert.deepEqual(rows.map(row=>row.name),list)
+})
+
+test("型号展示优先使用人工日期，公开日期只匹配具体厂商和请求标识",()=>{
+  const base={vendor:"OpenAI",brand:"openai",alias:"gpt-6.3-astra",name:"GPT-6.3 Astra"}
+  const custom={...base,name:"Custom",releasedOn:"2020-01-01"}
+  const unknown={...base,name:"Other",brand:"other"}
+  const list=[unknown,custom,base]
+  assert.deepEqual(newestModels(list,model=>model),[base,custom,unknown])
+  assert.deepEqual(newestPrices(list.map(model=>({model,name:model.name,group:"g"}))).map(row=>row.model),[base,custom,unknown])
+  assert.equal(base.releasedOn,undefined)
 })

@@ -7,6 +7,7 @@ import {dedicatedTokenInput,submitToken} from "./probe/application-token.ts"
 import {registerDetection} from "./detect.ts"
 import {cacheDirectoryMetadata} from "./directory-cache.ts"
 import {recordApprovedSelections} from "./directory-models.ts"
+import {matchCatalogEntries} from "./directory-profile.ts"
 import {registerOwnership,moderation,updateOwnership} from "./ownership.ts"
 import {safeContent} from "./text.ts"
 import {requireMember} from "./members.ts"
@@ -33,6 +34,10 @@ import {appVersion} from "../src/version.ts"
 
 const review=z.object({id:z.uuid(),approved:z.boolean(),contacts:publicContacts.optional(),commerce:commerce.optional(),note:z.string().trim().max(240),groups:z.array(group).min(1).max(40).optional()}).strict()
 const publication=z.object({id:z.string().min(1).max(70),published:z.boolean()}).strict()
+const modelEdit=modelInput.extend({
+  releasedOn:modelInput.shape.releasedOn.nullable(),
+  priceRevision:z.number().int().nonnegative().optional()
+})
 const serviceFrom=(data:Submission)=>serviceInput.parse({
   id:"s-"+data.id.slice(0,12),revision:0,active:true,name:data.name,contacts:data.contacts,commerce:data.commerce,domain:data.domain,color:"#4771c6",area:"待补充",
   summary:data.summary,intro:data.summary,notice:"具体接入要求与可用范围请向服务商确认。",announcements:data.detected?.announcements,registration:"官网注册",
@@ -79,7 +84,7 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
   const protect={onRequest:app.csrfProtection}
   const detect=registerDetection(app,db,env)
   registerSchedule(app,db)
-  registerModelPrices(app,db,env.DATA_MODE==="demo")
+  const parseModel=registerModelPrices(app,db,env.DATA_MODE==="demo")
   registerOwnership(app,db,env)
   app.post("/api/v1/applications",{...protect,config:rate(8,300000)},async req=>{
     const member=req.session.memberId?(await requireMember(db,req)).member_id:undefined
@@ -188,30 +193,43 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
   })
   app.post("/api/v1/ops/models",protect,async req=>{
     const actor=operator(req)
-    const model=modelInput.parse(req.body)
+    const model=await parseModel(req.body)
     return db.transaction(async tx=>{
+      if(tx.driver==="mysql")await tx.rows("SELECT config_id FROM app_config WHERE config_id=1 FOR UPDATE")
       const known=await getModels(tx)
       if(known.some(m=>m.id===model.id||m.alias.toLowerCase()===model.alias.toLowerCase())||(await getSuites(tx,known)).some(plan=>plan.aliases?.some(a=>a.toLowerCase()===model.alias.toLowerCase())))throw new AppError(409,"型号标识或请求名称已存在")
       await tx.run("INSERT INTO catalog_models(model_id,position_num,profile) VALUES(?,?,?)",[model.id,known.length,JSON.stringify(model)])
       await tx.run("INSERT INTO verification_suites(model_id,version_num,created_at,profile) VALUES(?,?,?,?)",[model.id,1,Date.now(),JSON.stringify(defaultSuite(model))])
+      await matchCatalogEntries(tx,model.id)
       await recordChange(tx,actor,"收录新型号",model.id,model.name+" · "+model.alias,true)
+      if(model.officialPrice)await recordChange(tx,actor,"导入官方报价",model.id,"models.dev · USD / 1M · "+model.officialPrice.input+" / "+model.officialPrice.output)
       return model
     })
   })
   app.post("/api/v1/ops/models/edit",protect,async req=>{
     const actor=operator(req)
-    const model=modelInput.parse(req.body)
+    const {releasedOn,priceRevision,...model}=modelEdit.parse(req.body)
     return db.transaction(async tx=>{
+      if(tx.driver==="mysql")await tx.rows("SELECT config_id FROM app_config WHERE config_id=1 FOR UPDATE")
       const [row]=await tx.rows<{profile:string}>("SELECT profile FROM catalog_models WHERE model_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[model.id])
       if(!row)throw new AppError(404,"型号不存在")
       const previous=JSON.parse(row.profile) as Model
-      const duplicate=await tx.rows<{model_id:string,profile:string}>("SELECT model_id,profile FROM catalog_models WHERE model_id<>?",[model.id])
-      if(duplicate.some(item=>{
-        const candidate=JSON.parse(item.profile) as Model
-        return candidate.alias.toLowerCase()===model.alias.toLowerCase()
-      }))throw new AppError(409,"请求名称已被其他型号使用")
-      const updated={...previous,...model}
+      const alias=model.alias.toLowerCase()
+      const others=(await getModels(tx)).filter(item=>item.id!==model.id)
+      if(others.some(item=>item.alias.toLowerCase()===alias)||(await getSuites(tx,others)).some(suite=>suite.aliases?.some(value=>value.toLowerCase()===alias)))
+        throw new AppError(409,"请求名称已被其他型号使用")
+      const updated:Model={...previous,...model}
+      const identityChanged=previous.alias!==model.alias||previous.brand!==model.brand
+      const dateChanged=releasedOn!==undefined&&releasedOn!==(previous.releasedOn??null)
+      if(dateChanged||identityChanged){
+        if(priceRevision!==undefined&&priceRevision!==(previous.priceRevision??0))throw new AppError(409,"价格已更新，请刷新后重试")
+        updated.priceRevision=(previous.priceRevision??0)+1
+      }
+      if(releasedOn===null)delete updated.releasedOn
+      else if(releasedOn)updated.releasedOn=releasedOn
+      if(identityChanged&&updated.officialPrice?.source==="models.dev")delete updated.officialPrice
       await tx.run("UPDATE catalog_models SET profile=? WHERE model_id=?",[JSON.stringify(updated),model.id])
+      if(identityChanged||previous.name!==model.name)await matchCatalogEntries(tx,model.id)
       await recordChange(tx,actor,"编辑型号",model.id,model.name+" · "+model.alias,true)
       return updated
     })
@@ -220,8 +238,13 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
     const actor=operator(req)
     const input=z.object({id:shortId}).strict().parse(req.body)
     return db.transaction(async tx=>{
+      if(tx.driver==="mysql")await tx.rows("SELECT config_id FROM app_config WHERE config_id=1 FOR UPDATE")
       const [row]=await tx.rows<{profile:string}>("SELECT profile FROM catalog_models WHERE model_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[input.id])
       if(!row)throw new AppError(404,"型号不存在")
+      const groups=await tx.rows<{profile:string}>("SELECT profile FROM service_groups WHERE profile LIKE ?",['%"'+input.id+'"%'])
+      const listings=await tx.rows<{profile:string}>("SELECT profile FROM services WHERE profile LIKE ?",['%"'+input.id+'"%'])
+      if(groups.some(item=>JSON.parse(item.profile).modelIds?.includes(input.id))||listings.some(item=>JSON.parse(item.profile).listing?.modelIds?.includes(input.id)))
+        throw new AppError(409,"该型号仍在服务商目录中，请先解除关联")
       const refs=await tx.rows<{n:number}>(
         "SELECT (SELECT COUNT(*) FROM model_checks WHERE model_id=?)+(SELECT COUNT(*) FROM measurements WHERE model_id=?)+(SELECT COUNT(*) FROM private_runs WHERE model_id=?)+(SELECT COUNT(*) FROM supplier_consent WHERE model_id=?)+(SELECT COUNT(*) FROM target_history WHERE model_id=?) AS n",
         [input.id,input.id,input.id,input.id,input.id])
@@ -288,6 +311,7 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       const data=JSON.stringify(suite)
       if(Buffer.byteLength(data)>60000)throw new AppError(400,"题库过大，请缩短提示内容")
       await tx.run("INSERT INTO verification_suites(model_id,version_num,created_at,profile) VALUES(?,?,?,?)",[suite.model,suite.number,Date.now(),data])
+      if(suite.aliases?.some(alias=>!current.suite.aliases?.includes(alias)))await matchCatalogEntries(tx,suite.model)
       await recordChange(tx,actor,"发布验真方案",suite.model,suite.label+" v"+suite.number+" · "+(suite.enabled?"启用":"暂停"),true)
       return suite
     })

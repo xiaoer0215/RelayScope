@@ -21,6 +21,7 @@ import {Link,urlFor,useApp} from "./state"
 import {SearchBox} from "./pages"
 import {Pager,PerPage} from "./pagination"
 import {NoResults} from "./shared"
+import {SignIn} from "./sign-in"
 import {ModelIcon,SiteMark} from "./visuals"
 import {Button} from "./ui/button"
 import {NativeSelect} from "./ui/native-select"
@@ -79,6 +80,12 @@ function ModelOptions(){
   const options=models.filter(m=>m.brand===r.family)
   if(options.length<2)return null
   return <div role="group" aria-label={tr("按具体型号筛选")} className="model-options">
+    <div className="compact-variant">
+      <NativeSelect aria-label={tr("按具体型号筛选")} value={r.variant} onChange={event=>patch({variant:event.target.value})}>
+        <option value="">{tr("全部型号")}</option>
+        {options.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+      </NativeSelect>
+    </div>
     <span>{tr("型号")}</span>
     <button aria-pressed={!r.variant} onClick={()=>patch({variant:""})}>{tr("全部")}</button>
     {options.map(m=><button key={m.id} aria-pressed={r.variant===m.id} onClick={()=>patch({variant:r.variant===m.id?"":m.id})}>{m.name}</button>)}
@@ -152,8 +159,8 @@ function ModelStack({item,path}:{item:SiteMatch,path:string}){
   return <Link role="cell" className="models-brief" to={path} title={all.map(m=>m.family).join("、")}>
     <span>{count?tr("支持 {{n}} 款模型",{n:count}):tr("待补充")}</span>
     {!!all.length&&<span className="model-families">
-      {all.slice(0,4).map(m=><span key={m.brand} title={m.family}><ModelIcon model={m} size={15}/></span>)}
-      {all.length>4&&<small>+{all.length-4}</small>}
+      {all.slice(0,3).map(m=><span key={m.brand} title={m.family}><ModelIcon model={m} size={15}/></span>)}
+      {all.length>3&&<small>+{all.length-3}</small>}
     </span>}
   </Link>
 }
@@ -166,7 +173,7 @@ function AfterSales({terms}:{terms?:Commerce}){
       const description=label+" · "+tr(supportText[level])
       return <span key={key} title={description} data-level={level}>
         {label}<span className="sr-only">{tr(supportText[level])}</span>
-        <b aria-hidden="true">{level==="yes"?<Check size={14}/>:level==="no"?<X size={14}/>:"◐"}</b>
+        <b aria-hidden="true">{level==="no"?<X size={14}/>:<Check size={14}/>}</b>
       </span>
     })}
   </div>
@@ -269,17 +276,19 @@ function FurtherReading(){
 }
 
 export function Directory(){
-  const {r,stars,patch,go}=useApp()
+  const {r,patch,go}=useApp()
   const home=r.page==="home"
   const saved=r.page==="saved"
-  const {stats}=useCommunity()
+  const {stats,account,accountError,favorites}=useCommunity()
   const generation=useSyncExternalStore(onWebChange,()=>monitorRevision)
-  const matches=useMemo(()=>catalogResults(r,saved?stars.flatMap(id=>byId(id)??[]):providers,stats,Date.now(),home||r.page==="providers"),[r,saved,stars,stats,home,generation,catalogRevision])
+  const matches=useMemo(()=>catalogResults(r,saved?favorites:providers,stats,Date.now(),home||r.page==="providers"),[r,saved,favorites,stats,home,generation,catalogRevision])
   const info=paginate(matches,r.num,r.size)
   const more=urlFor({...r,page:"providers",num:1,size:50}).slice(2)
-  if(saved&&!stars.length)return <section className="wrap page">
+  if(saved&&!account&&!accountError)return <section className="wrap page" role="status">{tr("正在读取账号…")}</section>
+  if(saved&&!account?.member)return <SignIn next="account/favorites"/>
+  if(saved&&!favorites.length)return <section className="wrap page">
     <h1>{tr("我的收藏")}</h1>
-    <NoResults title={tr("还没有收藏服务商")} description={tr("在服务商详情页点击收藏，常用服务商就会出现在这里。收藏保存在当前浏览器。")} action={tr("浏览服务商")} reset={()=>go("#/providers")}/>
+    <NoResults title={tr("还没有收藏服务商")} description={tr("在服务商详情页点击收藏，即可在登录同一账号的设备上查看。")} action={tr("浏览服务商")} reset={()=>go("#/providers")}/>
   </section>
   return <>
     {home?<SearchBand/>:<div className="wrap">
@@ -301,8 +310,13 @@ export function Directory(){
         </div>
       </header>
       <div className="bench-tools">
-        <span className="mobile-period">{tr("近 24 小时 · 每格 1 小时")}</span>
         <FamilyFilter/>
+        <div className="compact-family">
+          <NativeSelect aria-label={tr("按模型系列筛选")} value={r.family} onChange={e=>patch({family:e.target.value as Query["family"],variant:""})}>
+            <option value="">{tr("全部模型")}</option>
+            {families.map(m=><option key={m.brand} value={m.brand}>{m.family}</option>)}
+          </NativeSelect>
+        </div>
         <div className="view-controls">
           <Filters/>
           <NativeSelect aria-label={tr("服务商排序")} value={r.metric||r.order} onChange={e=>{
@@ -323,6 +337,7 @@ export function Directory(){
       </div>
       <ModelOptions/>
       <ActiveFilters/>
+      <span className="mobile-period">{tr("近 24 小时 · 每格 1 小时")}</span>
       {info.total>0?<><div data-directory="services" className={"bench-table "+r.target} role="table" aria-label={tr("服务商表现")}>
         <OverviewHeader/>
         {info.rows.map((item,i)=><BenchLine key={item.p.id} item={item} position={!saved&&!r.reverse&&(r.metric||r.order==="default"||r.order==="heat")?info.first+i+1:undefined}/>)}

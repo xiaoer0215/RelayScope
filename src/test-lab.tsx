@@ -17,6 +17,7 @@ import {ModelIcon} from "./visuals"
 import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
 import {Button} from "./ui/button"
+import {reportProvider} from "./report-provider"
 import {detectorsFor,detectorDescriptions} from "./detection"
 import {Duration,VerificationProgressPanel} from "./verification-progress"
 import {aliasPattern,baseAddress,sameAccess,inferBrand,inferProtocol,protocolSources,selectProtocol,requestDestination,type PlanCatalog,type TestKind,type VerificationProgress,type VerificationJob} from "./endpoint"
@@ -66,7 +67,7 @@ export function TestLab(){
   const plans=catalog?.plans??[]
   const [address,setAddress]=useState(()=>r.site?.simulated?"":r.site?.access??lastTestAddress())
   const [providerName,setProviderName]=useState("")
-  const [permanent,setPermanent]=useState(true)
+  const [share,setShare]=useState(true)
   const [chosen,choose]=useState(()=>r.site&&r.group?r.site.id+"/"+r.group:"")
   const groupHint=address===r.site?.access?group?.protocol:undefined
   const discoveryProtocol=inferProtocol(address,groupHint)
@@ -183,6 +184,11 @@ export function TestLab(){
     if(busy||discovering)return
     if(!base||!validName||!password.current?.value.trim()){notify(tr("请填写有效的接口地址、API Key 和模型 ID。"),"error");return}
     notify("")
+    const publicName=share&&!drawingOnly&&!bindings.length?providerName.trim():""
+    if(publicName&&!reportProvider(publicName)){
+      notify(tr("请填写公开名称或域名，勿包含密钥、路径或联系方式。"),"error")
+      return
+    }
     const progressId=crypto.randomUUID(),controller=new AbortController()
     if(drawingOnly){
       const began=Date.now()
@@ -206,7 +212,7 @@ export function TestLab(){
     }
     control.current=controller;jobId.current=progressId
     const routing={declared,group:groupHint,fallback:selection.fallback}
-    const payload={progressId,...(advanced&&full?{conversation,concurrency:Number(concurrency),timeoutSeconds:timeout?Number(timeout):undefined}:{}),share:true,providerName:providerName.trim()||undefined,permanent,binding:bound?{service:bound.service,group:bound.group}:undefined,pelican,...checks,behavior:behavior.enabled,requestLimit:count,expanded:!fast,tokenizer:useTokenizer,recovery,extension,routing,bankId:plan?.numeric?.bankId??plans[0]?.numeric?.bankId,address,alias:name,protocol,suiteNumber:plan?.number??1,kind,preset:mode==="quick"?undefined:mode,token:password.current.value.trim()}
+    const payload={progressId,...(advanced&&full?{conversation,concurrency:Number(concurrency),timeoutSeconds:timeout?Number(timeout):undefined}:{}),share,providerName:publicName||undefined,binding:share&&bound?{service:bound.service,group:bound.group}:undefined,pelican,...checks,behavior:behavior.enabled,requestLimit:count,expanded:!fast,tokenizer:useTokenizer,recovery,extension,routing,bankId:plan?.numeric?.bankId??plans[0]?.numeric?.bankId,address,alias:name,protocol,suiteNumber:plan?.number??1,kind,preset:mode==="quick"?undefined:mode,token:password.current.value.trim()}
     setProgress({status:"queued",percent:0,completed:0,total:count,requestCount:0,requestTotal:count,protocol,startedAt:Date.now(),currentLabel:"准备检测方案",
       detectors:enabled.map(item=>({id:item.id,label:item.label,status:"waiting",completed:0,total:0}))})
     pending(true);tick(Date.now());setConnectionIssue(false)
@@ -314,16 +320,17 @@ export function TestLab(){
           {advanced&&full&&<small>{tr("并发上限")} {concurrency} · {tr("单次超时（秒）")} {timeout||tr("自动")}</small>}
           {checks.web&&<small>{tr("增加 1 次搜索请求，服务商可能另收联网费用。")}</small>}
         </div>
-        {bindings.length>0&&<label className="group-binding">{tr("关联分组（可选）")}
+        {share&&bindings.length>0&&<label className="group-binding">{tr("关联分组（可选）")}
           <NativeSelect value={bound?.key??""} onChange={e=>choose(e.target.value)}>
             <option value="">{tr("仅关联服务商")}</option>
             {bindings.map(b=><option key={b.key} value={b.key}>{b.label}</option>)}
           </NativeSelect>
           <small>{tr("请按令牌所属分组选择，报告会注明为用户自选。")}</small>
         </label>}
-        {!drawingOnly&&<div className="form-grid two personal-publish-options">
-          <label>{tr("服务商名称（可选）")}<Input value={providerName} maxLength={100} placeholder={tr("用于公开报告展示，不保存接口地址")} onChange={e=>setProviderName(e.target.value)}/></label>
-          <label className="test-agree"><input type="checkbox" checked={permanent} onChange={e=>setPermanent(e.target.checked)}/><span>{tr("永久公开保存")}</span></label>
+        {!drawingOnly&&<div className="personal-publish-options">
+          <small>{tr("完整报告默认永久保存，可在「我的检测」撤回公开。")}</small>
+          <label className="test-agree"><input type="checkbox" checked={share} onChange={e=>setShare(e.target.checked)}/><span>{tr("公开此报告")}</span></label>
+          {share&&!bindings.length&&<label>{tr("服务商名称或公开域名（选填）")}<Input value={providerName} maxLength={100} placeholder={tr("例如 Example AI 或 example.com")} onChange={e=>setProviderName(e.target.value)}/></label>}
         </div>}
         </>}
       </fieldset>
@@ -331,7 +338,7 @@ export function TestLab(){
       {plan&&!plan.enabled&&<p className="form-error">{tr("对应型号已暂停检测。")}</p>}
       <div className="test-run" hidden={busy&&!drawingOnly}>
         <Button type="submit" disabled={busy||discovering||!destination||!plans.length||plan?.enabled===false}><Play/>{tr(drawingOnly?busy?"绘图中…":"开始绘图":full?"开始验真":"开始快测")}</Button>
-        <span aria-live="polite">{destination&&plans.length?<><b>{tr("预计 {{range}} 次请求",{range:drawingOnly?"1":minimum===count?String(count):minimum+"–"+count})}</b><small>{tr("按所选模型计费，失败可能提前结束。")}{!drawingOnly&&" "+tr("完整报告默认永久保存，可在「我的检测」撤回公开。")}</small></>:tr("选定模型后显示请求次数")}</span>
+        <span aria-live="polite">{destination&&plans.length?<><b>{tr("预计 {{range}} 次请求",{range:drawingOnly?"1":minimum===count?String(count):minimum+"–"+count})}</b><small>{tr("按所选模型计费，失败可能提前结束。")}</small></>:tr("选定模型后显示请求次数")}</span>
       </div>
       <div className="private-copy"><h3><LockKeyhole size={15}/>{tr("本站不保存你在此填写的 API Key。")}</h3><p>{tr("仅用于获取模型和本次检测，刷新页面即清除。如有顾虑，请在验真后立即停用或删除该密钥。")}</p></div>
     </form>

@@ -3,15 +3,25 @@ import { Check, ChevronRight, Copy, SearchX, Star } from "lucide-react"
 import { useState } from "react"
 import { type Provider } from "./data"
 import { Link, useApp } from "./state"
+import { authPath, useCommunity } from "./community-context"
+import { useMemberAction } from "./member-forms"
 import { Button } from "./ui/button"
 import { Empty, EmptyTitle, EmptyDescription, EmptyMedia } from "./ui/empty"
 
-export function StarButton({p,label=false}:{p:Provider,label?:boolean}){
-  const {stars,star}=useApp()
-  const saved=stars.includes(p.id)
+export function StarButton({p,label=false,remove=false}:{p:Provider,label?:boolean,remove?:boolean}){
+  const {go}=useApp()
+  const {account,accountError,favorites,refresh}=useCommunity()
+  const {send,busy}=useMemberAction()
+  const saved=favorites.some(site=>site.id===p.id&&site.domain===p.domain)
   const title=(saved?tr("取消收藏 "):tr("收藏 "))+p.name
+  async function toggle(){
+    if(!account?.member){go("#/"+authPath());return}
+    const result=await send("account/favorites",{service:p.id,domain:p.domain,saved:!saved,expectedMember:account.member.id},
+      saved?tr("已取消收藏"):tr("已收藏到当前账号"))
+    if(!result)await refresh()
+  }
   return <Button variant={label?"outline":"ghost"} size={label?"default":"icon"} className="favorite" data-on={saved} aria-pressed={saved} title={title} aria-label={title}
-    onClick={()=>star(p.id)}><Star fill={saved?"currentColor":"none"}/>{label&&(saved?tr("已收藏"):tr("收藏"))}</Button>
+    type="button" disabled={busy||(!account&&!accountError)} onClick={toggle}><Star fill={saved?"currentColor":"none"}/>{label&&(saved?tr(remove?"取消收藏":"已收藏"):tr("收藏"))}</Button>
 }
 export function NoResults({title=tr("没有符合条件的服务商"),description=tr("试试其他关键词或清空筛选。"),action=tr("清空筛选"),reset}:{title?:string,description?:string,action?:string,reset:()=>void}){
   return <Empty className="empty-state"><EmptyMedia variant="icon"><SearchX/></EmptyMedia><EmptyTitle>{title}</EmptyTitle><EmptyDescription>{description}</EmptyDescription><Button variant="outline" onClick={reset}>{action}</Button></Empty>

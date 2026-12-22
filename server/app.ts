@@ -36,6 +36,7 @@ import {openDatabase,type Database} from "./database.ts"
 import {migrate} from "./schema.ts"
 import {configuration,initialize,publicSnapshot,slotOf} from "./repository.ts"
 import {registerManagement} from "./management.ts"
+import {registerUpdates} from "./updates.ts"
 import {registerProbeRoutes} from "./probe/service.ts"
 import {registerConsent} from "./probe/consent.ts"
 import {startWorker} from "./probe/worker.ts"
@@ -73,13 +74,13 @@ function catalogRoutes(app:FastifyInstance,db:Database){
   const pending=new Map<string,Promise<NonNullable<typeof cached>>>()
   app.get("/api/v1/catalog",async(req,reply)=>{
     const {mode,revision}=await configuration(db)
-    const key='"'+["catalog-v12",mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
+    const key='"'+["catalog-v13",mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
     reply.header("ETag",key).header("Cache-Control","private, no-cache")
     if(req.headers["if-none-match"]===key)return reply.code(304).send()
     if(cached?.key!==key){
       let building=pending.get(key)
       if(!building){
-        building=db.transaction(publicSnapshot).then(snapshot=>({key:'"'+["catalog-v12",snapshot.mode,snapshot.revision,snapshot.mode==="demo"?0:snapshot.end-28800000].join("-")+'"',respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")})).finally(()=>pending.delete(key))
+        building=db.transaction(publicSnapshot).then(snapshot=>({key:'"'+["catalog-v13",snapshot.mode,snapshot.revision,snapshot.mode==="demo"?0:snapshot.end-28800000].join("-")+'"',respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")})).finally(()=>pending.delete(key))
         pending.set(key,building)
       }
       cached=await building
@@ -88,7 +89,7 @@ function catalogRoutes(app:FastifyInstance,db:Database){
     return cached.respond(req,reply)
   })
 }
-function security(app:FastifyInstance,env:NodeJS.ProcessEnv){
+export function security(app:FastifyInstance,env:NodeJS.ProcessEnv){
   app.addHook("onRequest",async(req,reply)=>{
     if(req.routeOptions.url!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
     reply.header("X-Frame-Options","DENY").header("X-Content-Type-Options","nosniff")
@@ -114,11 +115,11 @@ function security(app:FastifyInstance,env:NodeJS.ProcessEnv){
   })
   app.addHook("onResponse",async req=>{
     if(!req.body||typeof req.body!=="object")return
-    for(const field of ["token","dedicatedToken","password","username","email","code","cards","prompt","newPassword","usageLog","handling","issue","environment","images","avatar","evidence","registration","materials","mail","providers","turnstile","title","body"])delete (req.body as Record<string,unknown>)[field]
+    for(const field of ["token","dedicatedToken","password","username","email","code","cards","prompt","newPassword","usageLog","handling","issue","environment","images","avatar","evidence","registration","materials","mail","providers","turnstile","title","body","choice","ticket"])delete (req.body as Record<string,unknown>)[field]
   })
 }
 
-export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boolean,worker?:boolean,mailDelivery?:MailDelivery}={}){
+export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boolean,worker?:boolean,mailDelivery?:MailDelivery,initializeOwner?:(db:Database)=>Promise<void>}={}){
   const env:NodeJS.ProcessEnv={HOST:"127.0.0.1",DATA_MODE:"live",...(options.env??process.env)}
   if(env.DATA_MODE!=="live"&&env.DATA_MODE!=="demo")throw Error("DATA_MODE 必须为 demo 或 live")
   if(env.PUBLIC_ORIGIN&&new URL(env.PUBLIC_ORIGIN).origin!==env.PUBLIC_ORIGIN)throw Error("PUBLIC_ORIGIN 只接受域名来源，不含路径或尾部斜线")
@@ -145,9 +146,9 @@ export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boo
     registerConsent(app,db,env)
     registerPelicans(app,db,env)
     registerDirectoryWeb(app,db,env)
-    registerDirectoryJobs(app,db,env,options.worker!==false)
     registerOperatorAccounts(app,db,env)
     registerManagement(app,db,env)
+    registerUpdates(app,db,env)
     registerFingerprints(app,db)
     registerBranding(app,db)
     registerMembers(app,db,env)
@@ -160,6 +161,9 @@ export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boo
     registerOffers(app,db,env)
     registerAnalytics(app,db,env)
     if(options.staticFiles!==false)frontend(app,db,env)
+    // The installer must finish creating the owner before any scheduled requests can start.
+    if(options.initializeOwner)await options.initializeOwner(db)
+    registerDirectoryJobs(app,db,env,options.worker!==false)
     const stop=options.worker!==false&&env.PROBE_WORKER==="1"?startWorker(db,env):undefined
     app.addHook("onClose",async()=>{await stop?.();await db.close()})
     await app.ready()

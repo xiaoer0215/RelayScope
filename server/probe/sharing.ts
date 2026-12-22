@@ -10,10 +10,8 @@ import {AppError,serviceId} from "../validation.ts"
 import {recordChange} from "../repository.ts"
 import {siteHost} from "../../src/ownership-host.ts"
 import type {CheckBrief} from "../../src/verification.ts"
-import {utcDay} from "../../src/sample-series.ts"
 import {requireMember} from "../members.ts"
-
-export const personalReportLifetime=30*utcDay
+import {reportIdentity} from "../../src/report-provider.ts"
 
 // Persist a directory identity only. Custom addresses and their path prefixes are never recorded.
 async function association(tx:Executor,base:string){
@@ -46,24 +44,23 @@ export async function matchesGroup(tx:Executor,binding:ReportGroup,base:string,m
   return sameAccess(JSON.parse(row.profile).access,base,protocol)
 }
 
-export async function recordVisibility(tx:Executor,brief:CheckBrief,share:boolean,base:string,permanent=false){
+export async function recordVisibility(tx:Executor,brief:CheckBrief,share:boolean,base:string){
   const site=share?await association(tx,base):undefined
   await tx.run("INSERT INTO run_visibility(run_id,is_shared,service_id,bound_domain,expires_at) VALUES(?,?,?,?,?)",
-    [brief.id,+share,site?.service_id??null,site?.domain??null,share&&permanent?0:brief.testedAt+personalReportLifetime])
+    [brief.id,+share,site?.service_id??null,site?.domain??null,0])
   if(site)await recordPersonalHeat(tx,site.service_id,brief,1)
 }
 export async function visibilityFor(tx:Executor,id:string){
   const [row]=await tx.rows("SELECT v.expires_at,v.is_shared,s.service_id FROM run_visibility v LEFT JOIN services s ON s.service_id=v.service_id AND s.active=1 AND s.domain=v.bound_domain WHERE v.run_id=?",[id])
   const expiresAt=Number(row?.expires_at)||undefined
   if(row&&expiresAt!==undefined&&expiresAt<=Date.now())throw new AppError(404,"报告已过期")
-  return {published:!!row?.is_shared,private:!row?.is_shared,expiresAt,permanent:!!row?.is_shared&&expiresAt===undefined,service:row?.service_id?String(row.service_id):"自定义接口"}
+  return {published:!!row?.is_shared,private:!row?.is_shared,expiresAt,permanent:Number(row?.expires_at)===0,service:row?.service_id?String(row.service_id):"自定义接口"}
 }
 export function removeExpiredReports(db:Database){
   const now=Date.now()
   return db.transaction(async tx=>{
-    // expires_at=0 means permanent only while the run is still shared. Once
-    // a user unshares it, the row is eligible for cleanup as well.
-    const rows=await tx.rows<{run_id:string}>("SELECT run_id FROM run_visibility WHERE (expires_at>0 AND expires_at<=?) OR (expires_at=0 AND is_shared=0)",[now])
+    // Revoking public access never changes the owner's retention period.
+    const rows=await tx.rows<{run_id:string}>("SELECT run_id FROM run_visibility WHERE expires_at>0 AND expires_at<=? ORDER BY expires_at,run_id LIMIT 500",[now])
     if(!rows.length)return 0
     const ids=rows.map(row=>row.run_id)
     const placeholders=ids.map(()=>"?").join(",")
@@ -101,9 +98,9 @@ export function registerShares(app:FastifyInstance,db:Database){
     const rows=await db.rows("SELECT p.brief,v.expires_at,s.service_id FROM run_visibility v JOIN private_runs p ON p.run_id=v.run_id"+joins+" WHERE v.is_shared=1 AND (v.expires_at=0 OR v.expires_at>?)"+(service?" AND s.service_id=?":"")+" ORDER BY p.tested_at DESC,p.run_id DESC LIMIT "+(service?"10":"24"),service?[Date.now(),service]:[Date.now()])
     reply.header("Cache-Control","private, no-store")
     const reports=rows.map(r=>{
-      const {id,model,score,scoreKind,ability,verdict,testedAt,kind,group}=JSON.parse(String(r.brief)) as CheckBrief
       const brief=JSON.parse(String(r.brief)) as CheckBrief
-      return {id,model,score,scoreKind,ability,verdict,testedAt,kind,group,expiresAt:Number(r.expires_at)||undefined,permanent:Number(r.expires_at)===0,service:String(r.service_id??"自定义接口"),providerName:brief.providerName,domain:brief.domain,modelAlias:brief.modelAlias}
+      const {id,model,score,scoreKind,ability,verdict,testedAt,kind,group}=brief
+      return {id,model,score,scoreKind,ability,verdict,testedAt,kind,group,expiresAt:Number(r.expires_at)||undefined,permanent:Number(r.expires_at)===0,service:String(r.service_id??"自定义接口"),...reportIdentity(brief),modelAlias:brief.modelAlias}
     })
     if(!reports.some(r=>r.group))return reports
     const visible=await publicGroupIndex(db,service)

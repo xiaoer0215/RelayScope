@@ -36,6 +36,10 @@ export function PriceRepository({close}:{close:()=>void}){
     })
     return ()=>controller.abort()
   },[retry])
+  const rememberVisible=useCallback((rows:PricePreview["changes"])=>{
+    const next=rows.map(row=>row.model)
+    showVisible(current=>current.length===next.length&&current.every((id,index)=>id===next[index])?current:next)
+  },[])
   const back=<Button type="button" variant="outline" onClick={close} disabled={busy||!!loading}><ArrowLeft/>{tr("返回型号列表")}</Button>
   if(!draft||!saved)return <Block title={tr("在线报价与仓库")} action={back}><div className="ops-empty">{error||tr("读取中…")}
     {error&&<Button variant="outline" onClick={()=>{setError("");reload(retry+1)}}>{tr("重试")}</Button>}</div></Block>
@@ -45,10 +49,6 @@ export function PriceRepository({close}:{close:()=>void}){
   const pageSelection=visible.filter(id=>selected.includes(id))
   const allVisible=visible.length>0&&pageSelection.length===visible.length
   const selectionLimitReached=selected.length>=500
-  const rememberVisible=useCallback((rows:PricePreview["changes"])=>{
-    const next=rows.map(row=>row.model)
-    showVisible(current=>current.length===next.length&&current.every((id,index)=>id===next[index])?current:next)
-  },[])
   const picker=(ids:string[])=>{select(ids);setVerified(false)}
   const check=async(action:"preview"|"release")=>{
     if(!ready)return
@@ -73,19 +73,25 @@ export function PriceRepository({close}:{close:()=>void}){
     const items=preview.changes.filter(row=>selected.includes(row.model)).map(({model,revision})=>({model,revision}))
     const result=await save<{updated:number}>(path+"/apply",{revision:saved.revision,digest:preview.digest,selected:items,
       ...(directory?{provider:source,vendorChecked:verified}:{})},tr("已更新 {{count}} 个型号",{count:items.length}))
-    if(result){setPreview(undefined);picker([])}
+    if(result){
+      setPreview(undefined)
+      picker([])
+      try{setRollback(await get<PriceRollback>("ops/"+path+"/rollback"))}
+      catch(error){setRollback({available:false,count:0});setError(messageFor(error))}
+    }
   }
   const undo=async()=>{
     if(!rollback.available||!rollback.batchId||disabled)return
-    if(!window.confirm(tr("Restore the previous official prices and release dates for {{count}} models?",{count:rollback.count})))return
+    if(!window.confirm(tr("恢复 {{count}} 个型号导入前的官方价格和发布日期？",{count:rollback.count})))return
     setLoading("rollback")
     try{
-      const result=await save<{updated:number}>(path+"/rollback",{batchId:rollback.batchId},tr("Rolled back {{count}} models",{count:rollback.count}))
+      const result=await save<{updated:number}>(path+"/rollback",{batchId:rollback.batchId},tr("已撤销 {{count}} 个型号的导入",{count:rollback.count}))
       if(result){setRollback({available:false,count:0});setPreview(undefined);picker([])}
     }finally{setLoading("")}
   }
   return <div className="ops-form price-repository">
     <Block title={tr("在线报价与仓库")} action={back}>
+      {error&&<div role="alert" className="ops-error">{error}</div>}
       <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-5" role="group" aria-label={tr("数据来源")}>
         {(["models.dev","GitHub"] as const).map(key=><Button type="button" key={key} disabled={disabled}
           aria-pressed={source===key} variant={source===key?"secondary":"outline"} className="aria-pressed:border-primary aria-pressed:text-accent-foreground"

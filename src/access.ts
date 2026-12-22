@@ -10,7 +10,7 @@ export const permissionKeys=Object.keys(permissions) as Permission[]
 export function hasPermission(access:Access|undefined,section:string){
   if(!access)return false
   if(section==="overview")return true
-  if(section==="auth")return access.role==="owner"
+  if(section==="auth"||section==="updates")return access.role==="owner"
   if(section==="access")return access.role!=="admin"
   if(!Object.hasOwn(permissions,section))return false
   return access.role!=="admin"||access.permissions.includes(section as Permission)

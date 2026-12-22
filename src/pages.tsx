@@ -10,6 +10,8 @@ import {ModelIcon,SiteMark} from "./visuals"
 import {monitorPath,StatusDot} from "./monitor"
 import {latestFor} from "./health"
 import {paginate} from "./catalog"
+import {newestModels} from "./market-prices"
+import {modelReleaseDate} from "./model-releases"
 import {Pager} from "./pagination"
 
 export function SearchBox({placeholder,large=false}:{placeholder:string,large?:boolean}){
@@ -38,19 +40,20 @@ export function SearchBox({placeholder,large=false}:{placeholder:string,large?:b
 }
 export function ModelCatalog(){
   const {r,patch}=useApp()
-  const found=models.filter(m=>(!r.family||r.family===m.brand)&&[m.name,m.alias,m.type,m.family,m.vendor].join(" ").toLowerCase().includes(r.q.trim().toLowerCase()))
+  const found=newestModels(models.filter(m=>(!r.family||r.family===m.brand)&&[m.name,m.alias,m.type,m.family,m.vendor].join(" ").toLowerCase().includes(r.q.trim().toLowerCase())),model=>model)
   return <section className="wrap page">
     <Crumbs label={tr("模型库")}/>
     <div className="simple-head"><div><h1>{tr("模型库")}</h1><p>{tr("选择型号，查看各服务商支持的分组、协议与调用状态。")}</p></div><SearchBox placeholder={tr("查找模型名称或厂商")}/></div>
     <div className="families"><button aria-pressed={!r.family} onClick={()=>patch({family:""})}>{tr("全部模型")}</button>
       {families.map(m=><button key={m.brand} aria-pressed={m.brand===r.family} onClick={()=>patch({family:m.brand})}><ModelIcon model={m} size={17}/>{m.family}</button>)}
     </div>
-    {found.length?<div className="model-grid">{found.map(m=>
-      <Link key={m.id} to={"model/"+m.id} className="model-card">
+    {found.length?<div className="model-grid">{found.map(m=>{
+      const date=modelReleaseDate(m)
+      return <Link key={m.id} to={"model/"+m.id} className="model-card">
         <ModelIcon model={m} size={31}/>
-        <div><h3>{m.name}</h3><p>{tr(m.vendor)} · {tr(m.type)}</p></div>
+        <div><h3>{m.name}</h3><p>{tr(m.vendor)} · {tr(m.type)}{date&&<> · <time dateTime={date} title={tr("型号发布日期")+(m.releasedOn?"":" · models.dev")}>{date}</time></>}</p></div>
         <span>{formatCount(groupsForModel(m).length)} {tr("家服务商")}<ChevronRight size={15}/></span>
-      </Link>)}</div>:<NoResults title={tr("没有匹配的模型")} reset={()=>patch(defaults)}/>}
+      </Link>})}</div>:<NoResults title={tr("没有匹配的模型")} reset={()=>patch(defaults)}/>}
   </section>
 }
 export function ModelPage({model}:{model:Model}){

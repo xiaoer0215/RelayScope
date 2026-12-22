@@ -10,6 +10,8 @@ dist/
 *.db-wal
 *.db-shm
 *.sqlite*
+*.install.json
+*.install.json.*.tmp
 *.zip
 草图/
 草图2/

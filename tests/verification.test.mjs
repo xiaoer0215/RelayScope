@@ -521,11 +521,46 @@ test("验真分享关联官方域名，支持撤销、永久保留及私密隔�
   assert.equal((await owner("my-checks")).length,2)
   await removeExpiredReports(db)
   for(const table of ["private_runs","run_visibility"])assert.deepEqual(await db.rows("SELECT run_id FROM "+table+" WHERE run_id=?",[quick.id]),[])
+  const retained=await owner("my-checks")
+  assert.deepEqual(retained.map(item=>item.id).sort(),[id,hidden.id].sort())
+  for(const item of retained){
+    assert.equal(item.private,true)
+    assert.equal(item.permanent,true)
+    assert.equal((await owner("verification/"+item.id)).permanent,true)
+    await reader("verification/"+item.id,undefined,404)
+  }
+  const legacyClient=await owner("verification/custom",{...input,token,alias:"gpt-5.2",suiteNumber:1,kind:"quick",share:false,permanent:false})
+  const saved=await owner("verification/"+legacyClient.id)
+  assert.equal(saved.expiresAt,undefined)
+  assert.equal(saved.permanent,true)
+  assert.equal(saved.private,true)
+  await reader("verification/"+legacyClient.id,undefined,404)
   const next=await start(true)
   await db.run("UPDATE services SET domain=? WHERE service_id=?",["uncatalogued.example.invalid",site.id])
   assert.deepEqual(await get(),[])
   assert.equal((await reader("verification/"+next.id)).service,"自定义接口")
   assert.equal((await db.rows("SELECT COUNT(*) AS n FROM run_visibility WHERE service_id IS NOT NULL AND is_shared=0"))[0].n,0)
+})
+
+test("未收录报告只展示手填的公开域名，私有地址、联系方式和密钥不能作为站名",async t=>{
+  const {app,db}=await instance(t,"live","report_labels")
+  const {request:owner}=await browser(app),{request:reader}=await browser(app)
+  const token=random()
+  simulate(t,token,"OK",resume=>resume())
+  const payload={...input,token,alias:"gpt-5.2",suiteNumber:1,kind:"quick",share:true}
+  const {id}=await owner("verification/custom",{...payload,providerName:"Public.Example"})
+  const detail=await reader("verification/"+id)
+  const related=await reader("verification/shared")
+  const search=await reader("verification/public-reports?q=public.example")
+  for(const report of [detail,related[0],search.rows[0]]){
+    assert.equal(report.id,id)
+    assert.equal(report.domain,"public.example")
+    assert.equal(report.providerName,"public.example")
+    assert.doesNotMatch(JSON.stringify(report),/uncatalogued\.example|team-a/)
+  }
+  for(const providerName of ["https://private.example/team","user@example.com","sk-secretkey123456789","api.internal"])
+    await owner("verification/custom",{...payload,providerName},400)
+  assert.equal((await db.rows("SELECT COUNT(*) AS n FROM private_runs"))[0].n,1)
 })
 
 test("我的检测合并历史报告，分页保持本人可见范围与旧期限",async t=>{
@@ -640,7 +675,10 @@ test("个人鹈鹕测试只增加一次绘图请求，公开可撤回，图像�
   assert.equal(result.evidence.pelican.state,"invalid")
   assert.equal(result.evidence.pelican.png,undefined)
   assert.equal(result.score,plain.score)
-  await db.run("UPDATE run_visibility SET expires_at=0 WHERE run_id=?",[good.id])
+  await removeExpiredReports(db)
+  assert.equal((await owner("verification/"+good.id)).evidence.pelican.png,report.evidence.pelican.png)
+  await guest("verification/"+good.id,undefined,404)
+  await db.run("UPDATE run_visibility SET expires_at=? WHERE run_id=?",[Date.now()-1,good.id])
   await removeExpiredReports(db)
   assert.deepEqual(await db.rows("SELECT run_id FROM run_illustrations"),[])
   const standalone={token,address:input.address,protocol:"openai",alias:"gpt-5.2"}

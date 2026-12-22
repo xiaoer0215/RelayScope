@@ -1,4 +1,5 @@
 import {DefaultAvatar} from "./default-avatar"
+import {BrandMark} from "./visuals"
 import {BadgeCheck,Building2,CalendarDays,Globe2,Store,UserRound} from "lucide-react"
 import type {ProfileCard} from "./access"
 import {dateLabel} from "./api"
@@ -7,9 +8,9 @@ import {Popover,PopoverContent,PopoverTrigger} from "./ui/popover"
 
 export function Avatar({card,official=false}:{card:ProfileCard,official?:boolean}){
   const tone=official||card.official?"staff":card.webmaster==="verified"?"site":card.merchant?"business":card.company?"company":"user"
-  const Icon=official||card.official?BadgeCheck:card.webmaster?Globe2:card.merchant?Store:card.company?Building2:UserRound
+  const Icon=card.webmaster?Globe2:card.merchant?Store:card.company?Building2:UserRound
   return <span className="public-avatar" data-tone={tone} role="img" aria-label={official||card.official?tr("平台官方"):undefined}>
-    {card.avatar&&!official?<img alt="" src={card.avatar.startsWith("data:image/")?card.avatar:"/api/v1/avatars/"+card.avatar}/>:card.avatarSeed!==undefined&&!official?<DefaultAvatar seed={card.avatarSeed}/>:<Icon aria-hidden="true"/>}
+    {tone==="staff"?<BrandMark/>:card.avatar?<img alt="" src={card.avatar.startsWith("data:image/")?card.avatar:"/api/v1/avatars/"+card.avatar}/>:card.avatarSeed!==undefined?<DefaultAvatar seed={card.avatarSeed}/>:<Icon aria-hidden="true"/>}
   </span>
 }
 export function Badges({card,official=false}:{card:ProfileCard,official?:boolean}){

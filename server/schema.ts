@@ -25,7 +25,7 @@ export async function migrate(db:Database){
   await db.run(schema[0]+suffix)
   const versions=await db.rows<{version_num:number}>("SELECT version_num FROM schema_log ORDER BY version_num DESC")
   const latest=versions[0]?.version_num??0
-  if(latest>36)throw Error("数据库版本高于当前服务版本")
+  if(latest>37)throw Error("数据库版本高于当前服务版本")
   if(latest<1){
     for(const statement of schema.slice(1))await db.run(statement+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[1,Date.now()])
@@ -199,7 +199,7 @@ export async function migrate(db:Database){
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[24,Date.now()])
   }
   if(latest<25){
-    await db.run("CREATE TABLE IF NOT EXISTS pelican_runs (run_id VARCHAR(70) PRIMARY KEY,model_alias VARCHAR(80) NOT NULL,model_name VARCHAR(120) NOT NULL,tested_at BIGINT NOT NULL,expires_at BIGINT NOT NULL,verdict VARCHAR(12) NOT NULL,duration_ms BIGINT NOT NULL,usage TEXT,animated INTEGER NOT NULL,image_data MEDIUMTEXT NOT NULL)"+suffix)
+    await db.run("CREATE TABLE IF NOT EXISTS pelican_runs (run_id VARCHAR(70) PRIMARY KEY,model_alias VARCHAR(80) NOT NULL,model_name VARCHAR(120) NOT NULL,tested_at BIGINT NOT NULL,expires_at BIGINT NOT NULL,verdict VARCHAR(12) NOT NULL,duration_ms BIGINT NOT NULL,`usage` TEXT,animated INTEGER NOT NULL,image_data MEDIUMTEXT NOT NULL)"+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[25,Date.now()])
   }
   if(latest<26){
@@ -273,5 +273,9 @@ export async function migrate(db:Database){
   if(latest<36){
     await db.run("CREATE TABLE IF NOT EXISTS report_cleanup_previews (preview_id VARCHAR(36) PRIMARY KEY,operator_name VARCHAR(64) NOT NULL,criteria TEXT NOT NULL,candidate_ids MEDIUMTEXT NOT NULL,created_at BIGINT NOT NULL,expires_at BIGINT NOT NULL,consumed_at BIGINT)"+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[36,Date.now()])
+  }
+  if(latest<37){
+    await db.run("CREATE TABLE IF NOT EXISTS member_favorites (member_id VARCHAR(36) NOT NULL,service_id VARCHAR(50) NOT NULL,domain VARCHAR(180) NOT NULL,saved_at BIGINT NOT NULL,PRIMARY KEY(member_id,service_id),FOREIGN KEY(member_id) REFERENCES members(member_id) ON DELETE CASCADE,FOREIGN KEY(service_id) REFERENCES services(service_id) ON DELETE CASCADE)"+suffix)
+    await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[37,Date.now()])
   }
 }
