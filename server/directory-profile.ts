@@ -4,6 +4,7 @@ import {discoverDirectory,readNoticePage,readPublishedNotices,readPublic} from "
 import {announcementFeed,noticeArchive,publicPayload,publicSettings,publicPaymentMethods,publicRechargeRatio,type NoticeIssue} from "./public-metadata.ts"
 import {cacheDirectoryMetadata} from "./directory-cache.ts"
 import {supplementModels} from "./directory-models.ts"
+import {planRoutes} from "./group-visibility.ts"
 import {getModels,getServices,saveService} from "./repository.ts"
 import {publicHost} from "./network.ts"
 import {getSuites} from "./suites.ts"
@@ -31,7 +32,7 @@ export async function applyDiscovery(tx:Executor,id:string,data:Detection,archiv
   await cacheDirectoryMetadata(tx,site,data,archive,noticeIssue)
   const [previous]=await tx.rows<{auto_groups:string,domain:string}>("SELECT domain,auto_groups FROM directory_imports WHERE service_id=?",[id])
   const auto:Record<string,string>=previous?.domain===data.domain?JSON.parse(previous.auto_groups):{}
-  const locked=new Set((await tx.rows<{group_id:string}>("SELECT group_id FROM supplier_consent WHERE service_id=? AND revoked_at IS NULL",[id])).map(row=>row.group_id))
+  const locked=new Set((await tx.rows<{group_id:string}>("SELECT group_id FROM supplier_consent WHERE service_id=? AND revoked_at IS NULL AND agreed_at IS NOT NULL",[id])).map(row=>row.group_id))
   const updated:Record<string,string>={}
   const automatic=site.groups.filter(g=>!locked.has(g.id)&&auto[g.id]===signature(g))
   const incoming=data.groups.flatMap(raw=>{
@@ -69,6 +70,17 @@ export async function applyDiscovery(tx:Executor,id:string,data:Detection,archiv
     if(merged.some(g=>g.id===entry.id||g.name===entry.name))continue
     merged.push(entry)
     updated[entry.id]=signature(entry)
+  }
+  if(site.groups.some(g=>g.hidden)&&merged.length>site.groups.length){
+    // A newly discovered protocol for an already hidden offer inherits its
+    // visibility. Never copy this preference to a differently priced plan.
+    const routes=planRoutes(merged,true)
+    const prior=routes.slice(0,site.groups.length)
+    for(const [index,route] of routes.entries()){
+      if(index<site.groups.length)continue
+      const siblings=prior.filter(row=>(row.planId??row.id)===(route.planId??route.id))
+      if(siblings.length&&siblings.every(row=>row.hidden))merged[index]={...merged[index],hidden:true}
+    }
   }
   const groups=incoming.length||declarations!==undefined?
     await supplementModels(tx,site,merged,locked,{...data,groups:incoming},declarations,auto,updated):merged

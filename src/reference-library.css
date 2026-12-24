@@ -16,6 +16,19 @@
 @media(max-width:640px){html:not(:lang(zh)) .lab-page .lab-tabs button:last-child:nth-child(odd){grid-column:1/-1}}
 .reference-library .lab-toolbar{margin:0 0 14px;flex-wrap:wrap}
 .reference-library .monitor-actions{flex-wrap:wrap;max-width:100%}
+.library-model-link{color:#2459a6;text-decoration:none}
+.library-model-link:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:3px}
+.family-samples{display:inline-flex;align-items:center;justify-content:flex-start;align-self:flex-start;gap:5px;font-size:11px;font-weight:400;line-height:1.45;max-width:100%;text-align:start;min-height:25px;color:var(--soft);text-decoration:underline;text-decoration-color:var(--stroke);text-underline-offset:3px}
+.family-samples:hover{color:var(--ink);text-decoration-color:currentColor}
+.library-pending .read-link svg,.family-samples svg{flex-shrink:0}
+.family-samples[aria-expanded=true] svg{transform:rotate(180deg)}
+.library-table tr.library-related>td{background:#f8fafc;text-align:start;font-size:12px;padding:14px 20px}
+.library-related p{line-height:1.6;margin:0 0 5px;color:var(--soft)}
+.library-related ul{list-style:none;padding:0;margin:10px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px}
+.library-related li{padding:8px 0;border-top:1px solid var(--stroke);display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px}
+.library-related li>bdi{margin-inline-end:auto;font-weight:550}
+.library-related li span{color:var(--soft)}
+.library-related li span bdi{color:var(--ink)}
 .library-table{border:1px solid var(--stroke);border-radius:.3rem;overflow:hidden;background:white}
 .library-table table{border-spacing:0;width:100%;text-align:start;font-size:13px;color:#44556d;table-layout:fixed}
 .library-table th,.library-table td{padding:13px 20px;text-align:start;line-height:1.5;overflow-wrap:anywhere}
@@ -40,6 +53,10 @@
 .verification-result .reference-metrics small{font-size:12px;letter-spacing:0;color:#74859c}
 .verification-result .reference-metrics>div{min-width:0;overflow-wrap:anywhere}
 @media(max-width:760px){
+  .library-table tr.library-related>td{padding:12px}
+  .library-related ul{grid-template-columns:minmax(0,1fr)}
+  .library-related li>bdi{width:100%}
+  .family-samples{font-size:11px;gap:1px}
   .library-stats{grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 0 17px}
   .library-stats>div{padding:12px 15px}
   .library-stats>div:nth-child(3){border-inline-start:0}
@@ -47,9 +64,17 @@
   .library-stats dd{font-size:21px}
   .reference-library .monitor-actions{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:8px}
   .reference-library .monitor-actions>*{width:100%;min-width:0}
-  .library-table tr>:nth-child(2),.library-count>span{display:none}
-  .library-table th:first-child{width:52%}
-  .library-table th,.library-table td{padding:12px 9px;font-size:12px}
+  .library-count>span{display:none}
+  .library-table th:first-child{width:46%}
+  .library-table th:nth-child(3){width:29%}
+  .library-table th,.library-table td{padding:12px 6px;font-size:12px}
+  /* Preserve the four-column span when the family details are open. */
+  .library-table tr>:nth-child(2){visibility:hidden;width:0;padding-inline:0;font-size:0;line-height:0;overflow:hidden}
+  .library-table tbody tr:not(.library-related)>td:last-child{white-space:nowrap}
+  .library-table th>div>*{min-width:0}
+  .library-table th>div>:is(img,svg){flex-shrink:0}
+  .library-table .family-samples{min-height:30px;text-wrap:balance}
+  html:lang(zh) .library-table .family-samples{white-space:nowrap}
   .library-table th>div{gap:6px}
   .library-table thead th{font-size:11px;vertical-align:bottom}
   .provisional-formula{margin:8px 17px 18px}
@@ -59,6 +84,8 @@
   html:lang(zh) .lab-page .lab-tabs button{flex:none;font-size:12px}
   html:lang(zh) .lab-page .lab-tabs button[aria-current]:after{bottom:0}
 }
-@media(max-width:359px){
+@media(max-width:374px){
   .library-table th>div>:is(img,svg){display:none}
+  .library-table th,.library-table td{padding-inline:5px}
+  .library-table .read-link{font-size:12px}
 }

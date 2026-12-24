@@ -8,6 +8,7 @@ import {welcomeMember} from "./notifications.ts"
 import type {Database,Executor} from "./database.ts"
 import {addressInput,emailProof,issueEmailChallenge,requestInput,withEmailCode,type MailDelivery} from "./email-auth.ts"
 import {requireMember} from "./members.ts"
+import {requirePolicyAcceptance} from "./member-policies.ts"
 import {registerMemberManagement} from "./member-management.ts"
 import {nickname,validateNickname} from "./profiles.ts"
 import {recordChange} from "./repository.ts"
@@ -16,8 +17,10 @@ import {AppError} from "./validation.ts"
 const handle=z.string().trim().normalize("NFKC").regex(/^[a-zA-Z0-9_\-\u4e00-\u9fa5]{3,24}$/)
 const password=z.string().min(10).max(160)
 const environment=z.string().regex(/^[a-f0-9]{64}$/).optional()
-const registration=z.object({handle,password,nickname:nickname.optional(),environment,...emailProof.shape}).strict()
-const login=z.object({handle:z.union([handle,addressInput]),password,environment}).strict()
+const policies={policiesAccepted:z.boolean().optional()}
+const registration=z.object({handle,password,nickname:nickname.optional(),environment,...policies}).strict()
+const verifiedRegistration=registration.extend(emailProof.shape)
+const login=z.object({handle:z.union([handle,addressInput]),password,environment,...policies}).strict()
 const reserved=/管理|客服|官方|平台|运营|站长|admin|staff|relay.?scope|official|operator|moderator|support|system|root/i
 type MemberSession={member_id:string,enabled:number,epoch:number,viewer_id:string,password_hash:string}
 const staleCode=()=>new AppError(400,"验证码无效或已过期，请重新获取。")
@@ -55,6 +58,7 @@ export function registerMemberAuth(app:FastifyInstance,db:Database,env:NodeJS.Pr
   })
   app.post("/api/v1/account/email/request",{...guard,config:rate(8,600000),bodyLimit:1024},async req=>{
     const input=requestInput.parse(req.body)
+    if(input.purpose!=="bind")requirePolicyAcceptance(input.policiesAccepted)
     const member=input.purpose==="bind"?await requireMember(db,req):undefined
     if(member&&(await db.rows("SELECT member_id FROM member_emails WHERE member_id=?",[member.member_id])).length)
       throw new AppError(409,"账号已绑定邮箱。")
@@ -75,26 +79,34 @@ export function registerMemberAuth(app:FastifyInstance,db:Database,env:NodeJS.Pr
     })
   }))
   app.post("/api/v1/account/register",{...guard,config:rate(6,300000)},async req=>limited(async()=>{
-    const {emailRegistration,mail}=await authSettings(db,env)
-    if(!mail.enabled||!emailRegistration)throw new AppError(403,"密码注册暂未开放，请联系管理员。")
-    const input=registration.parse(req.body)
+    const {emailRegistration,revision}=await authSettings(db,env)
+    const verified=emailRegistration?verifiedRegistration.parse(req.body):undefined
+    const input=verified??registration.parse(req.body)
+    requirePolicyAcceptance(input.policiesAccepted)
     const key=input.handle.toLowerCase()
     if(reserved.test(key.replace(/[_-]+/g,"")))throw new AppError(400,"请使用个人昵称，勿使用官方身份标识")
     validateNickname(input.nickname??"",input.handle)
     const hash=await passwordHash(input.password)
     const id=randomUUID()
     const viewerId=!req.session.memberId&&req.session.viewerId?req.session.viewerId:freshId()
-    await withEmailCode(db,env,input,"register",req.session.sessionId,async tx=>{
+    async function createAccount(tx:Executor){
       const now=Date.now()
       await tx.run("INSERT INTO members(member_id,handle,handle_key,password_hash,viewer_id,joined_at,enabled,epoch,points,credit) VALUES(?,?,?,?,?,?,1,1,0,0)",[id,input.handle,key,hash,viewerId,now])
-      await tx.run("INSERT INTO member_emails(member_id,email,verified_at) VALUES(?,?,?)",[id,input.email,now])
+      if(verified)await tx.run("INSERT INTO member_emails(member_id,email,verified_at) VALUES(?,?,?)",[id,verified.email,now])
       await createCard(tx,id,key,input.nickname)
       await welcomeMember(tx,id)
+    }
+    if(verified)await withEmailCode(db,env,verified,"register",req.session.sessionId,createAccount)
+    else await db.transaction(async tx=>{
+      // Recheck the policy after password hashing so an intervening change cannot skip verification.
+      if((await authSettings(tx,env,true)).revision!==revision)throw new AppError(409,"设置已更新，请刷新后重试。")
+      await createAccount(tx)
     })
     return openMemberSession(req,{member_id:id,epoch:1,viewer_id:viewerId})
   }))
   app.post("/api/v1/account/login",{...guard,config:rate(10,300000)},async req=>limited(async()=>{
     const input=login.parse(req.body)
+    requirePolicyAcceptance(input.policiesAccepted)
     const key=input.handle.toLowerCase()
     const [member]=await db.rows<MemberSession>(key.includes("@")?
       "SELECT m.* FROM members m JOIN member_emails e ON e.member_id=m.member_id WHERE e.email=?":
@@ -104,12 +116,14 @@ export function registerMemberAuth(app:FastifyInstance,db:Database,env:NodeJS.Pr
     return openMemberSession(req,member)
   }))
   app.post("/api/v1/account/email/login",{...guard,config:rate(10,300000)},async req=>{
-    const input=emailProof.parse(req.body)
+    const input=emailProof.extend(policies).strict().parse(req.body)
+    requirePolicyAcceptance(input.policiesAccepted)
     const member=await withEmailCode(db,env,input,"login",req.session.sessionId,(tx,id,epoch)=>verifiedUser(tx,input.email,id,epoch))
     return openMemberSession(req,member)
   })
   app.post("/api/v1/account/password/reset",{...guard,config:rate(6,300000)},async req=>limited(async()=>{
-    const input=emailProof.extend({newPassword:password}).strict().parse(req.body)
+    const input=emailProof.extend({newPassword:password,...policies}).strict().parse(req.body)
+    requirePolicyAcceptance(input.policiesAccepted)
     const next=await passwordHash(input.newPassword)
     await withEmailCode(db,env,input,"reset",req.session.sessionId,async(tx,id,epoch)=>{
       const member=await verifiedUser(tx,input.email,id,epoch)

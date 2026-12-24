@@ -43,7 +43,7 @@ function RiskDecision({item,close,finish}:{item:ReviewFlag|RiskItem,close:()=>vo
           await save("risk",{id:item.id,updatedAt:item.updatedAt,note},tr("预警已处理"))
         if(saved)finish()
       }}>
-        {reported&&<label>{tr("复核结论")}<NativeSelect value={action} onChange={e=>choose(e.target.value)}><WeightOptions keep allowNormal={false}/></NativeSelect></label>}
+        {reported&&<label>{tr("复核结论")}<NativeSelect value={action} onChange={e=>choose(e.target.value)}><WeightOptions keep allowNormal={false} allowReduced={item.action!=="excluded"||!!current&&!current.conflict}/></NativeSelect></label>}
         <label>{tr("处理意见")}<textarea required maxLength={450} rows={3} value={note} onChange={e=>write(e.target.value)}/></label>
         <footer><Button disabled={busy||!note.trim()} type="submit">{tr("完成处理")}</Button></footer>
       </form>:<p>{item.note}</p>}

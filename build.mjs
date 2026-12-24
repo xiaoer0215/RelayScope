@@ -11,10 +11,18 @@ process.chdir(root)
 const read=path=>readFileSync(path,"utf-8")
 const uri=(path,type)=>"data:"+type+";base64,"+readFileSync(path).toString("base64")
 const icons={}
-for(const key of ["claude","gemini","openai","deepseek","qwen","kimi","grok","zhipu","minimax","mistral"]){
-  const file=key+(["openai","grok"].includes(key)?"":"-color")
+for(const file of [
+  "claude-color","gemini-color","openai","deepseek-color","qwen-color","kimi-color","grok","zhipu-color","minimax-color","mistral-color",
+  "google-color","claudecode-color","codex-color","geminicli-color","cherrystudio-color","cursor","opencode","lmstudio","ollama",
+  "doubao-color","yuanbao-color","trae-color","codebuddy-color","wenxin-color","chatglm-color","spark-color","hunyuan-color"
+]){
+  const key=file.replace(/-color$/,"")
   icons[key]=uri("node_modules/@lobehub/icons-static-svg/icons/"+file+".svg","image/svg+xml")
 }
+for(const name of ["vscode","postman","bruno"])icons[name]=uri("src/vendor/tool-icons/"+name+".svg","image/svg+xml")
+icons.chatbox="data:image/png;base64,"+read("src/vendor/tool-icons/chatbox.png.b64").trim()
+const {tools}=await import("./src/tool-catalog.ts")
+for(const tool of tools)if(!Object.hasOwn(icons,tool.icon))throw Error("Missing tool icon: "+tool.name)
 const fingerprint=value=>createHash("sha256").update(value).digest("hex").slice(0,16)
 const {languages}=await import("./src/public-paths.ts")
 const translations=Object.fromEntries(Object.keys(languages).map(code=>[code,read("src/locales/"+code+".json")]))
@@ -34,12 +42,12 @@ const js=bundle.outputFiles[0].text
 const input=Object.keys(bundle.metafile.inputs).filter(p=>p.startsWith("src/")&&p.endsWith(".tsx"))
 const scanner=new Scanner({sources:[]})
 const candidates=scanner.scanFiles(input.map(path=>({content:read(path),extension:"tsx"})))
-const cssSource=["styles","pages","monitor","responsive","discovery","search","station","product","product-mobile","test-lab","ops","community","member","workbench","international","directory-ui","verification-ui","reference-library","manual-identity","commerce","report-layout","audit","behavior-report","profiles","governance","rulebook"].map(n=>read("src/"+n+".css")).join("\n")
+const cssSource=["styles","pages","monitor","responsive","discovery","search","station","product","product-mobile","test-lab","ops","community","member","workbench","international","directory-ui","verification-ui","reference-library","manual-identity","commerce","report-layout","audit","behavior-report","profiles","governance","rulebook","sign-in","merchant-probe"].map(n=>read("src/"+n+".css")).join("\n")
 const compiler=await compile('@import "tailwindcss" source(none);\n'+cssSource,{base:root,onDependency(){}})
 const font=uri("node_modules/@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2","font/woff2")
 const styles=compiler.build(candidates).replace("PUBLIC_SANS_FILE",font)
 const css=(await transform(styles,{loader:"css",minify:true,target:"es2022",legalComments:"inline"})).code
-const licenses=["shadcn","lobehub","chanshui","dubias","modeltrace"].map(n=>n+"\n"+read("licenses/"+n+".txt"))
+const licenses=["shadcn","lobehub","tool-icons","chanshui","dubias","modeltrace"].map(n=>n+"\n"+read("licenses/"+n+".txt"))
 const packages=new Set(["node_modules/@fontsource-variable/public-sans","node_modules/tailwindcss"])
 for(const file of Object.keys(bundle.metafile.outputs).flatMap(k=>Object.keys(bundle.metafile.outputs[k].inputs))){
   if(!file.startsWith("node_modules/")) continue

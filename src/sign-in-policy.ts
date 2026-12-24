@@ -1,6 +1,8 @@
 export const identityProviders=["github","google","linuxdo","telegram"] as const
 export type IdentityProvider=typeof identityProviders[number]
 export const providerNames={github:"GitHub",google:"Google",linuxdo:"LINUX DO",telegram:"Telegram"}
+export type LoginConnection={provider:IdentityProvider,enabled:boolean,linkedAt:number|null,canUnlink:boolean}
+export type LoginConnections={memberId:string,reauthenticate:boolean,providers:LoginConnection[]}
 export const challengeActions=["register","login","reset","verify","pelican"] as const
 export type ChallengeAction=typeof challengeActions[number]
 export type MailPurpose="register"|"login"|"reset"|"bind"

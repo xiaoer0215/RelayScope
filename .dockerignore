@@ -13,3 +13,4 @@
 !scripts/
 !scripts/import-legacy.mjs
 !scripts/refresh-directory.mjs
+!scripts/check-encoding.mjs

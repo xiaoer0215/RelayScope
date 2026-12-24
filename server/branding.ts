@@ -21,10 +21,11 @@ export function registerBranding(app:FastifyInstance,db:Database){
       const {settings}=await configuration(tx)
       if(input.revision!==settings.branding.revision)throw new AppError(409,"网站设置已变更，请刷新后再保存")
       const defaultTarget=input.defaultTarget??settings.branding.defaultTarget
-      const changed=defaultTarget!==settings.branding.defaultTarget
+      const details=[input.name]
+      if(defaultTarget!==settings.branding.defaultTarget)details.push("默认监测来源 "+(defaultTarget==="web"?"官网在线":"API 调用"))
       settings.branding={...input,defaultTarget,revision:input.revision+1}
       await tx.run("UPDATE app_config SET settings=? WHERE config_id=1",[JSON.stringify(settings)])
-      await recordChange(tx,actor,"更新网站设置","SEO",changed?input.name+" · 默认监测来源 "+(defaultTarget==="web"?"官网在线":"API 调用"):input.name,true)
+      await recordChange(tx,actor,"更新网站设置","SEO",details.join(" · "),true)
       return settings.branding
     })
   })

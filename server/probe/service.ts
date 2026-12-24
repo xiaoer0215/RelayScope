@@ -13,7 +13,7 @@ import {checkScope,ephemeralToken,AppError,measurementInput,evidenceInput} from 
 import {configuration,getModels,getServices,loadChecks,saveCheck,slotOf,horizon} from "../repository.ts"
 import {requireMember} from "../members.ts"
 import {digest,freshId,rate,requireCollector} from "../auth.ts"
-import {suiteFor,attachSuite,getSuites} from "../suites.ts"
+import {suiteFor,attachSuite,getSuites,suiteUsageReference} from "../suites.ts"
 import {allowedRoute,probeClient,runSuite,type TargetRoute} from "./run.ts"
 import type {Database,Executor} from "../database.ts"
 import {personalReport,personalSummaries,publicEvidence,registerPersonal} from "./personal.ts"
@@ -66,7 +66,7 @@ export async function verify(target:TargetRoute,env:NodeJS.ProcessEnv,token:stri
   }
   let latest:VerificationProgress|undefined
   const evidence=await runSuite(suite,model,group.protocol,ask,step=>{latest=step},true,{bank,signal,native:policy.native,extension,recovery})
-  if(latest)await runChannel(policy,ask,model.alias,signal,evidence,latest)
+  if(latest)await runChannel(policy,ask,model.alias,signal,evidence,latest,undefined,false,false,suiteUsageReference(suite,model.alias))
   return evidence
 }
 const runInput=checkScope.extend({

@@ -52,7 +52,7 @@ test("旧库升级保留账号，收藏校验登录与服务商身份，下架�
   const save={service,domain,expectedMember,saved:true}
   const path="account/favorites"
   await db.run("DROP TABLE member_favorites")
-  await db.run("DELETE FROM schema_log WHERE version_num=37")
+  await db.run("DELETE FROM schema_log WHERE version_num>=37")
   await migrate(db)
   assert.equal((await user("account")).member.id,expectedMember)
   await user(path,save,403,{"csrf-token":""})

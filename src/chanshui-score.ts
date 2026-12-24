@@ -71,6 +71,7 @@ export function injectionScore(tokens:number){
 }
 
 export type InjectionMeasurement={
+  hi?:import("./chanshui-claude.ts").ClaudeHiCheck,
   issue?:"timeout"|"request"|"usage",
   state:"measured"|"unstable"|"failed",method:"linear"|"cache"|"visible",
   tokens?:number,threshold?:number,nominal?:number,requests:number

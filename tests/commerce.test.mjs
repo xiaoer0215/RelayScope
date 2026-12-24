@@ -119,15 +119,24 @@ test("Claude 同型号按原始分组倍率分档，边界包含，档间、超�
   const model={id:"claude-test",brand:"claude",price:{input:2,output:5}}
   const site=(id,ratios)=>({id,domain:id+".example",groups:ratios.map((ratio,i)=>({id:"g"+i,ratio,models:[model]}))})
   const self=site("self",[])
-  const peers=[site("a",[.01,.5,.75,1.4,1.8,3]),site("b",[.5,1.4,3]),site("gap",[0,.005,.5001,.74,1.41,1.79,3.01])]
+  const peers=[site("a",[.01,.5,.7,1,1.1,1.5,1.6,3]),site("b",[.5,1,1.5,3]),site("gap",[0,.005,.501,.699,1.001,1.099,1.501,1.599,3.01])]
   const compare=peerPrices(self,peers,[model],{a:2,b:2,gap:2},2)
-  for(const [a,b] of [[.01,.5],[.75,1.4],[1.8,3]]){
+  for(const [a,b] of [[.01,.5],[.7,1],[1.1,1.5],[1.6,3]]){
     assert.deepEqual(compare({model,ratio:a})?.cheaper,["b"])
     assert.deepEqual(compare({model,ratio:b})?.cheaper,[])
     assert.equal(compare({model,ratio:(a+b)/2})?.saving,0)
     assert.equal(compare({model,ratio:a})?.peers,2)
   }
-  for(const ratio of [0,.005,.501,.749,1.401,1.799,3.01])assert.equal(compare({model,ratio}),undefined)
+  for(const ratio of [0,.005,.501,.699,1.001,1.099,1.501,1.599,3.01])assert.equal(compare({model,ratio}),undefined)
+})
+
+test("GPT 同型号跨倍率比较并按同行取最低报价，不沿用 Claude 分档",async()=>{
+  const {peerPrices}=await import("../src/market-prices.ts")
+  const model={id:"gpt-test",brand:"openai",price:{input:1,output:3}}
+  const site=(id,ratios)=>({id,domain:id+".example",groups:ratios.map((ratio,i)=>({id:"g"+i,ratio,models:[model]}))})
+  const compare=peerPrices(site("self",[]),[site("a",[.1,2]),site("b",[.7]),site("c",[3.5])],[model],{})
+  assert.deepEqual(compare({model,ratio:.35}),{peers:3,cheaper:["b","c"],saving:50})
+  assert.deepEqual(compare({model,ratio:1.4}),{peers:3,cheaper:["c"],saving:-100})
 })
 
 test("充值比例快照隔离旧域名和过期报价，人工设置优先，下架立即失效",async t=>{

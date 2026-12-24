@@ -2,9 +2,10 @@ import {tr} from "./i18n"
 import {useEffect,useState} from "react"
 import {ArrowDown,ArrowRight,ChevronLeft,ChevronRight,Globe} from "lucide-react"
 import {get,messageFor,post,timestamp} from "./api"
-import {byId,formatCount,models,protocols,sitePath} from "./data"
+import {byId,formatCount,models,protocols,publishedGroup,sitePath} from "./data"
 import {SampleLibrary} from "./reference-library"
 import type {ReferenceLibrary} from "./fingerprint-types"
+import type {PublicPlan} from "./endpoint"
 import {ManualIdentity} from "./manual-identity"
 import {CertificateButton,SealResult} from "./certificate"
 import {TestLab} from "./test-lab"
@@ -19,7 +20,11 @@ import {SearchBox} from "./pages"
 import type {FocusedService} from "./performance"
 
 type Personal=Omit<ShareRow,"group">&{published?:boolean,group?:string,groupId?:string}
-export const verifyLink=(service:string,group:string,model:string)=>"verify?service="+service+"&group="+group+"&probe="+model
+export function verifyLink(service:string,group:string,model:string){
+  const site=byId(service)
+  const route=site?.groups.some(g=>g.id===group)?publishedGroup(site,group,model):undefined
+  return "verify?service="+service+"&group="+(route?.id??group)+"&probe="+model
+}
 const tabs={run:tr("发起验真"),manual:tr("免令牌自测"),pelican:tr("鹈鹕测试"),library:tr("样本库"),reports:tr("公开报告"),mine:tr("我的检测")}
 export function useResource<T,>(path:string,revision:string|number=""):{item?:T,error?:string}{
   const [result,setResult]=useState<{path:string,item?:T,error?:string}>({path:""})
@@ -221,8 +226,9 @@ export function MyReports(){
 }
 function Library(){
   const {item,error}=useResource<ReferenceLibrary>("verification/library")
-  if(error)return <p role="alert">{error}</p>
-  return item?<SampleLibrary library={item}/>:<p role="status">{tr("正在读取样本库…")}</p>
+  const plans=useResource<PublicPlan[]>("verification/plans")
+  if(error||plans.error)return <p role="alert">{error||plans.error}</p>
+  return item&&plans.item?<SampleLibrary library={item} plans={plans.item}/>:<p role="status">{tr("正在读取样本库…")}</p>
 }
 export function Verification(){
   const {r,patch}=useApp()
@@ -292,7 +298,7 @@ export function VerificationReport(){
       <div className="report-title">
         {model&&<div className="report-mark"><ModelIcon model={model} size={30}/></div>}
         <div><h1>{model?.name??item.modelAlias??tr("自定义模型")} {tr("检测报告")}</h1>
-        <p className="report-context">{p?<Link className="read-link" to={sitePath(p)}>{p.name}<ChevronRight size={13}/></Link>:item.providerName??item.domain??tr(item.custom?"自定义接口":item.service)}
+        <p className="report-context">{p?<Link className="read-link" to={sitePath(p)}>{p.name}<ChevronRight size={13}/></Link>:<span className="report-unlisted-identity"><bdi>{item.providerName??item.domain??tr(item.custom?"自定义接口":item.service)}</bdi>{item.domain&&item.domain!==item.providerName&&<small dir="ltr">{item.domain}</small>}</span>}
           {g&&<span>{g.name}{item.custom&&" · "+tr("用户自选")}</span>}<time>{timestamp(item.testedAt)}</time>
           {item.evidence.protocolEvidence?.total?<button className="report-protocol-link" type="button" onClick={()=>{
             const panel=document.getElementById("protocol-evidence")

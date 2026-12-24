@@ -17,13 +17,14 @@ import {AppError} from "./validation.ts"
 const reference=z.object({review:z.uuid(),version:z.number().int().positive()}).strict()
 const action=z.enum(["normal","reduced","excluded"])
 const resolve=z.object({id:z.uuid(),note:visibleText(450)}).strict()
-type Target={review:string,service:string,domain:string,member:string,owner:string|null,stars:number,body:string,action:ReviewAction,enabled:number}
+type Target={review:string,service:string,domain:string,member:string,owner:string|null,stars:number,body:string,action:ReviewAction,enabled:number,conflict:string|null}
 
 export async function reviewTarget(tx:Executor,id:string,version:number,allowDisabled=false){
   const [row]=await tx.rows<Target>(
-    "SELECT r.review_id AS review,r.service_id AS service,s.domain,r.member_id AS member,o.member_id AS owner,r.stars,r.body,m.enabled,COALESCE(w.action_name,'normal') AS action FROM service_reviews r JOIN members m ON m.member_id=r.member_id JOIN services s ON s.service_id=r.service_id LEFT JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain LEFT JOIN review_weights w ON r.review_id=w.review_id WHERE r.review_id=? AND r.updated_at=? AND r.stage='approved'"+
+    "SELECT r.review_id AS review,r.service_id AS service,s.domain,r.member_id AS member,o.member_id AS owner,r.stars,r.body,m.enabled,p.kind AS conflict,COALESCE(w.action_name,'normal') AS action FROM service_reviews r JOIN members m ON m.member_id=r.member_id JOIN services s ON s.service_id=r.service_id LEFT JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain LEFT JOIN review_weights w ON r.review_id=w.review_id LEFT JOIN review_conflicts p ON p.review_id=r.review_id WHERE r.review_id=? AND r.updated_at=? AND r.stage='approved'"+
     (allowDisabled?"":" AND s.active=1 AND m.enabled=1")+(tx.driver==="mysql"?" FOR UPDATE":""),[id,version])
   if(!row)throw new AppError(409,"原评价已更新或不再公开，请刷新后核对。")
+  if(row.conflict)row.action="excluded"
   return row
 }
 export function checkReviewer(req:FastifyRequest,item:Target,other?:string){
@@ -32,6 +33,7 @@ export function checkReviewer(req:FastifyRequest,item:Target,other?:string){
 }
 export async function setReviewAction(tx:Executor,item:Target,next:ReviewAction,actor:string,note:string){
   if(next===item.action)return
+  if(item.conflict)throw new AppError(409,"同行和本站站长的评价不参与计分。")
   const now=Date.now()
   await tx.run("INSERT INTO review_weights(review_id,action_name,changed_at) VALUES(?,?,?) "+
     (tx.driver==="mysql"?"ON DUPLICATE KEY UPDATE action_name=VALUES(action_name),changed_at=VALUES(changed_at)":"ON CONFLICT(review_id) DO UPDATE SET action_name=excluded.action_name,changed_at=excluded.changed_at"),
@@ -107,7 +109,7 @@ export function registerReviewGovernance(app:FastifyInstance,db:Database){
   })
   app.get("/api/v1/ops/review-flags",async req=>{
     operator(req)
-    return db.rows<ReviewFlag>("SELECT f.flag_id AS id,f.review_id AS review,f.review_version AS version,r.service_id AS service,c.public_id AS member,a.public_id AS author,f.reason,f.stars,f.body,f.created_at AS createdAt,f.note,f.stage AS status,COALESCE(w.action_name,'normal') AS action FROM review_flags f JOIN service_reviews r ON r.review_id=f.review_id JOIN member_cards c ON c.member_id=f.member_id JOIN member_cards a ON a.member_id=r.member_id LEFT JOIN review_weights w ON w.review_id=f.review_id ORDER BY CASE WHEN f.stage='open' THEN 0 ELSE 1 END,f.created_at DESC LIMIT 500")
+    return db.rows<ReviewFlag>("SELECT f.flag_id AS id,f.review_id AS review,f.review_version AS version,r.service_id AS service,c.public_id AS member,a.public_id AS author,f.reason,f.stars,f.body,f.created_at AS createdAt,f.note,f.stage AS status,CASE WHEN p.review_id IS NOT NULL THEN 'excluded' ELSE COALESCE(w.action_name,'normal') END AS action FROM review_flags f JOIN service_reviews r ON r.review_id=f.review_id JOIN member_cards c ON c.member_id=f.member_id JOIN member_cards a ON a.member_id=r.member_id LEFT JOIN review_weights w ON w.review_id=f.review_id LEFT JOIN review_conflicts p ON p.review_id=f.review_id ORDER BY CASE WHEN f.stage='open' THEN 0 ELSE 1 END,f.created_at DESC LIMIT 500")
   })
   app.post("/api/v1/ops/review-flags",guard,async req=>{
     const actor=operator(req)
@@ -148,7 +150,7 @@ export function registerReviewGovernance(app:FastifyInstance,db:Database){
   app.get("/api/v1/ops/risk/:id",async req=>{
     operator(req)
     const {id}=z.object({id:z.uuid()}).parse(req.params)
-    return db.rows("SELECT r.review_id AS id,r.service_id AS service,r.stars,r.body,r.updated_at AS updatedAt,l.created_at AS firstLow,COALESCE(w.action_name,'normal') AS action FROM risk_flags f JOIN low_ratings l ON l.member_id=f.member_id JOIN service_reviews r ON r.review_id=l.review_id LEFT JOIN review_weights w ON w.review_id=r.review_id WHERE f.flag_id=? ORDER BY l.created_at DESC LIMIT 100",[id])
+    return db.rows("SELECT r.review_id AS id,r.service_id AS service,r.stars,r.body,r.updated_at AS updatedAt,l.created_at AS firstLow,COALESCE(w.action_name,'normal') AS action FROM risk_flags f JOIN low_ratings l ON l.member_id=f.member_id JOIN service_reviews r ON r.review_id=l.review_id LEFT JOIN review_weights w ON w.review_id=r.review_id LEFT JOIN review_conflicts p ON p.review_id=r.review_id WHERE f.flag_id=? AND p.review_id IS NULL ORDER BY l.created_at DESC LIMIT 100",[id])
   })
   app.post("/api/v1/ops/risk",guard,async req=>{
     const actor=operator(req)

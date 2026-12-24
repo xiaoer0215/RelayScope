@@ -18,7 +18,7 @@ import {DishonestMark,Heat,Official,StarsSummary,ProviderBadge} from "./communit
 import {stampLabel} from "./api"
 import {mode} from "./config"
 import {IdentityPanel} from "./verify"
-import {address,apiRoot,groupModel,planCount,publishedGroups,protocols,ratioText,requestPath,type Group,type Model,type Provider} from "./data"
+import {address,apiRoot,groupModel,planCount,publishedGroup,publishedGroups,protocols,ratioText,requestPath,type Group,type Model,type Provider} from "./data"
 import {newestModels,planModels} from "./market-prices"
 import {overviewFor,percent,periods,snapshot,type Target} from "./health"
 import {Link,siteSections,useApp,type SiteSection} from "./state"
@@ -104,8 +104,8 @@ function Identity({p,jump,tested}:{p:Provider,jump:Jump,tested:boolean}){
       </div>
     </div>
     <CommerceSummary value={p.commerce} site={p}/>
-    <p id="station-intro" ref={intro} className={"identity-intro "+(!expanded?"intro-preview":"")}>{p.topics.map(t=><span className="station-topic" key={t}>{tr(t)}</span>)}{p.intro}</p>
-    {longIntro&&<button className="intro-toggle" aria-controls="station-intro" aria-expanded={expanded} onClick={()=>show(!expanded)}>
+    {(p.intro||p.topics.length>0)&&<p id="station-intro" ref={intro} className={"identity-intro "+(!expanded?"intro-preview":"")}>{p.topics.map(t=><span className="station-topic" key={t}>{tr(t)}</span>)}{p.intro}</p>}
+    {p.intro&&longIntro&&<button className="intro-toggle" aria-controls="station-intro" aria-expanded={expanded} onClick={()=>show(!expanded)}>
       {expanded?tr("收起介绍"):tr("展开完整介绍")}{expanded?<ArrowUp size={12}/>:<ArrowDown size={12}/>}
     </button>}
   </header>
@@ -113,21 +113,27 @@ function Identity({p,jump,tested}:{p:Provider,jump:Jump,tested:boolean}){
 
 function GroupLine({p,routes,group,model,active,choose,inspect}:{p:Provider,routes:Group[],group:Group,model:Model,active:boolean,choose:SelectGroup,inspect:()=>void}){
   const {r}=useApp()
+  const [opened,open]=useState(false)
+  const expanded=active&&opened
+  const toggle=()=>{
+    open(!expanded)
+    if(!active)choose(group,model)
+  }
   const h=overviewFor(p,group,"api",r.period,model)
   const name=routes[0].name
-  const offers=planModels(routes,group)
+  const offers=planModels(routes)
   const models=offers.map(offer=>offer.model)
   const families=[...new Map(models.map(m=>[m.brand,m])).values()]
   return <div className={"plan-item"+(active?" current":"")}>
     <div className="plan-row">
-      <button className="plan-title" onClick={()=>choose(group,model)} aria-expanded={active} aria-label={tr("选择分组 ")+name}>
+      <button className="plan-title" onClick={toggle} aria-expanded={expanded} aria-label={tr("选择分组 ")+name}>
         <ChevronRight size={14}/><span className="min-w-0 [overflow-wrap:anywhere]"><b>{name}</b>{group.use!==name&&<small>{group.use}</small>}</span>
       </button>
       <b className={"plan-ratio"+(group.ratio===null?" unpublished":"")}><small>{tr("倍率")}</small>{tr(ratioText(group.ratio))}</b>
-      <button className="plan-models" onClick={()=>choose(group,model)} aria-label={tr("查看 ")+name+tr(" 支持的型号")} title={models.map(m=>m.name).join("、")}>
+      <button className="plan-models" onClick={toggle} aria-expanded={expanded} aria-label={tr("查看 ")+name+tr(" 支持的型号")} title={models.map(m=>m.name).join("、")}>
         {families.slice(0,3).map(m=><ModelIcon key={m.brand} model={m} size={15}/>)}<span>{tr("{{count}} 个型号",{count:models.length})}</span>
       </button>
-      <span className="plan-protocol" title={routes.map(route=>tr(protocols[route.protocol].title)).join(" · ")}>{protocols[group.protocol].name}{routes.length>1&&<small> +{routes.length-1}</small>}</span>
+      <span className="plan-protocol" title={tr(protocols[group.protocol].title)}>{protocols[group.protocol].name}</span>
       <PriceDifference model={model} ratio={group.ratio}/>
       <button className="plan-health" onClick={inspect} title={model.name+tr(" · 可用率 ")+percent(h.uptime)}>
         <span><StatusDot status={h.latest.status}/>{percent(h.uptime)}</span>
@@ -135,12 +141,7 @@ function GroupLine({p,routes,group,model,active,choose,inspect}:{p:Provider,rout
       </button>
       <button className="plan-setup" onClick={()=>choose(group,model,"access")} aria-label={tr("查看 ")+name+tr(" 接入说明")}>{tr("接入")}<ArrowDown size={13}/></button>
     </div>
-    {active&&<div className="plan-choices">
-      {routes.length>1&&<div role="group" className="flex w-full flex-wrap items-center gap-1.5 pb-1" aria-label={tr("接口协议")}>
-        <span className="text-xs text-[var(--soft)]">{tr("接口协议")}</span>
-        {routes.map(route=><Button key={route.id} type="button" size="sm" variant="outline" aria-pressed={route.id===group.id}
-          onClick={()=>choose(route,groupModel(route,model.id))}>{protocols[route.protocol].name}</Button>)}
-      </div>}
+    {expanded&&<div className="plan-choices">
       <span>{tr("选择型号")}</span>
       {newestModels(offers,offer=>offer.model).map(({model:m,group:route})=><button key={m.id} aria-pressed={model===m}
         title={tr(protocols[route.protocol].title)} onClick={()=>choose(route,m)}>
@@ -156,7 +157,7 @@ function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
   const pageSize=8
   const plans=publishedGroups(p.groups)
   const selected=plans.find(routes=>routes.includes(g))!
-  const options=newestModels(planModels(selected,g),offer=>offer.model)
+  const options=newestModels(planModels(selected),offer=>offer.model)
   const activePage=1+Math.floor(plans.indexOf(selected)/pageSize)
   const info=paginate(plans,r.groupPage||activePage,pageSize)
   const move=(page:number)=>{
@@ -168,7 +169,7 @@ function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
   }
   return <section id="groups" className="plan-block" tabIndex={-1}>
     <header className="station-heading">
-      <div><h2>{tr("分组与倍率")}</h2><span>{planCount(p)} {tr("个分组 ·")} {p.models.length} {tr("款模型")}</span></div>
+      <div><h2>{tr("分组与倍率")}</h2><span>{tr("{{groups}} 个分组 · {{models}} 款模型",{groups:planCount(p),models:p.models.length})}</span></div>
       <Link to="guide/ratio" className="read-link"><CircleHelp size={14}/>{tr("倍率说明")}</Link>
     </header>
     <PriceControls/>
@@ -200,7 +201,9 @@ function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
 
 function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
   const protocol=protocols[g.protocol]
-  const planName=p.groups.find(route=>route.id===g.planId)?.name??g.name
+  const routes=publishedGroups(p.groups).find(rows=>rows.includes(g))!
+  const planName=routes[0].name
+  const offers=newestModels(planModels(routes),offer=>offer.model)
   const fields=[
     ["Base URL", address(p,g)],[tr("模型标识"),model.alias],[tr("完整请求地址"),apiRoot(p.access)+requestPath(g,model)]
   ]
@@ -216,8 +219,8 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
         <dl>{fields.map(([label,value])=><div key={label}><dt>{label}</dt><dd><code>{value}</code><CopyButton label={tr("复制")+label} compact text={value}/></dd></div>)}</dl>
         <small>{mode==="demo"?tr("演示地址仅供配置参考，请勿填写真实密钥。"):tr("使用前请向服务商核对接口域名和分组权限。")}</small>
       </div>
-      <div className="connection-models"><h3>{tr("分组内可选型号")} <small>{g.models.length}</small></h3>
-        <div>{newestModels(g.models,m=>m).map(m=><button key={m.id} aria-pressed={m===model} onClick={()=>choose(g,m,"access")}>
+      <div className="connection-models"><h3>{tr("分组内可选型号")} <small>{offers.length}</small></h3>
+        <div>{offers.map(({model:m,group})=><button key={m.id} aria-pressed={m===model} onClick={()=>choose(group,m,"access")}>
           <ModelIcon model={m} size={15}/>{m.name}{m===model&&<Check size={13}/>}</button>)}</div>
       </div>
     </div>
@@ -226,10 +229,16 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
 
 export function Station({p}:{p:Provider}){
   const {r,patch,go}=useApp()
-  const g=p.groups.find(group=>group.id===r.group)??p.groups[0]
-  const model=g?groupModel(g,r.probe):undefined
+  const raw=p.groups.find(group=>group.id===r.group)
+  const g=publishedGroup(p,r.group,r.probe)
+  const model=g?groupModel(g,r.probe||raw?.models[0]?.id):undefined
+  useEffect(()=>{
+    if(raw&&g&&model&&raw.id!==g.id&&r.section!=="checks")patch({group:g.id,probe:model.id})
+  },[raw,g,model,r.section,patch])
   const api=useSiteApiOverview(p,r.period)
-  const selectedApi=useHistory(p,g,"api",r.period,model)
+  const measured=r.section==="checks"&&raw&&(!r.probe||raw.models.some(m=>m.id===r.probe))?raw:g
+  const measuredModel=measured?groupModel(measured,r.probe||model?.id):undefined
+  const selectedApi=useHistory(p,measured,"api",r.period,measuredModel)
   const web=useHistory(p,p.groups[0],"web",r.period)
   const details=g&&model?{p,g,model}:null
   const focus=(id:SiteSection)=>requestAnimationFrame(()=>{
@@ -257,7 +266,7 @@ export function Station({p}:{p:Provider}){
       {details?<><Performance p={p} api={api} web={web} open={inspect}/>
       <Plans {...details} choose={choose}/>
       <IdentityPanel {...details}/>
-      <Evidence {...details} h={r.target==="web"?web:r.group||r.probe?selectedApi:api}/>
+      <Evidence p={p} g={measured} model={measuredModel!} h={r.target==="web"?web:r.group||r.probe?selectedApi:api}/>
       <Access {...details} choose={choose}/></>:<ListingContent p={p} web={web}/>}
       <PelicanGallery key={"pelican-"+p.id} service={p.id}/>
       <OfferList service={p.id}/>

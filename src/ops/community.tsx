@@ -31,7 +31,7 @@ function Decision({row,dismiss}:{row:Offer|Claim,dismiss:()=>void}){
   const claim="applicant" in row
   const approved=row.stage==="approved"
   const send=async(allow:boolean)=>{
-    if(approved&&!allow&&!confirm(tr("确认撤销？关联托管内容将被清除，尚未领取的额度会退回。")))return
+    if(approved&&!allow&&!confirm(!claim&&(row.kind!=="credit"||row.delivery==="voucher")?tr("撤回活动后停止新的领取和试用。已领取的卡密仍可由领取人查看。"):tr("确认撤销？关联托管内容将被清除，尚未领取的额度会退回。")))return
     const ok=await save(claim?"claims":"offer-review",{id:row.id,approved:allow,note},approved?tr("已撤销"):allow?tr("已审核通过"):tr("已驳回申请"))
     if(ok)dismiss()
   }
@@ -71,19 +71,21 @@ export function OfferReview(){
   const name=(id:string)=>data.services.find(p=>p.id===id)?.name??id
   const site=data.services.find(p=>p.id===offer?.service)
   return <>
-    {offer&&<Block title={offer.title} hint={name(offer.service)+" · "+offerTypes[offer.kind]+" · "+offer.total+tr(" 份")}
+    {offer&&<Block title={offer.title} hint={name(offer.service)+" · "+tr(offerTypes[offer.kind])+" · "+tr("剩余 {{remaining}} / {{total}} 份",{remaining:offer.remaining,total:offer.total})}
       action={<Button variant="outline" onClick={()=>open("")}>{tr("关闭")}</Button>}>
       <div className="ops-inline review-body"><p>{offer.details}</p>
       {offer.model&&<p>{tr("授权目标")} {site?.access} · {site?.groups.find(g=>g.id===offer.group)?.name} · {data.models.find(m=>m.id===offer.model)?.name}</p>}
-      {offer.amount&&<p>{tr("每份")} {money(offer.amount)} {tr("· 剩余预留")} {money(offer.amount*offer.remaining)}</p>}
+      {offer.calls&&<p>{tr("每个令牌可调用次数")} {offer.calls}{offer.expiresAt&&<> · {tr("到期时间")} {timestamp(offer.expiresAt)}</>}</p>}
+      {offer.amount&&<p>{offer.delivery==="voucher"?tr("每张卡密额度（元）"):tr("每份")} {money(offer.amount)}
+        {!offer.delivery&&<> {tr("· 剩余预留")} {money(offer.amount*offer.remaining)}</>}</p>}
       {offer.note&&<p>{offer.note}</p>}</div>
       {["pending","approved"].includes(offer.stage)&&<Decision key={offer.id} row={offer} dismiss={()=>open("")}/>}
     </Block>}
     <Block title={tr("商家福利")} hint={tr("审核通过后用户才可参与。平台不展示托管令牌或卡密原文。")}>
-      <Grid items={data.community.offers.filter(o=>!stage||o.stage===stage)} terms={o=>[name(o.service),o.title,offerTypes[o.kind]].join(" ")}
+      <Grid items={data.community.offers.filter(o=>!stage||o.stage===stage)} terms={o=>[name(o.service),o.title,tr(offerTypes[o.kind])].join(" ")}
         filters={<StatusFilter value={stage} change={select}/>} headers={[tr("标题 / 服务商"),tr("类型"),tr("剩余 / 总量"),tr("提交时间"),tr("状态"),tr("操作")]}
-        render={o=><tr key={o.id}><td className="ops-wrap"><b>{o.title}</b><small>{name(o.service)}</small></td><td>{offerTypes[o.kind]}</td>
-          <td>{o.remaining} / {o.total}</td><td>{timestamp(o.createdAt)}</td><td><Flag on={o.stage==="approved"}>{stageNames[o.stage]}</Flag></td>
+        render={o=><tr key={o.id}><td className="ops-wrap"><b>{o.title}</b><small>{name(o.service)}</small></td><td>{tr(offerTypes[o.kind])}</td>
+          <td>{o.remaining} / {o.total}</td><td>{timestamp(o.createdAt)}</td><td><Flag on={o.stage==="approved"}>{tr(stageNames[o.stage])}</Flag></td>
           <td><button onClick={()=>{open(o.id);window.scrollTo(0,0)}}>{o.stage==="pending"?tr("审核活动"):tr("查看")}</button></td></tr>}/>
     </Block>
   </>

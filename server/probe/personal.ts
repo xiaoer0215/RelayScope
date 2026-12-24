@@ -2,6 +2,8 @@ import {pelicanPrompt,readPelican,renderPelican,type PelicanImage} from "./drawi
 import {drawingTokenLimit,summarizeCalls,type CallUsage,type DrawingResult} from "../../src/usage.ts"
 import {interruption} from "./batch.ts"
 import {runChannel} from "./channel.ts"
+import {checkClaude} from "./claude-specific.ts"
+import {claudeBudget,claudeRules,claudeHiReference} from "../../src/chanshui-claude.ts"
 import {behaviorPlan,channelMaximum,sampleExtras} from "../../src/verification-plan.ts"
 import {channelBudget,channelOptions,injectionBudget,sectionNames,type ChannelPlan} from "../../src/chanshui-score.ts"
 import {illustrate} from "./personal-illustration.ts"
@@ -21,11 +23,11 @@ import {publicGroupIndex,routeVisible} from "../group-visibility.ts"
 import {AppError,ephemeralToken,protocolKey,serviceId,shortId} from "../validation.ts"
 import {matchesGroup,visibilityFor,recordVisibility,registerShares} from "./sharing.ts"
 import {getModels,recordChange} from "../repository.ts"
-import {defaultSuite,getSuites} from "../suites.ts"
+import {defaultSuite,getSuites,suiteUsageReference} from "../suites.ts"
 import {personalSuite} from "./challenges.ts"
 import {recordPersonalHeat} from "../heat.ts"
 import {ProbeFailure,runSuite,singleUseClient} from "./run.ts"
-import {discoverModels} from "./models.ts"
+import {claudeDeclaredLimit,discoverModels} from "./models.ts"
 import {progressSections,aliasPattern,baseAddress,inferBrand,selectProtocol,type PublicPlan,type VerificationProgress} from "../../src/endpoint.ts"
 import {abilityScore,evaluate,type CheckBrief,type CheckResult,type Evidence,type Suite} from "../../src/verification.ts"
 import type {Model} from "../../src/data.ts"
@@ -34,6 +36,7 @@ import {reportIdentity,reportProvider} from "../../src/report-provider.ts"
 const modelListRequest=z.object({address:z.string().trim().min(1).max(280),protocol:protocolKey,token:ephemeralToken}).strict()
 const request=z.object({
   behavior:z.boolean().optional(),
+  claudeChecks:z.boolean().optional(),claudeKnowledge:z.boolean().optional(),
   binding:z.object({service:serviceId,group:shortId}).strict().optional(),
   vision:z.boolean().optional(),web:z.boolean().optional(),cache:z.boolean().optional(),native:z.boolean().optional(),
   injection:z.boolean().optional(),tools:z.boolean().optional(),pelican:z.boolean().optional(),tokenizer:z.boolean().optional(),bankId:z.string().max(64).optional(),share:z.boolean().optional(),expanded:z.boolean().optional(),progressId:z.uuid().optional(),address:z.string().trim().min(1).max(280),
@@ -64,7 +67,8 @@ function planSummary(s:Suite,model:Model,bank:FingerprintBank):PublicPlan{
   const on=(id:string)=>detectors.find(item=>item.id===id)!
   const {references,covered}=numericCoverage(bank.numeric.models,[model.alias,...s.aliases??[]],s.numeric)
   const counts=requestCounts(s,{dynamicTasks:4}),numeric=counts.numeric,comparisons=counts.comparisons
-  return {channel:s.channel,model:s.model,brand:model.brand,vendor:model.vendor,name:model.name,alias:model.alias,
+  return {channel:s.channel,usageReference:suiteUsageReference(s,model.alias),model:s.model,brand:model.brand,vendor:model.vendor,name:model.name,alias:model.alias,
+    claudeChecks:claudeRules(model.alias,s.adapter)?s.claudeChecks!==false:undefined,
     number:s.number,enabled:s.enabled,adapter:s.adapter,taskEngine:s.taskEngine,taskCount:counts.tasks,
     ready:!!s.baseline&&comparisons>=6||numeric>=config.minimumSamples&&references.length>0,comparisonCount:comparisons,aliases:s.aliases??[],detectors,
     tokenizerRequests:requestCounts(s,{tokenizerProbes:bank.tokenizer?.probes.length}).tokenizer,
@@ -80,7 +84,9 @@ async function runPersonal(input:z.infer<typeof request>,db:Database,signal:Abor
   const catalog=await getModels(db)
   const plans=await getSuites(db,catalog)
   const byModel=new Map(plans.map(plan=>[plan.model,plan]))
-  const found=resolveModelPlan(catalog.map(model=>({alias:model.alias,aliases:byModel.get(model.id)?.aliases,model})),input.alias)?.model
+  const entries=catalog.map(model=>({alias:model.alias,aliases:byModel.get(model.id)?.aliases,model}))
+  const requestedClaude=claudeHiReference(input.alias)
+  const found=(resolveModelPlan(entries,input.alias)??(requestedClaude&&resolveModelPlan(entries,requestedClaude.model)))?.model
   const model=found??modelFallback(input.alias)
   const plan=found?byModel.get(found.id)??defaultSuite(model):defaultSuite(model)
   const selection=input.routing?selectProtocol(input.address,input.alias,model.brand,input.routing.declared,input.routing.group):undefined
@@ -107,19 +113,26 @@ async function runPersonal(input:z.infer<typeof request>,db:Database,signal:Abor
     throw new AppError(409,"检测方案已更新，请刷新后重试")
   const extra=channelBudget(selected,input.alias,input.protocol)
   if(extra&&input.requestLimit===undefined)throw new AppError(409,"检测请求次数已变化，请刷新后重试。")
+  const claude=found&&plan.claudeChecks!==false?claudeRules(model.alias,plan.adapter):undefined
+  const claudeCount=claudeBudget(input.claudeChecks,input.claudeKnowledge)
+  if(claudeCount&&(!claude||requestedClaude?.model!==claude.model||input.kind!=="full"||input.protocol!=="anthropic"||input.requestLimit===undefined))
+    throw new AppError(409,"检测方案已更新，请刷新后重试")
   const counts=requestCounts(suite,{quick:input.kind==="quick",retest:input.kind==="full"&&!!input.expanded,numeric:input.kind==="full",tokenizerProbes:input.tokenizer?bank.tokenizer?.probes.length:0})
-  const maximum=counts.total+behavior.additional+sampleExtras(counts.numeric,input.extension,input.recovery)+Number(!!input.pelican)+channelMaximum(selected,input.alias,input.protocol,selection?.fallback)
+  const maximum=counts.total+behavior.additional+sampleExtras(counts.numeric,input.extension,input.recovery)+Number(!!input.pelican)+channelMaximum(selected,input.alias,input.protocol,selection?.fallback,claudeCount)
   if(input.requestLimit!==undefined&&maximum>input.requestLimit)throw new AppError(409,"检测请求次数已变化，请刷新后重试。")
   if(input.share!==false&&input.binding&&!await matchesGroup(db,input.binding,url,model.id,input.protocol))
     throw new AppError(409,"所选分组与接口、型号或协议不匹配，请重新选择。")
   let remaining=(input.requestLimit??256)-Number(!!input.pelican)
+  const consume=()=>{
+    if(remaining--<=0)throw new AppError(409,"已达到本轮请求上限")
+  }
   let latest:VerificationProgress|undefined
   const extraCalls:CallUsage[]=[]
   let checkingExtras=false
   const open=async(protocol:typeof input.protocol)=>{
     const client=await singleUseClient(input.address,input.alias,protocol,input.token!,signal)
     const limited:typeof client=async(prompt,options)=>{
-      if(remaining--<=0)throw new AppError(409,"已达到本轮请求上限")
+      consume()
       if(input.timeoutSeconds)options={...(typeof options==="object"?options:{}),timeoutMs:input.timeoutSeconds*1000}
       if(!checkingExtras)return client(prompt,options)
       const call:CallUsage={stage:latest!.currentDetector as CallUsage["stage"],protocol,status:"incomplete",
@@ -150,6 +163,8 @@ async function runPersonal(input:z.infer<typeof request>,db:Database,signal:Abor
       const total=key==="injection"?injectionBudget(input.alias,step.protocol??input.protocol):key==="tools"?2:key==="cache"?6:1
       waiting.push({id:key,label:key==="cache"&&input.conversation?"多轮对话与缓存":sectionNames[key],completed:0,total,status:"waiting"})
     }
+    if(claudeCount&&(step.protocol??input.protocol)==="anthropic"&&!step.detectors.some(row=>row.id==="claude"))
+      waiting.push({id:"claude",label:"Claude 5.6 专属核对",completed:0,total:claudeCount,status:"waiting"})
     if(input.pelican&&!step.detectors.some(row=>row.id==="pelican"))waiting.push({id:"pelican",label:"鹈鹕降智测试",completed:0,total:1,status:"waiting"})
     if(active.native&&!step.detectors.some(row=>row.id==="vendor")&&!step.completed)
       waiting.push({id:"vendor",label:step.protocol==="anthropic"?"Claude 协议校验":step.protocol==="openai"?"DeepSeek 协议校验":"GPT 协议校验",completed:0,total:0,status:"waiting"})
@@ -161,7 +176,7 @@ async function runPersonal(input:z.infer<typeof request>,db:Database,signal:Abor
     onProgress?.({...step,total,maximum,requestTotal:total,percent,detectors})
   }
   const evidence=await runSuite(suite,model,input.protocol,ask,reportProgress,input.kind==="full"&&input.expanded,{
-    concurrent:input.preset?{alias:input.alias,...selected,conversation:input.conversation,concurrency:input.concurrency}:undefined,
+    concurrent:input.preset?{alias:input.alias,...selected,conversation:input.conversation,concurrency:input.concurrency,usageReference:suiteUsageReference(plan,model.alias)}:undefined,
     personal:true,quick:input.kind==="quick",skipNumeric:behavior.replaces,native:selected.native,bank:input.kind==="full"?bank:undefined,signal,tokenizer:input.tokenizer,selection,recovery:input.recovery,extension:input.extension,
     alternate:alternate?async()=>{
       ask=await open(alternate)
@@ -186,7 +201,17 @@ async function runPersonal(input:z.infer<typeof request>,db:Database,signal:Abor
     try{
       checkingExtras=true
       const remainingChecks={...selected,vision:selected.vision&&!evidence.vision,web:selected.web&&!evidence.web,cache:selected.cache&&!evidence.cache,injection:selected.injection&&!evidence.injection,tools:selected.tools&&!evidence.toolCheck}
-      if(extra||behaviorPending)latest=await runChannel(remainingChecks,ask,input.alias,signal,evidence,latest,reportProgress,behaviorPending,input.conversation)
+      if(extra||behaviorPending)latest=await runChannel(remainingChecks,ask,input.alias,signal,evidence,latest,reportProgress,behaviorPending,input.conversation,suiteUsageReference(suite,model.alias))
+      // Unlike runChannel, this check records each call directly on evidence,
+      // including an interrupted call. Never double-count it in extraCalls.
+      checkingExtras=false
+      if(claude&&claudeCount&&evidence.protocol==="anthropic"){
+        latest=await checkClaude({rules:claude,checks:!!input.claudeChecks,knowledge:!!input.claudeKnowledge,ask,signal,metadata:()=>{
+          consume()
+          const deadline=AbortSignal.timeout(10000)
+          return claudeDeclaredLimit(input.address,input.alias,input.token!,AbortSignal.any([signal,deadline]))
+        }},evidence,latest,reportProgress)
+      }
       if(input.pelican)image=await illustrate({address:input.address,alias:input.alias,token:input.token},signal,evidence,latest,reportProgress)
     }catch(error){
       const reason=interruption(signal,error)

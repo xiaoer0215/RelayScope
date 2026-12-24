@@ -18,6 +18,7 @@ export function MainNavigation(){
     {to:"models",label:tr("模型库"),active:r.page==="models"||r.page==="model"},
     {to:"ranking",label:tr("排行榜"),active:r.page==="ranking"},
     {to:"verify",label:tr("模型验真"),active:r.page==="verify"||r.page==="check"},
+    {to:"tools",label:tr("工具"),active:r.page==="tools"},
     {to:"status",label:tr("可用性"),active:r.page==="status"},
     {to:"reports",label:tr("检测报告"),active:r.page==="reports"||r.page==="report"},
     {to:"offers",label:tr("免费福利"),active:r.page==="offers"}
@@ -62,7 +63,7 @@ export function MainNavigation(){
 export function AccountButton(){
   const {account}=useCommunity()
   const {go}=useApp()
-  const {busy,send}=useMemberAction("toast")
+  const {busy,send}=useMemberAction()
   const [open,setOpen]=useState(false)
   if(!account?.member)return <Link to="login" className="user-link login-action" aria-label={tr("登录或注册")}><UserRound size={15}/><span>{tr("登录")}</span></Link>
   const display=account.profile?.nickname||account.profile?.id||tr("用户")

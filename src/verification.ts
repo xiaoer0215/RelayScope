@@ -8,7 +8,7 @@ import {sectionNames,type ChannelPlan,type FeatureEvidence,type VisionEvidence,c
 import type {NumericEvidence,TokenizerEvidence} from "./fingerprint-types.ts"
 export {defaultDetectors,detectorsFor,detectorEnabled} from "./detection.ts"
 export type {DetectorCategory,DetectorDefinition,DetectorResult,DetectorStatus,DetectorId,NumericPlan,TokenUsage} from "./detection.ts"
-export const version="RS-ID 3.3 · Chanshui "+chanshuiRules.slice(0,8)
+export const version="RS-ID 3.4 · Chanshui "+chanshuiRules.slice(0,8)
 export type Scenario="aligned"|"mixed"|"mismatch"|"sparse"
 export const scenarios:Record<Scenario,string>={aligned:"特征接近",mixed:"局部偏差",mismatch:"标识冲突",sparse:"证据不足"}
 export const verdicts={consistent:"与目标型号吻合",review:"需要复核",conflict:"疑似模型替换",insufficient:"证据不足"} as const
@@ -18,7 +18,7 @@ export const defaultPolicy:Policy={identifier:10,protocol:15,stream:10,ability:1
 export type BenchmarkTask={prompt:string,expected:string,label?:string}
 export type ComparisonTask={prompt:string,target:string,control:string}
 export type CandidateMatch={label:string,score:number,source:"target"|"comparison"|"observed"|"reference"}
-export type Suite={taskEngine?:"chanshui"|"custom",channel?:ChannelPlan,taskProfile?:TaskProfile,tokenizerClass?:string,aliases?:string[],model:string,number:number,adapter:string,label:string,weights:Policy,baseline:string,tasks:BenchmarkTask[],comparison:ComparisonTask[],enabled:boolean,detectors?:DetectorDefinition[],numeric?:NumericPlan}
+export type Suite={taskEngine?:"chanshui"|"custom",channel?:ChannelPlan,claudeChecks?:boolean,taskProfile?:TaskProfile,tokenizerClass?:string,usageReferenceTokens?:number|null,aliases?:string[],model:string,number:number,adapter:string,label:string,weights:Policy,baseline:string,tasks:BenchmarkTask[],comparison:ComparisonTask[],enabled:boolean,detectors?:DetectorDefinition[],numeric?:NumericPlan}
 export type ProtocolEvidence={
   total:number,received:number,sse:number,structure:number,delta:number,complete:number,
   ended:number,identified:number,usage:number,invalid:number
@@ -27,9 +27,10 @@ export type Evidence={
   preset?:"fast"|"standard"|"deep",conversation?:FeatureEvidence,
   partial?:"deadline"|"requested"|"upstream",
   behavior?:import("./chanshui-behavior.ts").BehaviorEvidence,
+  claude?:import("./chanshui-claude.ts").ClaudeEvidence,
   engine?:"chanshui",iq?:{score:number|null,answered:number,total:number},injection?:InjectionMeasurement,channelChecks?:ChannelCheck[],vision?:VisionEvidence,web?:FeatureEvidence,cache?:FeatureEvidence,
   toolCheck?:ToolEvidence,pelican?:DrawingResult,calls?:CallUsage[],prefix?:PrefixReading,
-  tokenizer?:TokenizerEvidence,profile?:{taskEngine?:Suite["taskEngine"],channel?:ChannelPlan,taskProfile?:TaskProfile,tokenizerClass?:string,number:number,label:string,adapter:string,weights:Policy,detectors?:DetectorDefinition[],numeric?:NumericPlan},
+  tokenizer?:TokenizerEvidence,profile?:{taskEngine?:Suite["taskEngine"],channel?:ChannelPlan,claudeChecks?:boolean,taskProfile?:TaskProfile,tokenizerClass?:string,usageReferenceTokens?:number|null,usageReference?:import("./chanshui-claude.ts").ClaudeUsageReference|null,number:number,label:string,adapter:string,weights:Policy,detectors?:DetectorDefinition[],numeric?:NumericPlan},
   startedAt?:number,finishedAt?:number,durationMs?:number,taskResults?:TaskOutcome[],validReplies?:number,retest?:boolean[],extended?:boolean,
   kind?:"full"|"quick",taskLabels?:string[],usageOK?:boolean[],identityOK?:boolean[],rounds?:number,
   requestCount?:number,requestTotal?:number,detectors?:DetectorResult[],numeric?:NumericEvidence,
@@ -48,7 +49,7 @@ export type CheckBrief={
 export type Certificate={number:string,issuedAt:number,signature:string,origin?:string,verified?:boolean}
 export type CheckResult=CheckBrief&{evidence:Evidence,details:Assessment,certificate?:Certificate}
 export type Finding={key?:string,known?:boolean,rawPoints?:number,rawMax?:number,weight?:number,name:string,points:number,max:number,note:string}
-export type Assessment={abilityOnly?:boolean,score:number|null,verdict:Verdict,items:Finding[],reason:string,compared:number,expected?:number,comparisonReady?:boolean,similarity:number,control:number,consistency:number,version:string,candidates:CandidateMatch[],evidenceCoverage:number,confidence?:number,method?:"chanshui"|"numeric"|"comparison"|"combined",limitation:string,provisional?:{version:"RS-ID 2.1",earned:number,possible:number,cap:number}}
+export type Assessment={abilityOnly?:boolean,score:number|null,verdict:Verdict,items:Finding[],skippedSections?:string[],reason:string,compared:number,expected?:number,comparisonReady?:boolean,similarity:number,control:number,consistency:number,version:string,candidates:CandidateMatch[],evidenceCoverage:number,confidence?:number,method?:"chanshui"|"numeric"|"comparison"|"combined",limitation:string,provisional?:{version:"RS-ID 2.1",earned:number,possible:number,cap:number}}
 
 function acceptance(results:boolean[]){
   return results.length?results.filter(Boolean).length/results.length:0
@@ -143,25 +144,24 @@ export function abilityScore(e:Pick<Evidence,"iq"|"taskOK">){
 export const numericPolicy:Policy={identifier:5,protocol:10,stream:10,ability:15,behavior:15,repeat:10,numeric:35}
 // The identity verdict and the weighted channel assessment are deliberately
 // separate. A complete channel can have an inconclusive model attribution.
-function assessChanshui(e:Evidence):Assessment&{score:number}{
+function assessChanshui(e:Evidence):Assessment{
   const {compared,expected,similarity,control,consistency,comparisonReady}=comparisonStats(e)
   const n=e.numeric
   const quick=e.kind==="quick"
   const parts:ScorePart[]=[]
   const matched=!!n?.claimedReferences.length
   const winner=n?.candidates[0]
-  const fp=n&&winner?fingerprintDecision(n.usedSamples,n.topWeight,winner.claimed&&n.familyAgreement!==false,
-    !!(n.winningFamily??winner.family)&&(n.winningFamily??winner.family)!=="unknown"):undefined
-  if(!quick&&n&&(matched||n.familyCovered))parts.push({key:"fingerprint",name:"数值指纹",known:n.usedSamples>=3,points:fp?.points??0,maxPoints:10,note:n.reason})
+  const family=n?.winningFamily??winner?.family
+  const fp=n&&winner&&family&&family!=="unknown"?fingerprintDecision(n.usedSamples,n.topWeight,winner.claimed&&n.familyAgreement!==false):undefined
+  if(!quick&&n&&(matched||n.familyCovered))parts.push({key:"fingerprint",name:"数值指纹",known:!!fp&&n.usedSamples>=3,points:fp?.points??0,maxPoints:10,note:n.reason})
   if(!quick&&e.injection){
     const sample=e.injection
-    // Chanshui buildTotalFor distinguishes a failed probe (zero points)
-    // from a completed, unreliable fit (not applicable).
-    const measured=sample.state==="measured"&&sample.tokens!==undefined
-    parts.push({key:"injection",name:"注入大小",applicable:sample.state!=="unstable",known:sample.state==="failed"||measured,
-      points:measured?injectionScore(sample.tokens!):0,maxPoints:10})
+    const tokens=sample.tokens
+    const measured=sample.state==="measured"&&typeof tokens==="number"&&Number.isSafeInteger(tokens)&&tokens>=0
+    parts.push({key:"injection",name:"注入大小",known:measured,
+      points:measured?injectionScore(tokens):0,maxPoints:10})
   }
-  if(!quick&&e.toolCheck)parts.push({key:"tools",name:"工具调用",known:e.toolCheck.requests>0,points:Number(e.toolCheck.state==="passed"),maxPoints:1})
+  if(!quick&&e.toolCheck)parts.push({key:"tools",name:"工具调用",known:e.toolCheck.state==="passed"||e.toolCheck.state==="invalid",points:Number(e.toolCheck.state==="passed"),maxPoints:1})
   if(!quick&&e.vision){
     const v=e.vision
     parts.push({key:"vision",name:v.strict?sectionNames.vision:"识图连通",known:!v.error,
@@ -174,41 +174,45 @@ function assessChanshui(e:Evidence):Assessment&{score:number}{
   if(!quick)for(const {key,passed,total} of e.channelChecks??[]){
     if(total>0)parts.push({key,name:sectionNames[key],known:true,points:passed,maxPoints:total})
   }
-  const abilityOnly=quick||!parts.some(part=>part.applicable!==false)&&e.taskOK.length>0&&!e.injection
+  const abilityOnly=quick||!parts.length&&e.taskOK.length>0
   if(abilityOnly){
     const points=abilityScore(e)
     parts.push({key:"iq",name:"任务能力",points:points??0,maxPoints:100,known:points!==null})
   }
   if(!quick&&n?.replay?.length){
     const escalate=n.replay.includes("fp_cyclic_wrap")&&n.replay.includes("fp_block_rotation_replay")
-    for(const part of parts)if(part.key==="fingerprint"||escalate&&["thinking","deep","strictness","injection","cache","forcecache"].includes(part.key)){
+    for(const part of parts)if(part.key==="fingerprint"||escalate&&part.known&&["thinking","deep","strictness","injection","cache","forcecache"].includes(part.key)){
       part.points=0
       part.known=true
     }
   }
-  const {score,items}=composeScore(parts)
+  // Freeze both the attempted coverage and the allocation actually used.
+  // A missing response is not a negative observation. Recorded failures still count.
+  const skippedSections=parts.filter(part=>!part.known).map(part=>part.name)
+  const {score,items}=composeScore(parts.filter(part=>part.known))
+  const evidenceCoverage=skippedSections.length?composeScore(parts).items.reduce((sum,p)=>sum+(p.known?p.max:0),0):items.length?100:0
   let verdict:Verdict="insufficient"
   let reason=quick?"本次只评估协议和客观任务，未执行身份对照。":n?.reason??"该型号没有可用的对照基线，暂不评定模型身份。"
-  if(!quick&&(matched||n?.familyCovered)&&fp){
+  if(!quick&&(matched||n?.familyCovered)&&(fp||n?.replay?.length)){
     if(n?.replay?.length){
       verdict="review"
       reason="检测到数值样本回放特征，指纹项计零分。"
-    }else if(fp.conflict){
+    }else if(fp?.conflict){
       verdict="conflict"
       if(!matched)reason="指纹强烈指向其他候选，所测型号缺少直接基线。"
     }
-    else if(fp.suspicious){
+    else if(fp?.suspicious){
       verdict="review"
-    }else if(fp.match){
+    }else if(fp?.match){
       // Match the upstream fingerprint verdict independently of channel checks.
       // Returned labels, protocol adapters and cache usage are separate evidence.
       verdict="consistent"
       if(items.some(item=>item.points<item.max))reason="型号指纹吻合，部分渠道检查未通过。"
     }
   }
-  return {compared,expected,similarity,control,consistency,comparisonReady,abilityOnly,version:e.profile?version+" / "+e.profile.label+" v"+e.profile.number:version,method:"chanshui",score,items,reason,verdict,
+  return {compared,expected,similarity,control,consistency,comparisonReady,abilityOnly,version:e.profile?version+" / "+e.profile.label+" v"+e.profile.number:version,method:"chanshui",score:items.length?score:null,items,skippedSections,reason,verdict,
     candidates:n?.candidates.map(c=>({label:c.label,score:Math.round(c.weight*1000)/10,source:"reference" as const}))??[],
-    evidenceCoverage:items.reduce((sum,p)=>sum+(p.known?p.max:0),0),
+    evidenceCoverage,
     limitation:abilityOnly?"本次仅有能力题计分，不能据此判断模型身份。":"总分反映本次渠道检查结果，满分不证明型号。"}
 }
 
@@ -245,7 +249,7 @@ export function scoreReport(details:Assessment,e:Evidence):Assessment&{score:num
     if(max)items.push({name:"数值指纹",max,points:Math.round(max*weight*coverage*10)/10,note:numeric.reason})
   }
   if(!items.length){
-    const calls=e.requestCount??e.formatOK.length
+    const calls=e.requestCount===undefined?e.formatOK.length:Math.max(0,e.requestCount-(e.claude?.requests??0))
     const received=e.validReplies??e.formatOK.filter(Boolean).length
     items.push({name:"接口可达性",max:100,points:calls?Math.min(100,Math.round(100*received/calls)):0,note:""})
   }

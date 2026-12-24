@@ -19,6 +19,7 @@ import {Block,EditActions,Flag,Grid,useOps} from "./context"
 import {FingerprintLibrary,NumericSettings} from "./fingerprints"
 import {DetectorSettings,numericFor} from "./detectors"
 import {channelMaximum,sampleExtras} from "../verification-plan"
+import {claudeBudget,claudeRules} from "../chanshui-claude"
 import {requestCounts,recoveryLimit,extensionLimit} from "../detection"
 import {taskLabels,taskProfiles,taskProfileFor,type TaskProfile} from "../task-profiles"
 import {inferBrand} from "../endpoint"
@@ -101,7 +102,9 @@ function SuiteEditor({active,close}:{active:Suite,close:()=>void}){
  const calls=requestCounts(draft,{dynamicTasks:4,tokenizerProbes:bank?.tokenizerClasses?.length?14:0})
  const numericPlan=numericFor(draft)
  const extras=sampleExtras(calls.numeric,extensionLimit(numericPlan,calls.numeric),recoveryLimit(numericPlan,calls.numeric))
- const channels=Math.max(...(["openai","anthropic","responses","google"] as const).map(protocol=>channelMaximum(channel,item.alias,protocol,protocol==="openai"?undefined:"openai")))
+ const claude=claudeRules(item.alias,draft.adapter)
+ const optional=claude&&draft.claudeChecks!==false?claudeBudget(true,true):0
+ const channels=Math.max(...(["openai","anthropic","responses","google"] as const).map(protocol=>channelMaximum(channel,item.alias,protocol,protocol==="openai"?undefined:"openai",optional)))
  const counts=calls.total+extras+channels+1+(calls.numeric&&numericPlan.behavior!==false?3:0)
  const update=(change:Partial<Suite>)=>set({...draft,...change})
  useEffect(()=>{
@@ -137,6 +140,13 @@ function SuiteEditor({active,close}:{active:Suite,close:()=>void}){
    </Block>
    <DetectorSettings suite={draft} update={update}/>
    <NumericSettings suite={draft} model={item} index={bank} update={update}/>
+   {claude&&<Block title={tr("Claude 5.6 专属核对")} hint={tr("专属核对默认关闭，仅在 Anthropic Messages 协议下可选。")}>
+     <label className="check-label"><input type="checkbox" checked={draft.claudeChecks!==false}
+       onChange={event=>update({claudeChecks:event.target.checked})}/>{tr("允许用户选做专属核对")}</label>
+     <p className="ops-help">{tr("参数兼容性与输出上限")} · <bdi>between_tools / tool_choice / temperature · {claude.output.toLocaleString()} Tokens</bdi></p>
+     <p className="ops-help">{tr("知识下界参考")} · <bdi>{claude.knowledge}</bdi> · {tr("参考规则")} <bdi>Chanshui {claude.revision.slice(0,8)}</bdi></p>
+     <p className="ops-help">{tr("仅供参考，不参与评分。网关可能改写参数，答题结果不能证明训练截止日期。")}</p>
+   </Block>}
    <Block title={tr("渠道评分项目")} hint={tr("按掺水规则分配 100 分。下列数字是原始权重，实际分值按本次适用项目折算。")}>
      <div className="form-grid">
        {(["vision","injection","tools","web","cache","native"] as (keyof ChannelPlan)[]).map(key=><label key={key} className="check-label">
@@ -221,11 +231,12 @@ export function ModelPlans(){
  const models=new Map(data.models.map(m=>[m.id,m]))
  const select=(suite?:Suite)=>{open(suite);window.scrollTo(0,0)}
  if(library)return <FingerprintLibrary close={()=>setLibrary(false)} create={item=>{
-   const brand=inferBrand(item.id)
+   const inferred=inferBrand(item.id)
+   const brand=Object.hasOwn(brandTemplates,inferred)?inferred:"other"
    const template=data.models.find(model=>model.brand===brand&&brand!=="other")
    setLibrary(false)
    const next={id:item.id.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").slice(0,32),alias:item.id.slice(0,80),
-     name:item.label.slice(0,48),brand,family:item.familyName.slice(0,24),vendor:template?.vendor??"",type:template?.type??tr("通用")}
+     name:item.label.slice(0,48),brand,family:item.familyName.slice(0,24),vendor:template?.vendor??brandTemplates[brand].vendor??"",type:template?.type??brandTemplates[brand].type??tr("通用")}
    setDraft(next)
    window.scrollTo(0,0)
  }}/>

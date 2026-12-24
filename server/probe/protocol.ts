@@ -8,6 +8,7 @@ import type {TokenUsage} from "../../src/detection.ts"
 export interface Output {
   elapsedMs?:number
   toolCall?:ToolCall
+  toolActivity?:boolean
   native?:{responseId:boolean,responseObject:boolean,created:boolean,cacheFields:boolean,usageFields:boolean,messageStart:boolean,delta:boolean,stop:boolean,chatFrame:boolean}
   search?:{executed:boolean,sources:boolean}
   sse?:boolean
@@ -23,7 +24,8 @@ export interface Output {
   complete:boolean
   incremental:boolean
 }
-export type GenerationOptions={image?:string,web?:boolean,history?:{role:"user"|"assistant",content:string}[],system?:string,cacheKey?:string,lowEffort?:boolean,maxOutputTokens?:number,temperature?:number,tool?:ToolRound}
+export type GenerationOptions={image?:string,web?:boolean,history?:{role:"user"|"assistant",content:string}[],system?:string,cacheKey?:string,lowEffort?:boolean,maxOutputTokens?:number,temperature?:number,tool?:ToolRound,
+  claudeParameter?:import("../../src/chanshui-claude.ts").ClaudeParameter,onParameterError?:(message:string)=>void}
 export function requestFor(protocol:Protocol,model:string,prompt:string,token:string,illustration=false,options:GenerationOptions={}){
   const image=options.image
   const content=!image?prompt:protocol==="anthropic"?
@@ -32,7 +34,8 @@ export function requestFor(protocol:Protocol,model:string,prompt:string,token:st
       [{type:"image_url",image_url:{url:"data:image/png;base64,"+image}},{type:"text",text:prompt}]
   const messages=[...options.history??[],{role:"user",content}]
   const path=protocolPath(protocol,model)
-  const max=illustration?drawingTokenLimit(protocol):Math.min(16384,Math.max(options.system?4:16,options.maxOutputTokens??220))
+  const minimum=options.system?4:protocol==="anthropic"&&prompt==="hi"&&options.maxOutputTokens===8?8:16
+  const max=illustration?drawingTokenLimit(protocol):Math.min(16384,Math.max(minimum,options.maxOutputTokens??220))
   if(protocol==="google")return {
     path,headers:{"x-goog-api-key":token},
     body:{...(options.system?{systemInstruction:{parts:[{text:options.system}]}}:{}),contents:[{role:"user",parts:[...(image?[{inlineData:{mimeType:"image/png",data:image}}]:[]),{text:prompt}]}],generationConfig:{...(max===undefined?{}:{maxOutputTokens:max}),...(options.temperature!==undefined?{temperature:options.temperature}:{})}}
@@ -40,6 +43,9 @@ export function requestFor(protocol:Protocol,model:string,prompt:string,token:st
   if(protocol==="anthropic")return {
     path,headers:{"x-api-key":token,"anthropic-version":"2023-06-01"},
     body:{model,max_tokens:max,stream:true,messages,
+      ...(options.claudeParameter==="betweenTools"?{thinking:{type:"between_tools"}}:{}),
+      ...(options.claudeParameter==="forcedTool"&&options.tool?.step==="call"?{tool_choice:{type:"any"}}:{}),
+      ...(options.claudeParameter==="temperature"?{temperature:0.5}:{}),
       ...(options.web?{tools:[{type:"web_search_20250305",name:"web_search",max_uses:1}]}:{}),
       ...(options.system?{system:[{type:"text",text:options.system,cache_control:{type:"ephemeral"}}]}:{}),...(options.temperature!==undefined?{temperature:options.temperature}:{})}
   }
@@ -74,8 +80,10 @@ export function streamReader(protocol:Protocol,readCall=false){
     if(raw==="[DONE]"){if(protocol==="openai")ended=true;return}
     let row
     try{row=JSON.parse(raw)}catch{upstreamError=true;return}
-    if(!row||typeof row!=="object"||Array.isArray(row)||row.error||row.type==="error"||row.type==="response.failed"){
-      if(row?.error||row?.type==="error"||row?.type==="response.failed")capacityBlocked ||=capacityError(row.error??row.response?.error??row)
+    if(!row||typeof row!=="object"||Array.isArray(row)){upstreamError=true;return}
+    if(row.error||row.type==="error"||row.type==="response.failed"||row.status==="failed"||row.response?.status==="failed"||
+      row.code&&row.code!=="0"&&row.code!==200&&row.code!=="200"&&typeof row.message==="string"&&!row.choices&&!row.candidates&&!row.output){
+      capacityBlocked ||=capacityError(row.error??row.response?.error??row)
       upstreamError=true
       return
     }
@@ -109,8 +117,8 @@ export function streamReader(protocol:Protocol,readCall=false){
       native.cacheFields ||=Number.isSafeInteger(hit)&&hit>=0&&Number.isSafeInteger(miss)&&miss>=0&&hit+miss===input
       record("inputTokens",input);record("outputTokens",output);record("totalTokens",total)
       record("reasoningTokens",protocol==="google"?reported.thoughtsTokenCount:reported.completion_tokens_details?.reasoning_tokens??reported.output_tokens_details?.reasoning_tokens)
-      record("cacheReadTokens",protocol==="google"?reported.cachedContentTokenCount:reported.cache_read_input_tokens??reported.prompt_tokens_details?.cached_tokens??reported.input_tokens_details?.cached_tokens)
-      record("cacheWriteTokens",reported.cache_creation_input_tokens)
+      record("cacheReadTokens",protocol==="google"?reported.cachedContentTokenCount:reported.cache_read_input_tokens??reported.prompt_tokens_details?.cached_tokens??reported.input_tokens_details?.cached_tokens??(protocol==="responses"?reported.cache_read_tokens:undefined))
+      record("cacheWriteTokens",reported.cache_creation_input_tokens??(protocol==="responses"?reported.cache_write_tokens:undefined))
       usageOK ||=typeof output==="number"&&Number.isSafeInteger(output)&&output>=0&&output<=1000000000
     }
     if(protocol==="responses"){
@@ -190,8 +198,9 @@ export function streamReader(protocol:Protocol,readCall=false){
   return {
     get textLength(){return text.length},
     get frameLength(){return pending.length},
+    get usage(){return Object.keys(usage).length?completeUsage(protocol,usage):undefined},
     get capacityBlocked(){return capacityBlocked},
-    get terminal(){return capacityBlocked||ended&&(protocol!=="google"||usageOK)},
+    get terminal(){return upstreamError||ended&&(protocol!=="google"||usageOK)},
     json(raw:string){event(raw,true)},
     push(chunk:string){
       pending+=chunk
@@ -204,8 +213,9 @@ export function streamReader(protocol:Protocol,readCall=false){
       if(data.length)event(data.join("\n"))
       data=[];pending=""
       const toolCall=tool?.result()
+      if(!structure&&!text.trim()&&!tool?.activity&&!search.executed&&!Object.keys(usage).length)upstreamError=true
       if(toolCall&&ended&&!upstreamError)complete=true
-      return {native,search,...(toolCall?{toolCall}:{}),usageOK,usage:Object.keys(usage).length?completeUsage(protocol,usage):undefined,text:text.trim(),model:typeof model==="string"?model:"",
+      return {native,search,...(tool?.activity?{toolActivity:true}:{}),...(toolCall?{toolCall}:{}),usageOK,usage:Object.keys(usage).length?completeUsage(protocol,usage):undefined,text:text.trim(),model:typeof model==="string"?model:"",
         structure,ended,...(truncated?{truncated}:{}),complete:complete&&!upstreamError,incremental,invalid:upstreamError,modelChanged}
     }
   }

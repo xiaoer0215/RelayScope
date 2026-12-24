@@ -1,6 +1,6 @@
 // Chanshui 339216d6, internal/integrity/family.go. MIT, see licenses/chanshui.txt.
 export const chanshuiRules="339216d61c5cfc04b2ef0fb760b45ad9fc71cb46"
-const routingSuffixes=["-non-thinking","-no-thinking","-nothinking","-thinking",":thinking",":extended",":exacto",":online",":nitro",":floor",":free","-free","-minimal","-medium","-xhigh","-high","-low"]
+const routingSuffixes=["-non-thinking","-no-thinking","-nothinking","-thinking",":thinking",":extended",":exacto",":online",":nitro",":floor",":free","-free","-minimal","-medium","-xhigh","-high","-low","-abliterated","-uncensored","-unc"]
 export function bareModel(value:string){
   let name=value.trim().toLowerCase().replace(/^(?:\[[^\]]+\]\s*)+/,"").split("/").at(-1)!
   for(;;){

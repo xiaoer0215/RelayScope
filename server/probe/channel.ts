@@ -11,18 +11,19 @@ import {ProbeFailure,type Ask} from "./transport.ts"
 import {AppError} from "../validation.ts"
 import {chartChallenge,gradeChart} from "./vision.ts"
 import {claudeThreshold,checkInjection} from "./injection.ts"
+import type {ClaudeUsageReference} from "../../src/chanshui-claude.ts"
 import {checkTool} from "./tool-check.ts"
 
 // Observe the actual successful endpoint, including same-host fallback. Do not
 // retain provider request IDs, tool payloads, hidden text or the response body.
 export function nativeCheck(alias:string,protocol:Protocol,response:Output):ChannelCheck[]|undefined{
   const native=response.native
-  if(!native)return
+  if(!native||response.invalid||!response.complete||!response.ended||!response.text?.trim()&&!response.search?.executed)return
   const family=modelFamily(alias)
   const check=(key:ChannelCheck["key"],observations:NonNullable<ChannelCheck["observations"]>):ChannelCheck[]=>[
     {key,observations,passed:observations.filter(o=>o.passed).length,total:observations.length}
   ]
-  const clean=!!response.sse&&!response.invalid
+  const clean=!!response.sse
   if(family==="gpt"&&protocol==="responses")return check("gpt_official",[
     {label:"Responses 原生事件",passed:clean&&native.created&&response.ended},
     {label:"响应对象及标识格式",passed:native.responseId&&native.responseObject},
@@ -47,13 +48,32 @@ export function cacheResult(calls:CallUsage[]){
   if(onlyRead)return {passed:read>0&&read<=(last.inputTokens??0),known:last.inputTokens!==undefined,requests:calls.length}
   if(calls.some(c=>c.usage?.cacheWriteTokens===undefined))return {passed:false,known:false,requests:calls.length}
   const expected=previous.cacheReadTokens!+previous.cacheWriteTokens!
-  return {passed:read>0&&expected>0&&Math.abs(read-expected)<=64,known:true,requests:calls.length}
+  if(!expected)return {passed:false,known:false,requests:calls.length}
+  // Responses may explicitly report zero writes while the implicit prefix
+  // advances in 128-token blocks. Compare against the entire warm prefix so
+  // successive one-block losses cannot disguise a multi-block eviction.
+  if(calls.every(c=>c.protocol==="responses"&&c.usage!.cacheWriteTokens===0)){
+    let peak=0
+    const bounded=calls.every(({usage},i)=>{
+      const value=usage!.cacheReadTokens!,input=usage!.inputTokens
+      const prior=calls[i-1]?.usage
+      if(input!==undefined&&value>input+64)return false
+      if(prior?.inputTokens!==undefined&&value>prior.inputTokens+64)return false
+      if(value+64<peak&&(value+128<peak||value*10<peak*9))return false
+      peak=Math.max(peak,value)
+      return true
+    })
+    if(read>expected+64&&previous.inputTokens===undefined)return {passed:false,known:false,requests:calls.length}
+    const grew=peak>calls[0].usage!.cacheReadTokens!+64
+    return {passed:read>0&&bounded&&grew,known:true,requests:calls.length}
+  }
+  return {passed:read>0&&Math.abs(read-expected)<=64,known:true,requests:calls.length}
 }
 export type ChannelOutput=Pick<Evidence,"protocol"|"calls"|"usage"|"validReplies"|"finishedAt"|"durationMs"|"requestCount"|"requestTotal"|"numeric"|"injection"|"toolCheck"|"vision"|"web"|"cache"|"behavior"|"conversation">
 export async function runChannel(plan:ChannelPlan,ask:Ask,alias:string,signal:AbortSignal,e:ChannelOutput,
-    last:VerificationProgress,progress?:(p:VerificationProgress)=>void,behavior=false,conversation=false){
+    last:VerificationProgress,progress?:(p:VerificationProgress)=>void,behavior=false,conversation=false,usageReference?:ClaudeUsageReference|null){
   const protocol=e.protocol,selected=channelOptions(alias,protocol,plan)
-  if(selected.injection)last=await checkInjection(ask,alias,signal,e,last,progress)
+  if(selected.injection)last=await checkInjection(ask,alias,signal,e,last,progress,usageReference)
   if(selected.tools)last=await checkTool(ask,signal,e,last,progress)
   for(const key of ["behavior","vision","web","cache"] as const){
     if(key==="behavior"?!behavior:!selected[key])continue
@@ -75,11 +95,14 @@ export async function runChannel(plan:ChannelPlan,ask:Ask,alias:string,signal:Ab
       try{
         const output=await ask(prompt,{...options,timeoutMs:key==="vision"?150000:60000})
         call.usage=output.usage
-        call.status=output.invalid?"failed":output.complete?"complete":"incomplete"
+        const complete=output.complete&&output.ended!==false&&(key!=="cache"||!!output.text?.trim())
+        call.status=output.invalid?"failed":complete?"complete":"incomplete"
         if(output.invalid)return
-        if(output.text)e.validReplies=(e.validReplies??0)+1
+        if(output.text&&call.status==="complete")e.validReplies=(e.validReplies??0)+1
+        if(output.ended===false)return
         return output
       }catch(error){
+        if(error instanceof ProbeFailure)call.usage=error.usage
         if(signal.aborted)throw new AppError(408,"检测已取消或超时")
         if(!(error instanceof ProbeFailure)||error.stopsRun)throw error
       }finally{stage.completed=calls.length}
@@ -96,14 +119,15 @@ export async function runChannel(plan:ChannelPlan,ask:Ask,alias:string,signal:Ab
     }else if(key==="vision"){
       const {image,prompt,expected}=await chartChallenge()
       const output=await send(prompt,{image,maxOutputTokens:8192})
-      e.vision=gradeChart(alias,expected,output?.complete?output.text:undefined)
-      stage.status=e.vision.error?"failed":e.vision.recognized&&(!e.vision.strict||e.vision.score===100)?"passed":"warning"
+      e.vision=gradeChart(alias,expected,output?.complete&&output.text?.trim()?output.text:undefined)
+      stage.status=e.vision.error==="request"?"insufficient":e.vision.error?"failed":e.vision.recognized&&(!e.vision.strict||e.vision.score===100)?"passed":"warning"
     }else if(key==="web"){
       const today=new Date().toISOString().slice(0,10)
       const output=await send("Use web search to find a recent science news story as of "+today+". Cite one source URL.",{web:true,maxOutputTokens:1024})
-      const passed=!!output?.search?.executed&&!!output.search.sources
-      e.web={passed,known:!!output,requests:calls.length}
-      stage.status=passed?"passed":"warning"
+      const known=!!output?.complete&&!!(output.text?.trim()||output.search?.executed)
+      const passed=known&&!!output?.search?.executed&&!!output.search.sources
+      e.web={passed,known,requests:calls.length}
+      stage.status=!known?"insufficient":passed?"passed":"warning"
     }else{
       const cacheKey=randomUUID(),count=protocol==="anthropic"&&claudeThreshold(alias)>=4096?360:170
       const system="Reference "+cacheKey+"\n"+Array.from({length:count},(_,i)=>

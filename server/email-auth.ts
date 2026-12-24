@@ -14,7 +14,7 @@ import {AppError} from "./validation.ts"
 export const addressInput=z.string().trim().normalize("NFKC").toLowerCase().max(254).pipe(z.email())
 export const emailProof=z.object({email:addressInput,code:z.string().regex(/^\d{6}$/)}).strict()
 export const requestInput=z.object({email:addressInput,purpose:z.enum(["register","login","reset","bind"]),
-  language:z.string().max(10).refine(isLanguage).default(defaultLanguage)}).strict()
+  language:z.string().max(10).refine(isLanguage).default(defaultLanguage),policiesAccepted:z.boolean().optional()}).strict()
 const lifetime=10*60*1000
 const expired=()=>new AppError(400,"验证码无效或已过期，请重新获取。")
 type Challenge={session_hash:string,member_id:string|null,member_epoch:number|null,code_hash:string,expires_at:number,attempts:number,created_at:number}

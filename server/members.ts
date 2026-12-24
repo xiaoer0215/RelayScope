@@ -1,5 +1,6 @@
 import {recordRating,memberRatings} from "./heat.ts"
 import {recordLowRating} from "./community-v2.ts"
+import {recordReviewRelationship} from "./review-peers.ts"
 import {enterpriseCase} from "./company.ts"
 import {ownProfile} from "./profiles.ts"
 import {listReviews,prepareReviewImages,publicReviewPage,saveReviewImages} from "./review-content.ts"
@@ -201,7 +202,11 @@ export function registerMembers(app:FastifyInstance,db:Database,env:NodeJS.Proce
       page:z.coerce.number().int().min(1).max(1000000).default(1),size:z.coerce.number().int().min(1).max(100).default(20),
       detail:z.literal("1").optional(),review:z.guid().toLowerCase().optional(),reply:z.guid().toLowerCase().optional()
     }).strict().refine(input=>!input.reply||!!input.review).parse(req.query)
-    if(detail||review)return db.transaction(tx=>publicReviewPage(tx,service,page,size,review,reply))
+    if(detail||review){
+      const {memberId,memberEpoch}=req.session
+      const viewer=memberId&&memberEpoch!==undefined?{id:memberId,epoch:memberEpoch}:undefined
+      return db.transaction(tx=>publicReviewPage(tx,service,page,size,review,reply,viewer))
+    }
     return listReviews(db,"public",service,page,size)
   })
   app.post("/api/v1/reviews",{...guard,bodyLimit:3*singleImageBody,config:rate(16,300000)},async req=>{
@@ -215,8 +220,8 @@ export function registerMembers(app:FastifyInstance,db:Database,env:NodeJS.Proce
       const {member_id:id}=await requireMember(tx,req,input.expectedMember)
       if(id!==sender.member_id)throw new AppError(409,"账号状态已更改")
       if(tx.driver==="mysql")await tx.rows("SELECT member_id FROM members WHERE member_id=? AND enabled=1 FOR UPDATE",[id])
-      const [service]=await tx.rows<{active:number,domain:string,owner:string|null}>(
-        "SELECT s.active,s.domain,c.member_id AS owner FROM services s LEFT JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain"+
+      const [service]=await tx.rows<{active:number,domain:string,profile:string,owner:string|null}>(
+        "SELECT s.active,s.domain,s.profile,c.member_id AS owner FROM services s LEFT JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain"+
         " LEFT JOIN service_claims c ON c.claim_id=o.claim_id AND c.member_id=o.member_id AND c.stage='approved' AND c.proof<>'demo-only' WHERE s.service_id=?",[input.service])
       if(!service?.active)throw new AppError(404,"未找到已发布的服务商")
       const identitySecret=secret(env,"VISIT_SECRET")||secret(env,"SESSION_SECRET")
@@ -241,8 +246,10 @@ export function registerMembers(app:FastifyInstance,db:Database,env:NodeJS.Proce
       const reviewId=randomUUID(),now=Date.now()
       await tx.run("INSERT INTO service_reviews(review_id,member_id,service_id,stars,body,stage,updated_at) VALUES(?,?,?,?,?,'approved',?)",[reviewId,id,input.service,input.stars,input.body,now])
       await saveReviewImages(tx,reviewId,now,images)
-      if(input.stars<3)await recordLowRating(tx,id,reviewId,now)
-      await recordRating(tx,input.service,0,input.stars,now)
+      if(!await recordReviewRelationship(tx,id,reviewId,service)){
+        if(input.stars<3)await recordLowRating(tx,id,reviewId,now)
+        await recordRating(tx,input.service,0,input.stars,now)
+      }
       if(service.owner&&service.owner!==id)await notifyMember(tx,service.owner,"merchant","站点收到新评价",
         service.domain+" 收到一条 "+input.stars+" 星评价，可查看详情并回复。","site/"+input.service+"?section=reviews&review="+reviewId)
       return {id:reviewId,updatedAt:now}

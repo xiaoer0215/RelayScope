@@ -31,26 +31,33 @@ export async function checkTool(ask:Ask,signal:AbortSignal,evidence:ChannelEvide
       const reply=await ask(prompt,{tool,maxOutputTokens:entry.limit})
       entry.usage=reply.usage
       entry.status=reply.invalid?"failed":!reply.complete||!reply.ended?"incomplete":"complete"
-      if(entry.status!=="complete"||!reply.structure||!reply.sse)return
-      if(reply.toolCall||reply.text)valid++
+      const activity=reply.toolActivity||!!reply.toolCall
+      if(reply.invalid||!reply.ended||!reply.structure||!reply.sse||reply.truncated||
+        !activity&&(!reply.complete||!reply.text?.trim()))return
+      valid++
       return reply
     }catch(error){
+      if(error instanceof ProbeFailure)entry.usage=error.usage
       if(signal.aborted)throw new AppError(408,"检测已取消或超时")
       if(!(error instanceof ProbeFailure)||error.stopsRun)throw error
     }finally{
       stage.completed=calls.length
     }
   }
-  const call=(await send({step:"call"}))?.toolCall
+  const first=await send({step:"call"})
+  const call=first?.toolCall
+  if(first)result.state="invalid"
   if(call){
     result.name=call.name===functionName
     result.identifier=call.id===undefined&&protocol==="google"?undefined:typeof call.id==="string"&&/^[!-~]{1,256}$/.test(call.id)
     result.arguments=!!call.args&&typeof call.args==="object"&&Object.keys(call.args).length===1&&"sample" in call.args&&call.args.sample===sample
-    result.state="invalid"
     if(result.name&&result.arguments&&result.identifier!==false){
-      const value=randomBytes(8).toString("hex")
+      const value=randomBytes(12).toString("hex")
       const reply=await send({step:"result",call,value})
-      result.returned=reply?reply.text.trim()===value:undefined
+      // Accept ordinary prose or Markdown around the exact receipt. Reject
+      // a longer identifier, a changed receipt or a second function call.
+      const exact=new RegExp("(?<![A-Za-z0-9_-])"+value+"(?![A-Za-z0-9_-])")
+      result.returned=reply?!reply.toolActivity&&!reply.toolCall&&exact.test(reply.text):undefined
       result.state=reply?result.returned?"passed":"invalid":"incomplete"
     }
   }

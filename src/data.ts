@@ -1,6 +1,7 @@
 import type {Contacts} from "./contact.ts"
 import {displayFactor,type Commerce,type ModelPrice} from "./commerce.ts"
 import type {ServiceRecord} from "./contracts.ts"
+import {tools} from "./tool-catalog.ts"
 // Model identifiers are shared by the catalog, monitoring and verification records.
 export const models:Model[] = [
   {id:"sonnet",name:"Claude Sonnet 4.5",family:"Claude",brand:"claude",vendor:"Anthropic",type:"编程与推理",alias:"claude-sonnet-4-5"},
@@ -23,10 +24,14 @@ export const protocols={
   google:{name:"Gemini",title:"Gemini 原生",endpoint:"/v1beta/models",prefix:"",tool:"Gemini CLI"}
 }
 export type Protocol=keyof typeof protocols
+export function preferredProtocol(brand?:string):Protocol{
+  return brand==="claude"||brand==="anthropic"?"anthropic":brand==="gemini"||brand==="google"?"google":"openai"
+}
 export const topics = ["综合接入","编程开发","国产模型","多模态","长文本"]
 export type Group={
   hidden?:boolean,
-  // Public groups can share a plan while retaining separate protocol routes.
+  // Only public catalog records carry protocol alternatives. History and
+  // grants retain their exact route even when a native protocol is offered.
   planId?:string,
   id:string,name:string,ratio:number|null,protocol:Protocol,models:Model[],
   use:string,concurrency:number|null,rpm:number|null
@@ -203,11 +208,15 @@ export function serializeProvider(p:Provider):ServiceRecord{
 
 export function hydrateProvider(doc:ServiceRecord,available:Model[]=models):Provider{
   const {groups:stored,active,revision,...profile}=doc
-  const groups=stored.map(({modelIds,...g})=>({...g,models:modelIds.map(id=>{
-    const model=available.find(m=>m.id===id)
-    if(!model)throw Error("未找到分组对应的型号")
-    return model
-  })}))
+  const groups=stored.map(({modelIds,...g})=>{
+    const plan=g.planId&&stored.find(base=>base.id===g.planId)
+    const models=modelIds.map(id=>{
+      const model=available.find(m=>m.id===id)
+      if(!model)throw Error("未找到分组对应的型号")
+      return model
+    })
+    return {...g,name:plan?plan.name:g.name,models}
+  })
   const declared=groups.length?[]:profile.listing?.modelIds??[]
   const supported=[...groups.flatMap(g=>g.models),...available.filter(m=>declared.includes(m.id))]
   return {...profile,profileRevision:revision,groups,models:[...new Set(supported)],protocols:[...new Set(groups.map(g=>g.protocol))]}
@@ -234,17 +243,49 @@ export const familiesAt=(p:Provider)=>{
 export const planCount=(p:{groups:{id:string,name:string,planId?:string}[],listing?:ListingDetails})=>
   p.groups.length?new Set(p.groups.map(g=>g.planId??g.id)).size:p.listing?.plans.length??0
 
+// Project one route per model, keeping every actual route in p.groups for
+// historical measurements and tokens restricted to a compatible endpoint.
+const publishedRoutes=new WeakMap<Group[],Group[][]>()
 export function publishedGroups(groups:Group[]){
+  const cached=publishedRoutes.get(groups)
+  if(cached)return cached
   if(!groups.some(g=>g.planId))return groups.map(g=>[g])
   const plans=new Map<string,Group[]>()
   for(const group of groups){
     const key=group.planId??group.id
-    const routes=plans.get(key)
-    if(!routes)plans.set(key,[group])
-    else if(group.id===key)routes.unshift(group)
-    else routes.push(group)
+    const rows=plans.get(key)
+    if(!rows)plans.set(key,[group])
+    else if(group.id===key)rows.unshift(group)
+    else rows.push(group)
   }
-  return [...plans.values()]
+  const published=[...plans.values()].map(routes=>{
+    if(routes.length===1)return routes
+    const offers=new Map<string,Group>()
+    for(const group of routes)for(const model of group.models){
+      const current=offers.get(model.id),native=preferredProtocol(model.brand)
+      if(!current||group.protocol===native||current.protocol!==native&&group.protocol==="openai")offers.set(model.id,group)
+    }
+    return routes.flatMap(group=>{
+      const models=group.models.filter(m=>offers.get(m.id)===group)
+      if(!models.length)return []
+      return models.length===group.models.length?[group]:[{...group,models}]
+    })
+  })
+  publishedRoutes.set(groups,published)
+  return published
+}
+const primaryRoutes=(groups:Group[])=>groups.some(g=>g.planId)?publishedGroups(groups).flat():groups
+
+// Old links can point to a compatible route that is no longer advertised
+// separately. Resolve within the same plan, never across billing terms.
+export function publishedGroup(p:Provider,id?:string,probe?:string){
+  const groups=primaryRoutes(p.groups)
+  const raw=p.groups.find(g=>g.id===id)
+  if(!raw)return groups.find(g=>g.models.some(m=>m.id===probe))??groups[0]
+  const requested=probe||raw.models[0]?.id
+  const samePlan=(g:Group)=>(g.planId??g.id)===(raw.planId??raw.id)
+  return groups.find(g=>samePlan(g)&&g.models.some(m=>m.id===requested))??
+    groups.find(g=>g.id===id)??groups.find(samePlan)??groups[0]
 }
 export const apiRoot=(access:string)=>access.replace(/\/$/,"").replace(/\/v1$/,"")
 export const address=(p:Provider,g:Group)=>apiRoot(p.access)+protocols[g.protocol].prefix
@@ -259,7 +300,9 @@ export function groupModel(group:Group,probe?:string){
 export function sitePath(p:Provider,g?:Group|null,model?:Model|null){
   if(!g)return "site/"+p.id+"?target=web"
   model??=g.models[0]
-  return "site/"+p.id+"?group="+g.id+(model.id===g.models[0].id?"":"&probe="+model.id)
+  const route=publishedGroup(p,g.id,model.id)??g
+  const first=p.groups.find(r=>r.id===route.id)?.models[0]
+  return "site/"+p.id+"?group="+route.id+(model.id===first?.id?"":"&probe="+model.id)
 }
 
 const modelTerms=new Map(models.map(m=>[m,[m.alias,m.name,m.family,m.vendor].join(" ").toLowerCase()]))
@@ -268,7 +311,16 @@ function groupSearchText(g:Group){
   const existing=searchCache.get(g)
   if(existing)return existing
   const protocol=protocols[g.protocol]
-  const text=[g.name,g.use,protocol.name,protocol.tool,protocol.tool.replaceAll(" ","-"),protocol.title].join(" ").toLowerCase()
+  const toolNames:Record<Protocol,string[]>={
+    openai:["Cherry Studio","Chatbox","Cursor","OpenCode","Postman","Bruno"],
+    responses:["Codex","Codex CLI","Cursor","OpenCode"],
+    anthropic:["Claude Code","Cursor","OpenCode"],
+    google:["Gemini CLI"]
+  }
+  const supportedTools=tools.filter(tool=>toolNames[g.protocol].some(name=>
+    tool.name.toLowerCase()===name.toLowerCase()||tool.name.toLowerCase().includes(name.toLowerCase())
+  )).flatMap(tool=>[tool.name,tool.keywords??"",tool.description])
+  const text=[g.name,g.use,protocol.name,protocol.tool,protocol.tool.replaceAll(" ","-"),protocol.title,...toolNames[g.protocol],...supportedTools].join(" ").toLowerCase()
   searchCache.set(g,text)
   return text
 }
@@ -277,7 +329,7 @@ export type Query={q:string,topic:string,family:string,variant:string,protocol:s
 export const defaults:Query={q:"",topic:"",family:"",variant:"",protocol:"",order:"default"}
 
 // Tool names match the protocol, while model keywords must all describe one supported model.
-export function groupMatcher(query:Query){
+export function groupMatcher(query:Query,includeAlternates=false){
   const terms=query.q.trim().toLowerCase()
     .replace(/\b(claude|gemini|cherry)\s+(code|cli|studio)\b/g,"$1-$2")
     .split(/\s+/).filter(Boolean)
@@ -294,7 +346,7 @@ export function groupMatcher(query:Query){
       p.groups.some(g=>groupSearchText(g).includes(t))||!p.summary.toLowerCase().includes(t)
     ))
     const result:{group:Group,models:Model[]}[]=[]
-    for(const group of p.groups){
+    for(const group of includeAlternates?p.groups:primaryRoutes(p.groups)){
       if(query.protocol&&query.protocol!==group.protocol)continue
       if(!groupKeys.every(t=>groupSearchText(group).includes(t)))continue
       const matched=allowed.size===models.length?group.models:group.models.filter(m=>allowed.has(m))
@@ -304,7 +356,7 @@ export function groupMatcher(query:Query){
   }
 }
 export const groupsForModel=(m:Model)=>providers.flatMap(p=>{
-  const groups=p.groups.filter(g=>g.models.includes(m))
+  const groups=primaryRoutes(p.groups).filter(g=>g.models.includes(m))
   return groups.length||!p.groups.length&&p.listing?.modelIds.includes(m.id)?[{p,groups}]:[]
 })
 

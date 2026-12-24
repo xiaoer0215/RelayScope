@@ -4,12 +4,13 @@ import {emptyCommerce} from "../commerce"
 import {tr} from "../i18n"
 import {siteRoute} from "../public-paths"
 import {href} from "../i18n"
-import {useState} from "react"
+import {useEffect,useState} from "react"
 import {ArrowLeft,ArrowUp,ExternalLink,Plus,Trash2} from "lucide-react"
 import {planCount,protocols,topics,type Protocol} from "../data"
 import {DirectoryOverview,JobSummary,useDirectoryRefresh} from "./directory"
 import {ServiceProbes} from "./probing"
 import {SubmittedToken} from "./submitted-token"
+import {ReviewLookup} from "./review-lookup"
 import {hasPermission} from "../access"
 import {DetectedProfile} from "../submit"
 import type {Detection} from "../community"
@@ -98,7 +99,8 @@ function Editor({item,finish}:{item:Editable,finish:()=>void}){
    ["access",tr("API 接入根地址"),"https://api.service.example",280],["registration",tr("注册方式"),tr("例如 邮箱注册"),32]] as const
  return <form className="ops-form service-editor" onSubmit={async e=>{
     e.preventDefault()
-    if(await save("service",draft,tr("已保存服务商和分组")))finish()
+    const selectedTopics=draft.topics.filter(topic=>topics.includes(topic))
+    if(await save("service",{...draft,topics:selectedTopics},tr("已保存服务商和分组")))finish()
   }}>
    <Block title={draft.revision?tr("编辑服务商"):tr("新增服务商")} hint={tr("公开资料和模型分组将同步至前台。地址、协议或授权范围发生变化时，原托管授权会自动撤销。")}
      action={<Button variant="outline" type="button" onClick={finish}><ArrowLeft/>{tr("返回列表")}</Button>}>
@@ -131,7 +133,9 @@ function Editor({item,finish}:{item:Editable,finish:()=>void}){
        <label className="full">{tr("一句话介绍")}<Input required maxLength={250} value={draft.summary} onChange={e=>amend({summary:e.target.value})}/></label>
        <label className="full">{tr("详细介绍")}<textarea rows={3} required maxLength={1200} value={draft.intro} onChange={e=>amend({intro:e.target.value})}/></label>
        <label className="full">{tr("接入须知")}<textarea rows={2} required maxLength={500} value={draft.notice} onChange={e=>amend({notice:e.target.value})}/></label>
-       <fieldset className="full option-set"><legend>{tr("使用场景")}</legend>{topics.map(t=><label key={t}><input type="checkbox" checked={draft.topics.includes(t)} onChange={()=>amend({topics:toggleItem(draft.topics,t)})}/>{tr(t)}</label>)}</fieldset>
+       <fieldset className="full option-set"><legend>{tr("使用场景")}</legend>{topics.map((t,i)=><label key={t}><input type="checkbox" checked={draft.topics.includes(t)}
+         required={i===0&&!topics.some(topic=>draft.topics.includes(topic))}
+         onChange={()=>amend({topics:toggleItem(draft.topics,t)})}/>{tr(t)}</label>)}</fieldset>
        <label>{tr("品牌颜色")}<Input type="color" value={draft.color} onChange={e=>amend({color:e.target.value})}/></label>
        <label className="check-label"><input type="checkbox" checked={draft.active} onChange={e=>amend({active:e.target.checked})}/>{tr("在前台展示")}</label>
      </div>
@@ -184,11 +188,21 @@ function SubmittedAccount({item}:{item:Submission}){
  const {fail,data}=useOps()
  const [value,show]=useState<{username:string,password:string}>()
  const [loading,setLoading]=useState(false)
+ useEffect(()=>{
+   if(!value)return
+   const hide=()=>show(undefined)
+   const timer=setTimeout(hide,30000)
+   document.addEventListener("visibilitychange",hide)
+   return ()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",hide)}
+ },[value])
  if(!item.hasDedicated)return <p>{tr("专用账号")} · {item.stage==="approved"?tr("请在服务商管理中查看托管状态"):item.detected?.accountRead?tr("仅验证过分组，未授权保存"):tr("未提供")}</p>
  async function view(){
    if(value){show(undefined);return}
    setLoading(true)
-   try{show(await post<{username:string,password:string}>("ops/application-account",{id:item.id,domain:item.domain}))}
+   try{
+     const result=await post<{username:string,password:string}>("ops/application-account",{id:item.id,domain:item.domain})
+     if(!document.hidden)show(result)
+   }
    catch(error){fail(messageFor(error))}
    finally{setLoading(false)}
  }
@@ -201,15 +215,19 @@ function SubmittedAccount({item}:{item:Submission}){
 
 function ApplicationReview({item,close}:{item:Submission,close:()=>void}){
  const {data,busy,save}=useOps()
- const profile=submissionProfile(item)
+ const original=submissionProfile(item)
+ const [adopted,adopt]=useState<Detection>()
+ const [reading,setReading]=useState(false)
+ const profile=adopted??original
  const archive=data.archive.links.find(l=>l.application===item.id)
  const [note,reply]=useState(item.note)
  const [terms,setTerms]=useState(item.commerce??emptyCommerce)
  const [contacts,setContacts]=useState(item.stage==="pending"?{}:item.contacts??{})
- const [groups,amend]=useState<GroupRecord[]|undefined>(profile.groups.length?undefined:[{...freshGroup("g1"),name:item.tokenGroup??""}])
+ const [draft,amend]=useState<GroupRecord[]>()
+ const groups=draft??(profile.groups.length?undefined:[{...freshGroup("g1"),name:item.tokenGroup??""}])
  async function result(approved:boolean){
-   if(item.stage!=="pending"||busy)return
-   const saved=await save("review",{id:item.id,approved,note,contacts:approved?contacts:undefined,commerce:approved?terms:undefined,groups:approved?groups:undefined},approved?tr("已发布到服务商库"):tr("已驳回申请"))
+   if(item.stage!=="pending"||busy||reading)return
+   const saved=await save("review",{id:item.id,approved,note,previewId:approved?adopted?.previewId:undefined,contacts:approved?contacts:undefined,commerce:approved?terms:undefined,groups:approved?groups:undefined},approved?tr("已发布到服务商库"):tr("已驳回申请"))
    if(!saved)return
    if(approved&&item.hasDedicatedToken&&data.access.role==="owner")requestAnimationFrame(()=>document.querySelector(".submitted-token")?.scrollIntoView({block:"center"}))
    else close()
@@ -224,6 +242,10 @@ function ApplicationReview({item,close}:{item:Submission,close:()=>void}){
      <p>{tr("提交身份 ·")} {item.applicantRole==="owner"?tr("服务商站长"):tr("普通用户")}{item.contactEmail?tr(" · 联系邮箱（仅后台） ")+item.contactEmail:tr(" · 未留联系邮箱")}</p>
      {item.message&&<p>{tr("推荐留言 ·")} {item.message}</p>}
     {item.hasDedicatedToken?<SubmittedToken key={item.id} item={item} onConnected={close}/>:<SubmittedAccount key={item.id} item={item}/>}
+    <ReviewLookup item={item} adopted={adopted} reading={reading} setReading={setReading} adopt={next=>{
+      if(draft&&JSON.stringify(draft)===JSON.stringify(profile.groups))amend(undefined)
+      adopt(next&&{...next,access:original.access||next.access,groups:next.groups.length?next.groups:original.groups})
+    }}/>
     <DetectedProfile data={profile} catalog={data.models}/>
     <p>{tr("API 地址 ·")} {profile.access}</p>
     {item.stage==="pending"&&profile.groups.length>0&&<div><Button type="button" variant="outline" onClick={()=>amend(groups?undefined:profile.groups)}>{groups?tr("恢复自动识别结果"):tr("核对并调整分组")}</Button></div>}
@@ -235,8 +257,8 @@ function ApplicationReview({item,close}:{item:Submission,close:()=>void}){
       {groups&&<GroupEditor value={groups} update={amend}/>}
       <div className="ops-decision">
        <label>{tr("审核反馈")}<Input maxLength={240} value={note} onChange={e=>reply(e.target.value)} placeholder={tr("申请人可见，请勿填写敏感信息")}/></label>
-       <div className="ops-links"><Button type="button" disabled={busy} variant="outline" onClick={()=>result(false)}>{tr("驳回申请")}</Button>
-       <Button type="submit" disabled={busy}>{tr("审核通过并发布")}</Button></div>
+       <div className="ops-links"><Button type="button" disabled={busy||reading} variant="outline" onClick={()=>result(false)}>{tr("驳回申请")}</Button>
+       <Button type="submit" disabled={busy||reading}>{tr("审核通过并发布")}</Button></div>
       </div>
    </>}
   </Block>
@@ -256,7 +278,7 @@ export function Applications(){
     terms={row=>[row.name,row.domain,row.submittedBy].join(" ")} placeholder={tr("搜索申请名称、域名或提交人")}
     headers={[tr("服务商"),tr("提交人"),tr("平台"),tr("分组"),tr("提交时间"),tr("状态"),tr("操作")]} render={row=><tr key={row.id}>
      <td><b>{row.name}</b><small>{row.domain}</small></td><td>{row.submittedBy||(origins.has(row.id)?tr("旧站申请"):tr("游客"))}{origins.get(row.id)?.state&&<small>{tr("已归档账号")}</small>}</td><td>{row.detected?.platform||tr("未识别")}</td>
-     <td>{submissionProfile(row).groups.length||tr("待核对")}</td>
+     <td>{row.detected?.accountRead?.groups||submissionProfile(row).groups.length||"—"}</td>
      <td>{timestamp(row.createdAt)}</td><td><Flag on={row.stage==="approved"}>{phases[row.stage]}</Flag></td>
      <td><button onClick={()=>{review(row.id);window.scrollTo(0,0)}}>{row.stage==="pending"?tr("审核资料"):tr("查看资料")}</button></td></tr>}/>
   </Block>

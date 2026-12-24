@@ -1,14 +1,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {createApp} from "../server/app.ts"
-import {admin,browser,instance,random} from "./support.mjs"
+import {admin,browser,instance,random,testEnv} from "./support.mjs"
 import {authSettings,sealAuthData} from "../server/auth-settings.ts"
 
 const origin="https://portal.example"
 const address="tester@qa.example"
 
-test("密码注册始终要求验证邮箱，关闭注册后已有账号仍能登录和找回密码",async t=>{
-  const env={DATA_MODE:"live",DB_CLIENT:"sqlite",SQLITE_PATH:":memory:",SESSION_SECRET:random(),AUTH_KEY:random(),PUBLIC_ORIGIN:origin,TRUST_PROXY:"1"}
+test("未配置邮件可用账号密码注册，开启邮箱注册时必须验证，关闭后保留邮箱登录、找回密码和人机验证",async t=>{
+  const env={...testEnv("live","registration_modes"),AUTH_KEY:random(),PUBLIC_ORIGIN:origin}
   const inbox=new Map()
   const {app,db}=await createApp({env,staticFiles:false,worker:false,mailDelivery:async(_,msg)=>{
     inbox.set(msg.to,msg.text.match(/\b\d{6}\b/)[0])
@@ -17,9 +17,12 @@ test("密码注册始终要求验证邮箱，关闭注册后已有账号仍能�
   const owner=await admin(app)
   const {request}=await browser(app)
   assert.deepEqual(await request("account/auth-options"),{mail:false,emailRegistration:false,providers:[]})
-  await request("account/register",{handle:"NoMailRequired",password:random()},403)
-  await request("account/email",undefined,401)
-  assert.equal((await db.rows("SELECT member_id FROM members")).length,0)
+  const credentials={handle:"NoMailRequired",password:random()}
+  await request("account/register",{...credentials,nickname:"风筝"})
+  assert.deepEqual(await request("account/email"),{email:null,passwordSet:true})
+  const account=await request("account")
+  assert.equal(account.profile.nickname,"风筝")
+  assert.equal(account.messages.filter(message=>message.title==="欢迎加入").length,1)
   assert.equal(inbox.size,0)
   const config=await authSettings(db,env)
   config.emailRegistration=true
@@ -29,6 +32,9 @@ test("密码注册始终要求验证邮箱，关闭注册后已有账号仍能�
   config.revision=(await owner("ops/auth",config)).revision
   const {request:verified}=await browser(app)
   assert.equal((await verified("account/auth-options")).emailRegistration,true)
+  const previous=(await browser(app)).request
+  await previous("account/login",credentials)
+  assert.deepEqual(await previous("account/email"),{email:null,passwordSet:true})
   const login={handle:"MailRequired",password:random()}
   await verified("account/register",login,400)
   await verified("account/email/request",{purpose:"register",email:address})
@@ -41,10 +47,12 @@ test("密码注册始终要求验证邮箱，关闭注册后已有账号仍能�
   await plain("account/email/request",{purpose:"register",email:"other@qa.example"},409)
   assert.equal(inbox.size,1)
   const plainLogin={handle:"SimpleAccount",password:random()}
-  await plain("account/register",{...plainLogin,email:address,code:"000000"},403)
-  await plain("account/register",plainLogin,403)
-  await plain("account/login",login)
-  assert.deepEqual(await plain("account/email"),{email:address,passwordSet:true})
+  await plain("account/register",{...plainLogin,email:address,code:"000000"},400)
+  await plain("account/register",plainLogin)
+  assert.deepEqual(await plain("account/email"),{email:null,passwordSet:true})
+  const existing=(await browser(app)).request
+  await existing("account/login",login)
+  assert.deepEqual(await existing("account/email"),{email:address,passwordSet:true})
   const {request:mailLogin}=await browser(app)
   await mailLogin("account/email/request",{purpose:"login",email:address})
   await mailLogin("account/email/login",{email:address,code:inbox.get(address)})
@@ -58,7 +66,24 @@ test("密码注册始终要求验证邮箱，关闭注册后已有账号仍能�
   const {request:protectedUser}=await browser(app)
   const blocked=await protectedUser("account/register",{handle:"ProtectedAccount",password:random()},403)
   assert.match(blocked.error,/人机验证/)
-  assert.equal((await db.rows("SELECT * FROM members")).length,1)
+  assert.equal((await db.rows("SELECT member_id FROM members")).length,3)
+})
+
+test("未配置邮箱时并发注册同一账号只创建一个用户、一条欢迎消息和一个登录会话",async t=>{
+  const env={...testEnv("live","registration_concurrent"),PUBLIC_ORIGIN:origin}
+  const {app,db}=await createApp({env,staticFiles:false,worker:false})
+  t.after(()=>app.close())
+  await admin(app)
+  const clients=await Promise.all([browser(app),browser(app)])
+  const results=await Promise.all(clients.map(({request},i)=>request("account/register",{
+    handle:i?"SimpleAccount":"simpleaccount",password:random()
+  },[200,409])))
+  assert.equal(results.filter(result=>result.ok).length,1)
+  const accounts=await Promise.all(clients.map(({request})=>request("account")))
+  assert.equal(accounts.filter(account=>account.member).length,1)
+  assert.deepEqual(accounts.flatMap(account=>account.messages.map(message=>message.title)),["欢迎加入"])
+  assert.equal((await db.rows("SELECT member_id FROM members")).length,1)
+  assert.equal((await db.rows("SELECT member_id FROM member_emails")).length,0)
 })
 
 test("旧版认证配置按邮件状态迁移，旧后台保存其他设置不会覆盖已明确关闭的邮箱注册",async t=>{
@@ -146,7 +171,7 @@ test("邮件发送期间关闭 SMTP 会撤销验证码，旧的发码请求不�
     await owner("ops/auth",config)
   }finally{done.resolve()}
   await pending
-  await request("account/register",{handle:"TestReader",password:random(),email:address,code:message.text.match(/\b\d{6}\b/)[0]},403)
+  await request("account/register",{handle:"TestReader",password:random(),email:address,code:message.text.match(/\b\d{6}\b/)[0]},400)
   assert.equal((await db.rows("SELECT * FROM members")).length,0)
 })
 
@@ -184,4 +209,82 @@ test("快捷登录拒绝跨会话回调、禁止登录的用户和被禁言的 L
   await request("account/oauth/finish",await start("github"),400)
   assert.equal((await request("session")).memberId,null)
   assert.equal((await db.rows("SELECT * FROM member_identities")).length,1)
+})
+
+test("绑定需要当前登录和官方身份，撤回授权与跨账号冲突不改变归属，解绑保留可用入口",async t=>{
+  const {app,db,env,inbox}=await instance(t,"demo","auth_links",{PUBLIC_ORIGIN:origin})
+  const owner=await admin(app)
+  const config=await authSettings(db,env)
+  for(const provider of ["github","linuxdo"])config.providers[provider]={enabled:true,clientId:"test-"+provider,secret:random()}
+  config.revision=(await owner("ops/auth",config)).revision
+  let subject=101,pause
+  t.mock.method(globalThis,"fetch",async input=>{
+    if(String(input).endsWith("token"))return Response.json({access_token:random(),token_type:"bearer"})
+    if(pause)await pause()
+    return Response.json({id:subject,active:true,email:address})
+  })
+  const start=async(request,provider,expectedMember)=>{
+    const {url}=await request("account/oauth/start",{provider,...(expectedMember?{intent:"link",expectedMember}:{})})
+    return {provider,query:"?code=fixture&state="+new URL(url).searchParams.get("state")}
+  }
+  const {request}=await browser(app)
+  const other=(await browser(app)).request
+  await request("account/oauth/links",undefined,401)
+  await request("account/oauth/finish",await start(request,"github"))
+  const {memberId}=await request("session")
+  const input={provider:"linuxdo",expectedMember:memberId,intent:"link"}
+  await other("account/oauth/start",input,401)
+  await request("account/oauth/start",input,403,{"csrf-token":""})
+  await request("account/oauth/start",{...input,next:"account"},400)
+  await request("account/oauth/start",{...input,subject:"101"},400)
+  await request("account/oauth/start",{provider:"github"},409)
+  const github=(await request("account/oauth/links")).providers.find(row=>row.provider==="github")
+  assert.equal(github.canUnlink,false)
+  const remove={provider:"github",expectedMember:memberId,linkedAt:github.linkedAt}
+  await request("account/oauth/unlink",remove,409)
+  await request("account/oauth/unlink",remove,403,{"csrf-token":""})
+  const canceled=await start(request,"linuxdo",memberId)
+  await request("account/oauth/finish",{...canceled,query:canceled.query.replace("code=fixture","error=access_denied")},400)
+  await request("account/oauth/finish",canceled,400)
+  await other("account/oauth/finish",await start(other,"linuxdo"))
+  const second=(await other("session")).memberId
+  assert.notEqual(second,memberId)
+  await other("account/oauth/start",input,409)
+  await other("account/oauth/unlink",remove,409)
+  const conflict=await start(request,"linuxdo",memberId)
+  await other("account/oauth/finish",conflict,400)
+  const failed=await request("account/oauth/finish",conflict,409)
+  assert.equal(failed.next,"/account/security?oauth=conflict")
+  assert.equal((await request("session")).memberId,memberId)
+  assert.equal((await other("session")).memberId,second)
+  const previous=(await browser(app)).request
+  await previous("account/oauth/finish",await start(previous,"github"))
+  assert.equal((await previous("session")).memberId,memberId)
+  subject=202
+  await request("account/oauth/finish",await start(request,"linuxdo",memberId))
+  assert.ok((await request("account/oauth/links")).providers.find(row=>row.provider==="github").canUnlink)
+  await request("account/oauth/unlink",{...remove,linkedAt:remove.linkedAt+1},409)
+  await request("account/email/request",{email:address,purpose:"bind"})
+  await request("account/email/verify",{email:address,code:inbox.get(address)})
+  config.emailRegistration=false
+  config.mail.enabled=false
+  config.providers.linuxdo.enabled=false
+  config.revision=(await owner("ops/auth",config)).revision
+  await request("account/oauth/unlink",remove,409)
+  config.mail.enabled=true
+  config.revision=(await owner("ops/auth",config)).revision
+  await request("account/oauth/unlink",remove)
+  await request("account/oauth/unlink",remove,409)
+  await previous("account/oauth/links",undefined,401)
+  assert.equal((await request("session")).memberId,memberId)
+  assert.equal((await other("session")).memberId,second)
+  const ready=Promise.withResolvers(),resume=Promise.withResolvers()
+  pause=async()=>{ready.resolve();await resume.promise}
+  const waiting=await start(request,"github",memberId)
+  const pending=request("account/oauth/finish",waiting,401)
+  try{await Promise.race([ready.promise,pending]);await request("account/logout",{})}
+  finally{resume.resolve()}
+  await pending
+  assert.equal((await db.rows("SELECT member_id FROM member_identities WHERE provider='github'")).length,0)
+  assert.equal((await db.rows("SELECT member_id FROM member_identities WHERE provider='linuxdo'")).length,2)
 })

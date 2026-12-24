@@ -5,6 +5,19 @@ import type {Protocol} from "./data.ts"
 import type {PublicPlan} from "./endpoint.ts"
 
 export const scheduledLimit=63
+
+// A plan can match many routed variants, but a request must use exactly one
+// gateway ID. Preserve route and reasoning flags when choosing it.
+function tokenModelKey(id:string){
+  return id.toLowerCase().replace(/^anthropic\/(?=claude[-.])/,"").replace(/(\d)[-_](?=\d)/g,"$1.")
+}
+export function selectTokenModel(ids:readonly string[],preferred:string){
+  if(!preferred)return ids[0]??""
+  if(ids.includes(preferred))return preferred
+  const key=tokenModelKey(preferred)
+  const matches=ids.filter(id=>tokenModelKey(id)===key)
+  return matches.length===1?matches[0]:""
+}
 export function behaviorPlan(numeric:PublicPlan["numeric"],selected:boolean){
   const available=!!numeric&&numeric.samples>=3&&numeric.behavior!==false
   const enabled=available&&selected
@@ -13,7 +26,7 @@ export function behaviorPlan(numeric:PublicPlan["numeric"],selected:boolean){
 }
 // Scenario estimates, never a billing cap. Scale the text input and output
 // separately so the price estimate uses the two catalog rates correctly.
-export function usageEstimate(plan:{samples:number,maxSamples:number,tasks:number,tokenizer:number,checks:ChannelPlan,pelican:boolean,behavior:boolean},price?:{input:number,output:number}){
+export function usageEstimate(plan:{samples:number,maxSamples:number,tasks:number,tokenizer:number,checks:ChannelPlan,pelican:boolean,behavior:boolean,claudeChecks?:boolean,claudeKnowledge?:boolean},price?:{input:number,output:number}){
   const {checks:c}=plan
   const estimate=(high:boolean)=>{
     let input=high?1000:120,output=high?400:16
@@ -29,6 +42,8 @@ export function usageEstimate(plan:{samples:number,maxSamples:number,tasks:numbe
     if(c.cache)add(6,2200,6600,4,512)
     if(c.vision)add(1,1500,5000,350,5000)
     if(c.web)add(1,3000,32000,250,1024)
+    if(plan.claudeChecks)add(3,20,350,0,16)
+    if(plan.claudeKnowledge)add(2,50,150,1,128)
     if(plan.pelican)add(1,600,1600,3000,16000)
     if(high&&plan.behavior)add(3,200,3800,300,2048)
     return {tokens:Math.ceil((input+output)/1000),usd:price?(input*price.input+output*price.output)/1e6:undefined}
@@ -40,8 +55,8 @@ export function sampleExtras(base:number,extension=0,recovery=0){
 }
 // A fallback only happens on the first request. The remainder runs once on
 // whichever protocol answered, never on both.
-export function channelMaximum(selected:ChannelPlan,alias:string,protocol:Protocol,fallback?:Protocol){
-  const maximum=(p:Protocol)=>channelBudget(channelOptions(alias,p,selected),alias,p)
+export function channelMaximum(selected:ChannelPlan,alias:string,protocol:Protocol,fallback?:Protocol,messagesExtras=0){
+  const maximum=(p:Protocol)=>channelBudget(channelOptions(alias,p,selected),alias,p)+(p==="anthropic"?messagesExtras:0)
   return fallback?Math.max(maximum(protocol),1+maximum(fallback)):maximum(protocol)
 }
 export function scheduledPlan(suite:Suite,alias:string,protocol:Protocol,withBank=true){

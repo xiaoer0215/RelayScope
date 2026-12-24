@@ -8,7 +8,8 @@ import {iconByteLimit,iconCandidates,iconPng} from "./site-icon.ts"
 import {AppError,hostname} from "./validation.ts"
 import {safeContent} from "./text.ts"
 import type {Database,Executor} from "./database.ts"
-import {getModels} from "./repository.ts"
+import {getModels,recordChange} from "./repository.ts"
+import {dedicatedAccount,readApplicationAccount} from "./probe/accounts.ts"
 import {discoveredGroupId,modelLookup,type PublicDeclaration} from "./directory-identifiers.ts"
 import {getSuites} from "./suites.ts"
 import {rate,operator} from "./auth.ts"
@@ -53,7 +54,7 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
     if(!modelName||!label)return
     const model=lookup(modelName)
     if(!model||!protocol){
-      if(unknown.size<80)unknown.add(modelName)
+      if(!model&&unknown.size<80)unknown.add(modelName)
       if(aliasPattern.test(modelName)&&!/^sk[-_]|^bearer/i.test(modelName)){
         const aliases=unlinked.get(label)??new Map<string,Set<Protocol>>()
         if((unlinked.size<80||unlinked.has(label))&&(aliases.size<200||aliases.has(modelName))){
@@ -238,6 +239,39 @@ function groupMetadata(raw:unknown){
   }
   return result.filter(item=>item.name)
 }
+
+// Sub2API's groups endpoint intentionally returns group identity and
+// multipliers. Models the account can actually use are exposed by the
+// authenticated channels endpoint under each platform section.
+function channelAvailableModels(raw:unknown,groups:ReturnType<typeof groupMetadata>){
+  const root=object(raw)
+  const payload=publicPayload(raw)
+  const payloadObject=object(payload)
+  const channels=Array.isArray(payload)?payload:Array.isArray(payloadObject.channels)?payloadObject.channels:Array.isArray(root.channels)?root.channels:[]
+  const byId=new Map(groups.map(group=>[group.id,group]))
+  const byName=new Map(groups.map(group=>[group.name.toLowerCase(),group]))
+  let returned=false
+  for(const channelRaw of channels){
+    const channel=object(channelRaw)
+    for(const platformRaw of array(channel.platforms)){
+      const platform=object(platformRaw)
+      const protocol=protocolOf(text(platform.platform))
+      if(!protocol)continue
+      const models=array(platform.supported_models).map(row=>text(object(row).name||object(row).model_name||row,160)).filter(Boolean)
+      for(const groupRaw of array(platform.groups)){
+        const entry=object(groupRaw)
+        const id=typeof entry.id==="number"&&Number.isSafeInteger(entry.id)?String(entry.id):text(entry.id,80)
+        const name=text(entry.name,50).toLowerCase()
+        const group=(id&&byId.get(id))||byName.get(name)
+        if(!group)continue
+        returned=true
+        if(!group.protocol)group.protocol=protocol
+        for(const model of models)if(!group.models.includes(model)&&group.models.length<1500)group.models.push(model)
+      }
+    }
+  }
+  return returned
+}
 function applyAccountGroups(profile:Detection,privateGroups:ReturnType<typeof groupMetadata>,pricing?:unknown){
   const ratios=object(object(pricing).group_ratio)
   const names=object(object(pricing).user_group_display_names)
@@ -245,7 +279,7 @@ function applyAccountGroups(profile:Detection,privateGroups:ReturnType<typeof gr
   const groups=profile.groups.map(group=>{
     const name=group.name.replace(/ · (openai|responses|anthropic|google)$/,"").toLowerCase()
     const privateGroup=privateGroups.find(item=>{
-      if([item.name,item.id].some(v=>v.toLowerCase()===name))return true
+      if(discoveredGroupId(item.name,group.protocol)===group.id||[item.name,item.id].some(v=>v.toLowerCase()===name))return true
       const key=Object.keys(ratios).find(name=>[item.name,item.id].some(v=>v.toLowerCase()===name.toLowerCase()))
       return !!key&&text(names[key],50).toLowerCase()===name
     })
@@ -257,19 +291,22 @@ function applyAccountGroups(profile:Detection,privateGroups:ReturnType<typeof gr
   const rates=privateGroups.filter(g=>g.ratio!==null).length
   // Keep groups that lack models or a known protocol visible for review without
   // turning them into callable routes or guessing a default model.
-  const unlinked=privateGroups.filter(g=>!linked.has(g.id)).map(({name,ratio,models})=>({name,ratio,models:models.slice(0,80)}))
+  const unlinked=privateGroups.filter(g=>!linked.has(g.id)).map(({name,ratio,models,protocol})=>({
+    name,ratio,models:models.slice(0,80),
+    reason:!models.length?"models-unavailable" as const:!protocol?"protocol-unavailable" as const:"models-unmatched" as const
+  }))
   for(const entry of unlinked)safeContent(entry.name,true)
   const info=privateGroups.length?profile.info.filter(message=>message!=="未读取到可关联的公开分组，提交后由管理人员核对。"):profile.info
   return {...profile,groups,info,accountRead:{at:Date.now(),groups:privateGroups.length,rates,unlinked}}
 }
-async function authenticatedProfile(db:Database,domain:string,username:string,password:string){
+async function authenticatedProfile(db:Database,domain:string,username:string,password:string,readNotices:boolean){
   const signal=AbortSignal.timeout(12000)
-  const {host,docs}=await fetchPublic(domain,signal)
+  const {host,docs}=await fetchPublic(domain,signal,false,readNotices)
   const origin="https://"+host.servername
   const originHeaders={Origin:origin,Referer:origin+"/"}
   const models=await getModels(db)
   const aliases=new Map((await getSuites(db,models)).flatMap(s=>(s.aliases??[]).map(a=>[a,s.model] as [string,string])))
-  const {data:publicProfile,icons}=recognize(domain,docs,models,aliases)
+  const {data:publicProfile,icons,archive,noticeIssue}=recognize(domain,docs,models,aliases)
   publicProfile.logoId=await storeLogo(db,icons,signal,host)
   const platform=publicProfile.platform
   if(platform==="New API"){
@@ -301,7 +338,7 @@ async function authenticatedProfile(db:Database,domain:string,username:string,pa
     const enriched=personal?.groups.length?{...personal,announcements:publicProfile.announcements,logoId:publicProfile.logoId}:publicProfile
     const profile=applyAccountGroups(enriched,privateGroups,enrichedPricing)
     if(JSON.stringify(profile).includes(token))throw new AppError(422,"返回资料包含临时凭据，无法导入")
-    return profile
+    return {profile,archive,noticeIssue}
   }
   if(platform==="Sub2API"){
     const login=responseData(await requestPublic(host,"/api/v1/auth/login","POST",signal,{email:username,password},originHeaders))
@@ -310,29 +347,72 @@ async function authenticatedProfile(db:Database,domain:string,username:string,pa
     const auth={Authorization:"Bearer "+token}
     const [groupsResponse,ratesResponse]=await Promise.all([
       requestPublic(host,"/api/v1/groups/available","GET",signal,undefined,auth),
-      requestPublic(host,"/api/v1/groups/rates","GET",signal,undefined,auth)
+      requestPublic(host,"/api/v1/groups/rates","GET",signal,undefined,auth).catch(error=>{
+        if(error instanceof AppError)return undefined
+        throw error
+      })
     ])
-    const privateGroups=groupsResponse.status>=200&&groupsResponse.status<300?groupMetadata(responseBody(groupsResponse)):[]
-    const rates=ratesResponse.status>=200&&ratesResponse.status<300&&responseObject(ratesResponse).success!==false?responseData(ratesResponse):undefined
+    const groupsBody=responseBody(groupsResponse)
+    if(groupsResponse.status<200||groupsResponse.status>=300||publicPayload(groupsBody)===undefined)
+      throw new AppError(422,"账号已登录，但分组读取失败。请稍后重试或确认该账号的分组权限。")
+    const privateGroups=groupMetadata(groupsBody)
+    const rates=ratesResponse&&ratesResponse.status>=200&&ratesResponse.status<300?publicPayload(responseBody(ratesResponse)):undefined
     const rateMap=object(object(rates).rates??object(rates).group_rates??rates)
     for(const group of privateGroups){
       const key=Object.keys(rateMap).find(name=>name===group.id||name.toLowerCase()===group.name.toLowerCase())
       if(key)group.ratio=factor(rateMap[key])??group.ratio
     }
-    const settings=object(object(docs.subSettings).data)
-    const plazaResponse=!docs.plaza&&settings.model_plaza_enabled!==false?await requestPublic(host,"/api/v1/model-plaza","GET",signal,undefined,auth):undefined
-    const authenticatedPlaza=docs.plaza??(plazaResponse&&plazaResponse.status>=200&&plazaResponse.status<300?responseObject(plazaResponse):undefined)
+    const settings=object(publicPayload(docs.subSettings))
+    // Anonymous visibility can omit groups granted to this account. Always read
+    // the authenticated plaza, even when an anonymous snapshot was available.
+    const plazaResponse=settings.model_plaza_enabled!==false?await requestPublic(host,"/api/v1/model-plaza","GET",signal,undefined,auth).catch(error=>{
+      if(error instanceof AppError)return undefined
+      throw error
+    }):undefined
+    const plazaBody=plazaResponse?responseObject(plazaResponse):undefined
+    const plazaPayload=object(publicPayload(plazaBody))
+    const plazaContents=plazaPayload.groups??plazaPayload.items
+    const plazaAvailable=!!plazaResponse&&plazaResponse.status>=200&&plazaResponse.status<300&&
+      (Array.isArray(plazaContents)||plazaContents!==null&&typeof plazaContents==="object")
+    const modelSource:NonNullable<Detection["accountRead"]>["modelSource"]=settings.model_plaza_enabled===false?"disabled":
+      [401,403].includes(plazaResponse?.status??0)||[401,403].includes(Number(plazaBody?.code))?"denied":plazaAvailable?"available":"unavailable"
+    const authenticatedPlaza=plazaAvailable?plazaBody:docs.plaza
     const plaza=object(publicPayload(authenticatedPlaza))
     const contents=plaza.groups??plaza.items
-    const listed=Array.isArray(contents)?contents:Object.values(object(contents))
+    const listed=(Array.isArray(contents)?contents:Object.values(object(contents))).map(raw=>{
+      const entry=object(raw)
+      const allowed=privateGroups.some(g=>String(entry.id)===g.id||text(entry.name||entry.group_name,50)===g.name)
+      // An account-visible exclusive group is importable only after the same
+      // group was returned by the account's available-groups endpoint.
+      return plazaAvailable&&allowed?{...entry,is_exclusive:false}:entry
+    })
+    // The channels endpoint is the authoritative account-scoped model list,
+    // but it is optional on older Sub2API deployments. Avoid an extra request
+    // when the authenticated plaza already covers every group with models.
+    const plazaCovers=(group:ReturnType<typeof groupMetadata>[number])=>listed.some(raw=>{
+      const item=object(raw)
+      const same=(String(item.id??"")===group.id||text(item.name||item.group_name,50).toLowerCase()===group.name.toLowerCase())
+      return same&&array(item.models??item.model_list).length>0
+    })
+    const needsChannels=privateGroups.some(group=>!group.models.length&&!plazaCovers(group))
+    const channelsResponse=needsChannels?await requestPublic(host,"/api/v1/channels/available","GET",signal,undefined,auth).catch(error=>{
+      if(error instanceof AppError)return undefined
+      throw error
+    }):undefined
+    const channelModels=channelsResponse&&channelsResponse.status>=200&&channelsResponse.status<300
+      ?channelAvailableModels(responseBody(channelsResponse),privateGroups):false
     const accountGroups=privateGroups.filter(g=>g.models.length&&g.protocol).map(g=>({
       name:g.name,platform:g.protocol,rate_multiplier:g.ratio,models:g.models,description:g.use
     }))
     const enriched=listed.length||accountGroups.length?recognize(domain,{...docs,plaza:{groups:[...listed,...accountGroups]}},models,aliases).data:publicProfile
     enriched.logoId=publicProfile.logoId
-    const profile=applyAccountGroups(enriched,privateGroups,rates)
+    const result=applyAccountGroups(enriched,privateGroups,rates)
+    const unlinked=result.accountRead?.unlinked?.map(group=>channelModels&&!group.models.length
+      ?{...group,reason:"models-unmatched" as const}:group)
+    const profile={...result,accountRead:{...result.accountRead,modelSource:channelModels?"available":modelSource,unlinked}}
+    if(rates===undefined)profile.info=[...profile.info,"未读取到账号专属倍率，当前显示站方返回的分组倍率。"]
     if(JSON.stringify(profile).includes(token))throw new AppError(422,"返回资料包含临时凭据，无法导入")
-    return profile
+    return {profile,archive,noticeIssue}
   }
   throw new AppError(400,"该网站平台暂不支持账号辅助识别，请使用自动识别到的公开资料")
 }
@@ -400,7 +480,7 @@ export async function readPublishedNotices(sub:boolean,settings:Dict,status:unkn
   // A truncated read must never replace an earlier complete archive.
   return null
 }
-async function fetchPublic(domain:string,signal:AbortSignal,publicOnly=false){
+async function fetchPublic(domain:string,signal:AbortSignal,publicOnly=false,includeNotices=publicOnly){
   const original=await publicHost(domain,signal)
   const landing=publicOnly?await publicLanding(original,AbortSignal.any([signal,AbortSignal.timeout(6500)])).catch(()=>undefined):undefined
   const host=landing?.host??original
@@ -416,7 +496,7 @@ async function fetchPublic(domain:string,signal:AbortSignal,publicOnly=false){
   const [plaza,pricing,notice]=await Promise.all([
     sub&&details.model_plaza_enabled!==false&&!details.model_plaza_require_auth?json("/api/v1/model-plaza"):undefined,
     !sub?json("/api/pricing"):undefined,
-    publicOnly?readPublishedNotices(sub,details,publicPayload(status),path=>readNoticePage(host,path,signal)):undefined
+    includeNotices?readPublishedNotices(sub,details,publicPayload(status),path=>readNoticePage(host,path,signal)):undefined
   ])
   return {host,docs:{html:root?.toString("utf8"),subSettings,status,plaza,pricing,notice}}
 }
@@ -456,11 +536,18 @@ export async function discoverDirectory(db:Database,domain:string,demo:boolean,p
 export async function detectService(db:Database,domain:string,demo:boolean){
   return (await discoverDirectory(db,domain,demo)).data
 }
+type AccountProfile=Awaited<ReturnType<typeof authenticatedProfile>>
+type Preview={owner:string,until:number,profile:Detection,review?:Pick<AccountProfile,"archive"|"noticeIssue">&{id:string,managed:boolean}}
+const reviewTarget=z.object({id:z.uuid(),domain:hostname})
+const reviewRead=z.discriminatedUnion("source",[
+  reviewTarget.extend({source:z.literal("managed")}).strict(),
+  reviewTarget.extend({source:z.literal("temporary"),...dedicatedAccount.shape}).strict()
+])
 export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const demo=env.DATA_MODE==="demo"
   // A submitted account-specific rate must match the preview shown to this browser.
   // The shared domain cache remains public. A preview lives only in this process.
-  const previews=new Map<string,{owner:string,until:number,profile:Detection}>()
+  const previews=new Map<string,Preview>()
   const purge=()=>{
     const now=Date.now()
     for(const [id,preview] of previews)if(preview.until<=now)previews.delete(id)
@@ -487,24 +574,60 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
     const {domain}=z.object({domain:hostname}).strict().parse(req.body)
     return detect(domain)
   })
-  app.post("/api/v1/detect/account-groups",{onRequest:app.csrfProtection,config:rate(3,900000),bodyLimit:4096},async req=>{
-    if(demo)throw new AppError(409,"样例环境不接收第三方账号密码，请在正式环境使用此功能")
-    const input=z.object({domain:hostname,username:z.string().trim().min(1).max(160),password:z.string().min(1).max(160)}).strict().parse(req.body)
-    delete (req.body as {username?:string}).username
-    delete (req.body as {password?:string}).password
+  async function accountPreview(owner:string,domain:string,input:{username:string,password:string},review?:{id:string,managed:boolean}){
     try{
-      const profile=await authenticatedProfile(db,input.domain,input.username,input.password)
-      const encoded=JSON.stringify(profile)
-      if(Buffer.byteLength(encoded)>56000)throw new AppError(422,"分组资料过大，请先提交公开资料")
-      if([input.password,input.username].some(value=>value.length>=6&&encoded.includes(value)))throw new AppError(422,"分组资料包含账号信息，请改用公开资料")
+      const {profile,archive,noticeIssue}=await authenticatedProfile(db,domain,input.username,input.password,!!review)
+      const encodedProfile=JSON.stringify(profile)
+      if(Buffer.byteLength(encodedProfile)>56000)throw new AppError(422,"分组资料过大，请先提交公开资料")
+      const encoded=review&&archive?encodedProfile+JSON.stringify(archive):encodedProfile
+      const containsSecret=(value:string)=>value.length>=6?encoded.includes(JSON.stringify(value).slice(1,-1)):encoded.includes(JSON.stringify(value))
+      if(containsSecret(input.password)||containsSecret(input.username))throw new AppError(422,"分组资料包含账号信息，请改用公开资料")
       for(const group of profile.groups)safeContent(group.name+" "+group.use,true)
       purge()
+      if(review){
+        // The full, anonymous announcement feed can be larger than the submission.
+        // Keep only the last review per application and browser, with a bounded cache.
+        for(const [key,prior] of previews)if(prior.owner===owner&&prior.review?.id===review.id)previews.delete(key)
+        const reviews=[...previews].filter(([,preview])=>preview.review)
+        if(reviews.length>=16)previews.delete(reviews[0][0])
+      }
       if(previews.size>=200)previews.delete(previews.keys().next().value!)
       const previewId=randomUUID()
-      previews.set(previewId,{owner:req.session.sessionId,until:Date.now()+15*60000,profile})
-      return {...profile,previewId}
-    }
-    finally{input.username="";input.password=""}
+      previews.set(previewId,{owner,until:Date.now()+15*60000,profile,review:review&&{...review,archive,noticeIssue}})
+      return {...profile,previewId,...review&&{archive,noticeIssue}}
+    }finally{input.username="";input.password=""}
+  }
+  app.post("/api/v1/detect/account-groups",{onRequest:app.csrfProtection,config:rate(3,900000),bodyLimit:4096},async(req,reply)=>{
+    if(demo)throw new AppError(409,"样例环境不接收第三方账号密码，请在正式环境使用此功能")
+    reply.header("Cache-Control","private, no-store")
+    const parsed=dedicatedAccount.omit({authorized:true}).extend({domain:hostname}).strict().safeParse(req.body)
+    req.body=undefined
+    if(!parsed.success)throw parsed.error
+    return accountPreview(req.session.sessionId,parsed.data.domain,parsed.data)
+  })
+  app.post("/api/v1/ops/review/preview",{onRequest:app.csrfProtection,config:rate(6,300000),bodyLimit:4096},async(req,reply)=>{
+    const actor=operator(req)
+    reply.header("Cache-Control","private, no-store")
+    const parsed=reviewRead.safeParse(req.body)
+    req.body=undefined
+    if(!parsed.success)throw parsed.error
+    if(demo)throw new AppError(409,"样例环境不接收第三方账号密码，请在正式环境使用此功能")
+    const input=parsed.data
+    const {id,domain}=input
+    const managed=input.source==="managed"
+    if(managed&&req.opsAccess?.role!=="owner")throw new AppError(403,"你没有此版块的管理权限。")
+    // Never hold a DB transaction while waiting for the provider. Credential
+    // access is audited even if the login fails or the public API times out.
+    const credentials=await db.transaction(async tx=>{
+      const [pending]=await tx.rows("SELECT application_id FROM applications WHERE application_id=? AND domain=? AND stage='pending'"+(tx.driver==="mysql"?" FOR UPDATE":""),[id,domain])
+      if(!pending)throw new AppError(409,"申请已处理，请刷新")
+      if(req.session.operatorMember&&(await tx.rows("SELECT member_id FROM submissions_by_member WHERE application_id=? AND member_id=?",[id,req.session.operatorMember])).length)
+        throw new AppError(403,"不能审核自己的收录申请。")
+      const auth=input.source==="temporary"?input:await readApplicationAccount(tx,env,id,domain)
+      await recordChange(tx,actor,managed?"托管账号重读申请资料":"临时账号重读申请资料",id,domain)
+      return auth
+    })
+    return accountPreview(req.session.sessionId,domain,credentials,{id,managed})
   })
   app.post("/api/v1/ops/refresh-profile",{onRequest:app.csrfProtection,config:rate(12)},async req=>{
     operator(req)
@@ -516,9 +639,16 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
     async forSubmission(domain:string,sessionId:string,previewId?:string){
       if(!previewId)return detect(domain)
       const preview=previews.get(previewId)
-      if(!preview||preview.until<=Date.now()||preview.owner!==sessionId||preview.profile.domain!==domain)
+      if(!preview||preview.review||preview.until<=Date.now()||preview.owner!==sessionId||preview.profile.domain!==domain)
         throw new AppError(409,"分组预览已失效，请重新读取账号分组或改用公开资料。")
       return preview.profile
+    },
+    forReview(id:string,domain:string,sessionId:string,previewId:string,owner:boolean){
+      const preview=previews.get(previewId)
+      if(!preview?.review||preview.review.id!==id||preview.until<=Date.now()||preview.owner!==sessionId||preview.profile.domain!==domain)
+        throw new AppError(409,"审核预览已失效，请重新读取。")
+      if(preview.review.managed&&!owner)throw new AppError(403,"你没有此版块的管理权限。")
+      return {profile:preview.profile,archive:preview.review.archive,noticeIssue:preview.review.noticeIssue}
     },
     release(previewId?:string){if(previewId)previews.delete(previewId)}
   }

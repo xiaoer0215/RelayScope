@@ -12,6 +12,10 @@
 .bench-title,.bench-tools,.bench-tip,.results-pager,.model-cta,.further header,.test-outcome>div{justify-content:space-between}
 .evaluation{padding:23px 0 46px;scroll-margin-top:6px}
 .library-heading{margin-top:26px}
+.simple-head.directory-search-head{align-items:center;column-gap:32px}
+.simple-head.directory-search-head>div{min-width:0}
+.simple-head.directory-search-head .search-box{height:43px;flex:0 1 430px;width:min(430px,42vw);max-width:430px;min-width:270px;margin:0;padding-inline-start:14px}
+.directory-search-head .search-box [data-slot=button]{height:35px;min-width:66px;border-radius:.3rem}
 .library-heading h1,.reports h1,.monitor h1{font-size:26px}
 .library-heading p,.reports .simple-head p,.monitor .simple-head p{margin-top:4px;font-size:13px}
 .bench-title>div{gap:10px}
@@ -235,6 +239,11 @@
   .guide-tabs{gap:3px 16px}
   .families button{font-size:12px;gap:5px}
   .health-filters{flex-wrap:wrap;overflow:visible}
+}
+@media(max-width:760px){
+ .simple-head.directory-search-head{align-items:stretch}
+ .simple-head.directory-search-head .search-box{flex:0 0 40px;width:100%;max-width:none;min-width:0;height:40px}
+ .directory-search-head .search-box [data-slot=button]{height:32px;min-width:58px}
 }
 @media(max-width:740px){
   .bench-table.api .bench-line,.bench-table.web .bench-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto 25px;gap:5px 9px;padding:12px 14px}

@@ -16,6 +16,7 @@ import {listOffers,revokeOffers} from "./offers.ts"
 import {publicHost} from "./network.ts"
 import {readPublic,storeLogo} from "./detect.ts"
 import {ownerModelLists} from "./directory-models.ts"
+import {planRoutes} from "./group-visibility.ts"
 import {proofHosts,siteLogoUrl} from "../src/ownership-host.ts"
 import {safeContent} from "./text.ts"
 import {AppError,serviceId,shortId,terms} from "./validation.ts"
@@ -107,9 +108,12 @@ export function registerOwnership(app:FastifyInstance,db:Database,env:NodeJS.Pro
       if(!site||site.domain!==domain||site.revision!==revision)throw new AppError(409,"资料版本已变化，请重新加载服务商")
       const ids=new Set(hidden)
       if(ids.size!==hidden.length||hidden.some(id=>!site.groups.some(g=>g.id===id)))throw new AppError(400,"指定的分组不可用")
-      const groups=site.groups.map(g=>({...g,hidden:ids.has(g.id)||undefined}))
+      const routes=planRoutes(site.groups,true)
+      const hiddenPlans=new Set(routes.filter(g=>ids.has(g.id)).map(g=>g.planId??g.id))
+      const allPlans=new Set(routes.map(g=>g.planId??g.id))
+      const groups=site.groups.map((g,index)=>({...g,hidden:hiddenPlans.has(routes[index].planId??g.id)||undefined}))
       const updated=await saveService(tx,{...site,groups},member.handle)
-      await recordChange(tx,member.handle,"更新分组展示",service,"展示 "+(groups.length-ids.size)+" 个，隐藏 "+ids.size+" 个")
+      await recordChange(tx,member.handle,"更新分组展示",service,"展示 "+(allPlans.size-hiddenPlans.size)+" 个，隐藏 "+hiddenPlans.size+" 个")
       return {revision:updated.revision}
     })
   })

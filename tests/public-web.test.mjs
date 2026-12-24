@@ -13,7 +13,7 @@ import {admin,browser,instance,random} from "./support.mjs"
 import {createApp} from "../server/app.ts"
 import {batchInsert} from "../server/database.ts"
 import {getModels,saveService,slotOf} from "../server/repository.ts"
-import {languages} from "../src/public-paths.ts"
+import {languages,ruleAliases} from "../src/public-paths.ts"
 
 const entry={name:"Test & Cloud",id:"directory-12",summary:"Public summary & directory",domain:"www.uocode.example",revision:0,active:true,area:"未提供",registration:"邮箱注册",access:"https://api.uocode.example",color:"#2788aa",topics:["综合接入"],notice:"测试",intro:"测试组",groups:[
   {id:"g1",name:"通用接入",use:"测试",ratio:1,protocol:"openai",modelIds:["gpt"],rpm:null,concurrency:null}]}
@@ -27,11 +27,70 @@ async function renderApp(t){
 }
 
 const testedAt=Date.parse("2026-01-02T17:20:00.000Z")
+test("受损简介回退到可读摘要，公开标签与搜索描述不展示成片问号，原始资料保持不变",async t=>{
+ const {app,db}=await renderApp(t)
+ const [{profile}]=await db.rows("SELECT profile FROM services WHERE service_id=?",[entry.id])
+ const damaged={...JSON.parse(profile),summary:"API 还能正常使用吗???",intro:"Relay ???????????? AI ?????????????",topics:["????","???","编程开发"]}
+ await db.run("UPDATE services SET profile=? WHERE service_id=?",[JSON.stringify(damaged),entry.id])
+ const read=async()=> (await app.inject("/api/v1/catalog")).json().services.find(s=>s.id===entry.id)
+ const first=await read()
+ assert.equal(first.intro,damaged.summary)
+ assert.deepEqual(first.topics,["编程开发"])
+ damaged.summary="Test ??????????????"
+ damaged.topics=["\uFFFD\uFFFD\uFFFD\uFFFD"]
+ await db.run("UPDATE services SET profile=? WHERE service_id=?",[JSON.stringify(damaged),entry.id])
+ await db.run("UPDATE app_config SET revision=revision+1")
+ const second=await read()
+ assert.equal(second.summary,"")
+ assert.equal(second.intro,"")
+ assert.deepEqual(second.topics,[])
+ const page=await app.inject("/site/directory-12/uocode.example")
+ assert.equal(page.statusCode,200)
+ assert.doesNotMatch(page.body,/Test \?{5}/)
+ assert.equal((await db.rows("SELECT profile FROM services WHERE service_id=?",[entry.id]))[0].profile,JSON.stringify(damaged))
+})
+
 async function personalFixture(db,id,{shared=1,expires=0,service=null,domain=null,brief={},model="gpt"}={}){
  await db.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",
   [id,"private-viewer",model,testedAt,JSON.stringify({origin:"user",verdict:"review",...brief}),JSON.stringify({address:"https://internal.example/team/restricted",token:"sk-never-expose"})])
  await db.run("INSERT INTO run_visibility(run_id,is_shared,service_id,bound_domain,expires_at) VALUES(?,?,?,?,?)",[id,shared,service,domain,expires])
 }
+
+test("已移除的风险自查及状态接口返回 404，所有语言的导航和网站地图不再收录",async t=>{
+ const {app}=await renderApp(t)
+ assert.equal((await app.inject("/api/v1/claude-status")).statusCode,404)
+ assert.doesNotMatch((await app.inject("/sitemap.xml")).body,/\/claude-risk/)
+ for(const lang of Object.keys(languages)){
+   const prefix=lang==="zh-CN"?"":"/"+lang
+   const path=prefix+"/claude-risk"
+   const page=await app.inject(path)
+   assert.equal(page.statusCode,404,path)
+   assert.match(page.headers["x-robots-tag"],/noindex/)
+   assert.ok(!(await app.inject(prefix+"/tools")).body.includes('href="'+path+'"'))
+ }
+})
+
+test("工具导航的公开链接、检索参数和本地化元数据在直接访问时保持一致",async t=>{
+ const {app}=await renderApp(t)
+ const sitemap=await app.inject("/sitemap.xml")
+ for(const lang of Object.keys(languages)){
+   const path=(lang==="zh-CN"?"":"/"+lang)+"/tools"
+   assert.ok(sitemap.body.includes("<loc>"+siteOrigin+path+"</loc>"),path)
+   const res=await app.inject(path+"?category=cli&q=private-search")
+   assert.equal(res.statusCode,200)
+   assert.equal(res.headers["x-robots-tag"],"index,follow")
+   assert.ok(res.body.includes('rel="canonical" href="'+siteOrigin+path+'"'))
+   assert.ok(res.body.includes('href="https://code.claude.com/docs/en/setup"'))
+   assert.ok(res.body.includes('href="https://developers.openai.com/codex/cli/"'))
+   assert.doesNotMatch(res.body,/private-search/)
+   const ld=JSON.parse(res.body.match(/application\/ld\+json">([^<]*)<\/script>/)[1])
+   assert.equal(ld["@type"],"CollectionPage")
+   assert.equal(ld.inLanguage,lang)
+   if(lang==="en")assert.equal(ld.name,"Tool directory")
+   if(lang==="zh-CN")assert.equal(ld.name,"工具导航")
+ }
+ assert.equal((await app.inject("/tools/not-a-page")).statusCode,404)
+})
 
 test("公开访客验真按授权关联站点，撤销后立即退出站点地图和搜索元数据",async t=>{
  const {app,db}=await renderApp(t)
@@ -179,20 +238,42 @@ test("语言包包含同一组文案及插值字段，客户端与服务器使�
  }
 })
 
-test("规则中心的所有主题可直接访问，旧热度链接和多语言网址指向对应章节",async t=>{
+test("规则中心的合并主题可访问，旧主题跳转到规范网址并进入站点地图",async t=>{
  const {app}=await renderApp(t)
  const sitemap=(await app.inject("/sitemap.xml")).body
- for(const path of ["rules","about","heat","positions","feedback","certification","terms","privacy"]){
+ for(const path of ["rules","about","positions","account-rules","owner-terms","verification-rules","offer-rules","terms","privacy"]){
    const res=await app.inject("/"+path)
    assert.equal(res.statusCode,200,path)
    assert.ok(res.body.includes('rel="canonical" href="'+siteOrigin+'/'+path+'"'),path)
    assert.ok(res.body.includes('hreflang="zh-TW" href="'+siteOrigin+'/zh-TW/'+path+'"'),path)
    assert.ok(sitemap.includes("<loc>"+siteOrigin+"/"+path+"</loc>"),path)
  }
+ for(const [alias,target] of Object.entries(ruleAliases)){
+   const res=await app.inject("/"+alias)
+   assert.equal(res.statusCode,301,alias)
+   assert.equal(res.headers.location,"/"+target,alias)
+   assert.ok(!sitemap.includes("<loc>"+siteOrigin+"/"+alias+"</loc>"),alias)
+   const page=await app.inject("/"+target)
+   assert.equal(page.statusCode,200,target)
+   assert.ok(page.body.includes('rel="canonical" href="'+siteOrigin+"/"+target.split("?")[0]+'"'),target)
+ }
+ for(const [lang,alias,target] of [
+   ["fr","feedback","account-rules?section=reviews"],
+   ["ar","certification","owner-terms?section=certification"],
+   ["ja","probe-rules","verification-rules?section=probe"]
+ ]){
+   const old=await app.inject("/"+lang+"/"+alias)
+   const destination="/"+lang+"/"+target
+   assert.equal(old.statusCode,301,lang+"/"+alias)
+   assert.equal(old.headers.location,destination,lang+"/"+alias)
+   const page=await app.inject(destination)
+   assert.equal(page.statusCode,200,destination)
+   assert.ok(page.body.includes('rel="canonical" href="'+siteOrigin+"/"+lang+"/"+target.split("?")[0]+'"'),destination)
+ }
  const old=await app.inject("/about?section=heat")
- assert.match(old.body,/<title>热度规则 · /)
- assert.ok(old.body.includes('rel="canonical" href="'+siteOrigin+'/heat"'))
- assert.ok(old.body.includes('hreflang="en" href="'+siteOrigin+'/en/heat"'))
+ assert.match(old.body,/<title>展示口径 · /)
+ assert.ok(old.body.includes('rel="canonical" href="'+siteOrigin+'/positions"'))
+ assert.ok(old.body.includes('hreflang="en" href="'+siteOrigin+'/en/positions"'))
  const identity=await app.inject("/about?section=identity")
  assert.match(identity.body,/<title>评测方法 · /)
  assert.ok(identity.body.includes('rel="canonical" href="'+siteOrigin+'/about"'))
@@ -240,7 +321,7 @@ test("旧站按导入映射永久跳转，canonical、结构化数据和多语�
  const map=await app.inject("/sitemap.xml")
  assert.match(map.body,/\/site\/directory-12\/uocode\.example<\/loc>/)
  assert.match(map.body,/\/fr-CA\/providers<\/loc>/)
- assert.doesNotMatch(map.body,/\/ops|\/account|\/login|\/check\/|\/supplier|site\.php/)
+ assert.doesNotMatch(map.body,/\/(?:ops|account|login|check|supplier)(?:\/|[?#<])|site\.php/)
  for(const url of ["/ops","/supplier","/account","/check/test","/login","/verify?tab=mine","/de/account/listings"]){
    const page=await app.inject(url)
    assert.equal(page.statusCode,200,url)

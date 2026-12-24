@@ -45,11 +45,11 @@ const starHeat=(stars:number)=>stars?(stars-3)*10:0
 export async function importRating(tx:Executor,service:string,stars:number,time:number){
   await changeDay(tx,service,dateOf(time),"ratings",starHeat(stars))
 }
-export async function recordRating(tx:Executor,service:string,oldStars:number,newStars:number,now=Date.now(),previous?:ReviewAction,current?:ReviewAction){
-  await changeDay(tx,service,dateOf(now),"ratings",starHeat(newStars)*ratingWeight(current)-starHeat(oldStars)*ratingWeight(previous),now)
+export async function recordRating(tx:Executor,service:string,oldStars:number,newStars:number,now=Date.now(),previous?:ReviewAction,current?:ReviewAction,day=dateOf(now)){
+  await changeDay(tx,service,day,"ratings",starHeat(newStars)*ratingWeight(current)-starHeat(oldStars)*ratingWeight(previous),now)
 }
 export async function memberRatings(tx:Executor,id:string,enabled:boolean){
-  const rows=await tx.rows<{service_id:string,stars:number,action_name:ReviewAction}>("SELECT r.service_id,r.stars,w.action_name FROM service_reviews r LEFT JOIN review_weights w ON w.review_id=r.review_id WHERE r.member_id=? AND r.stage='approved' ORDER BY r.service_id"+(tx.driver==="mysql"?" FOR UPDATE":""),[id])
+  const rows=await tx.rows<{service_id:string,stars:number,action_name:ReviewAction}>("SELECT r.service_id,r.stars,w.action_name FROM service_reviews r LEFT JOIN review_weights w ON w.review_id=r.review_id LEFT JOIN review_conflicts p ON p.review_id=r.review_id WHERE r.member_id=? AND r.stage='approved' AND p.review_id IS NULL ORDER BY r.service_id"+(tx.driver==="mysql"?" FOR UPDATE":""),[id])
   for(const row of rows)await recordRating(tx,row.service_id,enabled?0:row.stars,enabled?row.stars:0,Date.now(),row.action_name,row.action_name)
 }
 

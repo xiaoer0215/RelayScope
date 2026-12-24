@@ -3,7 +3,8 @@ import type {Protocol} from "./data.ts"
 
 // Messages requires max_tokens. Other drawing APIs use their own model defaults.
 export const drawingTokenLimit=(protocol:Protocol)=>protocol==="anthropic"?16384:undefined
-export type CallUsage={stage:DetectorId|"behavior"|"vision"|"cache"|"web"|"pelican"|"tools"|"injection",protocol:Protocol,status:"complete"|"incomplete"|"failed",limit?:number,usage?:TokenUsage}
+export type CallUsage={stage:DetectorId|"behavior"|"vision"|"cache"|"web"|"pelican"|"tools"|"injection"|"claude",protocol:Protocol,status:"complete"|"incomplete"|"failed",limit?:number,usage?:TokenUsage,
+  claudeCheck?:import("./chanshui-claude.ts").ClaudeParameter|"metadata"|"knowledge",parameterRejected?:true}
 export type UsageSummary=TokenUsage&{reportedRequests:number,totalRequests:number,completeRequests?:number,inconsistent?:number}
 export type ToolEvidence={
   state:"passed"|"invalid"|"unavailable"|"incomplete",requests:number,
@@ -48,8 +49,12 @@ export function correctedUsage(protocol:Protocol,usage?:UsageSummary):UsageSumma
   return {...usage,totalTokens:sumParts(protocol,usage)}
 }
 export function summarizeCalls(calls:CallUsage[]):UsageSummary|undefined{
-  const result:UsageSummary={reportedRequests:0,totalRequests:calls.length,completeRequests:0,inconsistent:0}
-  for(const {protocol,usage} of calls){
+  // Model metadata and explicit parameter validation errors count toward
+  // the request cap, but do not represent missing generation telemetry.
+  const result:UsageSummary={reportedRequests:0,totalRequests:0,completeRequests:0,inconsistent:0}
+  for(const {protocol,usage,claudeCheck,parameterRejected} of calls){
+    if(!usage&&(claudeCheck==="metadata"||parameterRejected))continue
+    result.totalRequests++
     if(!usage)continue
     const row=completeUsage(protocol,usage)
     result.reportedRequests++

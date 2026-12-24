@@ -6,7 +6,7 @@ import {monitorRevision,onWebChange,siteApiOverview,historyFor,overviewFor,lates
 import {slowWebsiteMs,verySlowWebsiteMs} from "./sample-series"
 import {stampLabel} from "./api"
 import {Link,useApp} from "./state"
-import {catalogResults,paginate} from "./catalog"
+import {catalogResults,monitorPath,paginate} from "./catalog"
 import {Pager} from "./pagination"
 import {NoResults} from "./shared"
 import {SiteMark} from "./visuals"
@@ -23,10 +23,6 @@ export function StatusDot({status,prefix=""}:{status:Status,prefix?:string}){
 export function Legend(){
   return <div className="history-legend">{(Object.keys(descriptions) as Status[]).map(status=>
     <StatusDot key={status} status={status}/>)}</div>
-}
-export function monitorPath(p:Provider,g:Group|undefined,target:Target,period:Period="day",bucket=-1,model:Model|undefined=g?.models[0]){
-  if(!g)return "site/"+p.id+"?target=web&period="+period+"&section=checks"+(bucket>=0?"&hour="+bucket:"")
-  return sitePath(p,g,model)+"&target="+target+"&period="+period+(bucket>=0?"&section=checks&hour="+bucket:"")
 }
 export function useHistory(p:Provider,g:Group|undefined,target:Target,period:Period="day",model:Model|undefined=g?.models[0]){
   const {r}=useApp()
@@ -164,7 +160,7 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
   const total=Math.ceil(bucket.slices.length/12)
   function changePage(next:number){
     setOffset(next)
-    patch({sample:-1})
+    patch({sample:-1,num:r.num})
   }
   return <div className="records">
     <div className="section-head"><h2>{tr("探测明细")}</h2>
@@ -191,7 +187,7 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
         return <Fragment key={s.time}>
           <TableRow className="sample-row" data-state={open?"selected":undefined}>
             <TableCell><button type="button" aria-expanded={open} aria-label={dateTime(s.time)+tr(" 采样详情")}
-              onClick={()=>{setOffset(page);patch({sample:open?-1:id,section:"checks"})}}>
+              onClick={()=>{setOffset(page);patch({sample:open?-1:id,section:"checks",num:r.num})}}>
               <ChevronRight size={13}/>{r.period==="day"?clock(s.time):dateTime(s.time)}
             </button></TableCell>
             <TableCell><span className={"status-text "+s.status}><i/>{tr(s.note)}{web&&s.latencyMs?" · "+s.latencyMs+" ms":""}</span></TableCell>
@@ -242,8 +238,15 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
   const web=r.target==="web"
   const active=h.buckets[r.bucket]?r.bucket:Math.max(0,h.buckets.findLastIndex(b=>b.expected>0))
   const selected=h.buckets[active]
-  const [all,setAll]=useState(false)
-  const details="events" in h?(all?h.events:h.events.slice(0,6)):[]
+  const incidents=useRef<HTMLDivElement>(null)
+  const events=paginate("events" in h?h.events:[],r.num,6)
+  const move=(num:number)=>{
+    patch({num,section:"checks"})
+    requestAnimationFrame(()=>{
+      incidents.current?.focus({preventScroll:true})
+      incidents.current?.scrollIntoView({block:"nearest"})
+    })
+  }
   return <section id="checks" className="evidence-block" tabIndex={-1}>
     <header className="station-heading">
       <div><h2>{tr("检测记录")}</h2><span>{web?(p.simulated?tr("样例官网未配置"):tr("官网连通性")):"routes" in h?tr("全部分组")+" · "+tr("全部模型"):g.name+" · "+model.name} {tr("· 近")} {tr(periods[r.period])}</span></div>
@@ -267,15 +270,15 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
     </div>
     {"routes" in h?<RouteRecords api={h} index={active}/>:<div className="report-grid">
       <SampleList bucket={h.buckets[active]} index={active} p={p} g={g} model={model} key={selected.start+"-"+r.period+"-"+g.id+"-"+r.target+"-"+model.id}/>
-      <div className="incidents">
+      <div className="incidents" ref={incidents} tabIndex={-1}>
         <div className="section-head"><h2>{tr("异常与缺测")} <span>{h.events.length}</span></h2></div>
-        {h.events.length===0?<p>{tr("此时间段未记录异常。")}</p>:details.map(list=>{
+        {h.events.length===0?<p>{tr("此时间段未记录异常。")}</p>:events.rows.map(list=>{
           const start=list[0],finish=list.at(-1)!.time+60000*interval
           const i=h.buckets.findIndex(b=>start.time>=b.start&&start.time<b.end)
           const steps=h.buckets[i].slices
           const sample=steps.length-steps.indexOf(start)-1
           return <button key={start.time} onClick={()=>{
-            patch({bucket:i,sample,section:"checks"})
+            patch({bucket:i,sample,section:"checks",num:events.page})
             requestAnimationFrame(()=>{
               const event=document.querySelector<HTMLButtonElement>(".sample-row button[aria-expanded=true]")
               event?.focus({preventScroll:true})
@@ -286,8 +289,15 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
             <div>{rangeLabel(start.time,finish)}<ArrowRight size={15}/></div>
           </button>
         })}
-        {h.events.length>6&&<Button variant="ghost" onClick={()=>setAll(!all)}>{all?tr("收起记录"):tr("查看全部 ")+h.events.length+tr(" 条记录")}</Button>}
-        <div className="monitor-foot"><Info size={15}/><p>{web?websiteRateNote:tr("有效采样只计算有结果的请求。")+tr("检测限于以上模型和分组，接口回复为空计为失败。")} <Link to="about">{tr("如何统计")}</Link></p></div>
+        {events.pages>1&&<nav className="incident-pages mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--soft)]" aria-label={tr("异常与缺测")+" · "+tr("结果分页")}>
+          <span role="status">{tr("{{from}}–{{to}} 条，共 {{total}} 条",{from:events.first+1,to:events.first+events.rows.length,total:events.total})}</span>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="icon-sm" aria-label={tr("上一页")} disabled={events.page===1} onClick={()=>move(events.page-1)}><ChevronLeft/></Button>
+            <span>{events.page} / {events.pages}</span>
+            <Button variant="outline" size="icon-sm" aria-label={tr("下一页")} disabled={events.page===events.pages} onClick={()=>move(events.page+1)}><ChevronRight/></Button>
+          </div>
+        </nav>}
+        <div className="monitor-foot"><Info size={15}/><p>{web?websiteRateNote:tr("有效采样只计算有结果的请求。")+tr("检测限于以上模型和分组，接口回复为空计为失败。")} <Link className="inline-block max-w-full" to="about">{tr("如何统计")}</Link></p></div>
       </div>
     </div>}
   </section>

@@ -47,8 +47,10 @@ export function tr(source:string,values?:Record<string,string|number>):string{
   const value=i18next.t(key,{...values,defaultValue:clean})
   return source===clean?value:source.replace(clean,()=>value)
 }
-export function localizedBankLabel(label:string){
-  return label.replace(/^Chanshui 数值参考(?= · \d{4}-\d{2}-\d{2}$)/,"Chanshui "+tr("数值参考库"))
+export function localizedBankLabel(label:string):string{
+  const local=label.match(/ · \+(\d+) local$/)
+  if(local)return localizedBankLabel(label.slice(0,-local[0].length))+" · "+tr("自采 {{count}} 个",{count:local[1]})
+  return label.replace(/^(Chanshui|Dubias) 数值参考(?= · \d{4}-\d{2}-\d{2}$)/,"$1 "+tr("数值参考库"))
 }
 export function localizedError(source:string){
   if(!source||language===defaultLanguage)return source

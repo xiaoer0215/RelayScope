@@ -21,6 +21,7 @@ import {Reports,ProbeReport} from "./reports"
 import {Station} from "./station"
 import {Monitor} from "./monitor"
 import {Guide} from "./resources"
+import {Tools} from "./tools"
 import {Rulebook,Footer} from "./rulebook"
 import {Button} from "./ui/button"
 import {Announcements} from "./messages"
@@ -55,7 +56,9 @@ function View(){
     case "models":return <ModelCatalog/>
     case "model":return <ModelPage model={r.model!}/>
     case "guide":return <Guide/>
-    case "about":case "rules":case "positions":case "heat":case "feedback":case "certification":case "terms":case "privacy":return <Rulebook/>
+    case "tools":return <Tools/>
+    case "about":case "rules":case "positions":case "terms":case "privacy":
+    case "account-rules":case "owner-terms":case "verification-rules":case "offer-rules":return <Rulebook/>
     case "submit":return <Submit/>
     case "account":return <AccountPage/>
     case "login":case "register":return <SignIn key={r.page}/>

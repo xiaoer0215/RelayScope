@@ -16,3 +16,6 @@ dist/
 草图/
 草图2/
 playwright_chromiumdev_profile-*/
+outputs/
+test-results/
+/verify-desktop.png

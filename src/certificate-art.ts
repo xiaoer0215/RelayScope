@@ -3,7 +3,7 @@ import qrcode from "qrcode-generator"
 import {brandName,tr} from "./i18n"
 import {byId,protocols} from "./data"
 import {verdicts,type CheckResult,type DetectorStatus} from "./verification"
-import {auditFindings,injectionNote,prefixMessage,scoreLabel,tokenizerNote,toolConclusion} from "./report-findings"
+import {auditFindings,coverageNote,injectionNote,prefixMessage,scoreLabel,tokenizerNote,toolConclusion} from "./report-findings"
 import {formatWeight} from "./identity-samples"
 import {timestamp} from "./api"
 import {measuredTokens,missingTokenizerUsage} from "./usage"
@@ -14,6 +14,7 @@ export function certificateConclusion(r:CheckResult){
 export function certificateEvidence(r:CheckResult){
   const n=r.evidence.numeric
   const rows=[tr(r.details.reason)]
+  if(r.details.skippedSections?.length)rows.push(coverageNote(r.details)+" "+r.details.skippedSections.map(name=>tr(name)).join(" · "))
   if(r.evidence.preset)rows.unshift(tr(r.evidence.preset==="fast"?"快速验真":"标准验真"))
   if(n?.usedSamples&&n.candidates[0]){
     const stats=[tr("有效样本")+" "+n.usedSamples+" / "+n.samples.length]
@@ -76,7 +77,7 @@ export function paintCertificate(canvas:HTMLCanvasElement,qr:HTMLCanvasElement,r
   })
   if(!matrix.length)for(const row of r.details.items.filter(x=>x.max>0))matrix.push({label:tr(row.name),detail:row.points+" / "+row.max,status:row.points===row.max?"passed":"warning"})
   if(e.injection)matrix.push({label:tr("注入大小"),detail:injectionNote(e.injection),samplingFailure:e.injection.state==="failed",
-    status:e.injection.state==="failed"?"failed":e.injection.tokens===undefined?"insufficient":e.injection.tokens<50?"passed":"warning"})
+    status:e.injection.state==="failed"&&!r.details.skippedSections?"failed":e.injection.tokens===undefined?"insufficient":e.injection.tokens<50?"passed":"warning"})
   else if(e.prefix?.count)matrix.push({label:tr("额外输入检测"),detail:prefixMessage(e.prefix),status:e.prefix.state==="elevated"?"warning":e.prefix.state==="normal"?"passed":"insufficient"})
   if(e.toolCheck)matrix.push({label:tr("工具调用"),detail:toolConclusion(e.toolCheck),status:e.toolCheck.state==="passed"?"passed":e.toolCheck.state==="invalid"?"failed":"insufficient"})
   if(e.pelican)matrix.push({label:tr("鹈鹕测试"),detail:tr(rideVerdicts[e.pelican.assessment?.verdict??"unknown"])+" · "+tr("实际输出")+" "+(e.pelican.call?.usage?.outputTokens??"—")+" Token",status:e.pelican.assessment?.verdict==="clear"?"passed":"warning"})

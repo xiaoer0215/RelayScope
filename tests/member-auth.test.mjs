@@ -14,7 +14,7 @@ test("登录设置默认关闭，只有系统主能修改，保存后不返回�
   const {request}=await browser(app)
   assert.deepEqual(await request("account/auth-options"),{mail:false,emailRegistration:false,providers:[]})
   await request("account/email/request",{email:address,purpose:"register"},503)
-  await request("account/register",{handle:"ReaderOne",password:random(),email:address},403)
+  await request("account/register",{handle:"ReaderOne",password:random(),email:address},400)
   await request("account/oauth/start",{provider:"github"},403)
   await request("ops/auth",undefined,401)
   await request("ops/auth",{},401)
@@ -159,13 +159,13 @@ test("四种快捷登录校验一次性授权流程，按平台及稳定用户�
   const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048})
   const jwk={...publicKey.export({format:"jwk"}),alg:"RS256",use:"sig",kid:"qa"}
   const encode=data=>Buffer.from(JSON.stringify(data)).toString("base64url")
-  let provider,authorization,invalidNonce=false
+  let provider,authorization,invalidNonce=false,subject="1234"
   const seen=[]
   t.mock.method(globalThis,"fetch",async(input,options)=>{
     const url=new URL(input)
     seen.push(url.hostname)
     if(url.pathname.endsWith("/certs")||url.pathname.endsWith("/jwks.json"))return Response.json({keys:[jwk]})
-    if(url.pathname.endsWith("/user"))return Response.json({id:1234,active:true,silenced:false})
+    if(url.pathname.endsWith("/user"))return Response.json({id:subject,active:true,silenced:false,email:address})
     const params=new URLSearchParams(options.body)
     const challenge=createHash("sha256").update(params.get("code_verifier")).digest("base64url")
     assert.equal(challenge,authorization.get("code_challenge"))
@@ -173,7 +173,7 @@ test("四种快捷登录校验一次性授权流程，按平台及稳定用户�
     const tokens={access_token:random(),token_type:"Bearer",expires_in:3600}
     if(authorization.has("nonce")){
       const now=Math.floor(Date.now()/1000)
-      const claims={sub:"1234",aud:"client-"+provider,iat:now,exp:now+120,nonce:invalidNonce?"stale":authorization.get("nonce"),
+      const claims={sub:subject,aud:"client-"+provider,iat:now,exp:now+120,nonce:invalidNonce?"stale":authorization.get("nonce"),email:address,
         iss:provider==="google"?"https://accounts.google.com":"https://oauth.telegram.org"}
       const data=encode({alg:"RS256",kid:"qa"})+"."+encode(claims)
       tokens.id_token=data+"."+sign("RSA-SHA256",Buffer.from(data),privateKey).toString("base64url")
@@ -212,4 +212,43 @@ test("四种快捷登录校验一次性授权流程，按平台及稳定用户�
   }
   assert.equal(new Set(signedIn.values()).size,4)
   assert.equal((await db.rows("SELECT member_id FROM member_identities")).length,4)
+  // A signed-in user may connect each provider, without creating a second member
+  // or importing the OAuth profile's email (already held by the Telegram member).
+  const {request}=await browser(app)
+  const credentials={handle:"LinkedReader",password:random()}
+  await request("account/register",credentials)
+  const {memberId}=await request("session")
+  const memberCount=(await db.rows("SELECT member_id FROM members")).length
+  const initial=await request("account/email")
+  assert.notEqual(initial.email,address)
+  subject="5678"
+  invalidNonce=false
+  for(provider of identityProviders){
+    const headers={"x-forwarded-for":"203.0.113."+(1+identityProviders.indexOf(provider))}
+    const input={provider,language:"en",intent:"link",expectedMember:memberId}
+    const {url}=await request("account/oauth/start",input,200,headers)
+    authorization=new URL(url).searchParams
+    const finish={provider,query:"?code=fixture&state="+authorization.get("state")}
+    const linked=await request("account/oauth/finish",finish,200,headers)
+    assert.equal(linked.next,"/en/account/security?oauth=linked")
+    assert.equal((await request("session")).memberId,memberId)
+    assert.deepEqual(await request("account/email"),initial)
+    await request("account/oauth/finish",finish,400,headers)
+    await request("account/oauth/start",input,409,headers)
+    const other=(await browser(app)).request
+    authorization=new URL((await other("account/oauth/start",{provider},200,headers)).url).searchParams
+    await other("account/oauth/finish",{provider,query:"?code=fixture&state="+authorization.get("state")},200,headers)
+    assert.equal((await other("session")).memberId,memberId)
+  }
+  const {providers}=await request("account/oauth/links")
+  assert.deepEqual(providers.map(item=>item.provider),identityProviders)
+  for(const item of providers){
+    assert.deepEqual(item,{provider:item.provider,enabled:true,linkedAt:item.linkedAt,canUnlink:true})
+    assert.ok(item.linkedAt>0)
+    await request("account/oauth/unlink",{provider:item.provider,expectedMember:memberId,linkedAt:item.linkedAt})
+    assert.equal((await request("session")).memberId,memberId)
+  }
+  assert.equal((await db.rows("SELECT member_id FROM members")).length,memberCount)
+  assert.deepEqual(await db.rows("SELECT member_id FROM member_identities WHERE member_id=?",[memberId]),[])
+  assert.equal((await request("account")).messages.filter(item=>item.section==="security").length,8)
 })

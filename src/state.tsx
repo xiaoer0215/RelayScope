@@ -1,22 +1,23 @@
 import {createContext,useContext,useEffect,useLayoutEffect,useState,type AnchorHTMLAttributes} from "react"
 import {bootCatalog} from "./api"
+import {toolCategories,toolsDescription,type ToolCategory} from "./tool-catalog"
 import {byId,defaults,families,models,orders,protocols,topics,type Query,type Protocol} from "./data"
 
 import {activeLine,settings,mode} from "./config"
-import {languages,pathParts,publicPath,siteRoute,rulePages,reviewLocation,writeReviewLocation,type ReviewLocation,type Language} from "./public-paths"
+import {languages,pathParts,publicPath,siteRoute,rulePages,ruleRedirect,ruleSection,type RuleSection,reviewLocation,writeReviewLocation,type ReviewLocation,type Language} from "./public-paths"
 import {href,subtitle,tr} from "./i18n"
 import {boards,normalizeRankingPeriod,type Board} from "./ranking"
 import {pageSizes,type MetricOrder} from "./catalog"
 import {periods,type Status,type Target,type Period} from "./health"
 export const accountSections={overview:tr("账号概览"),favorites:tr("我的收藏"),verifications:tr("我的验真"),wallet:tr("余额与积分"),listings:tr("收录申请"),reviews:tr("我的评价"),messages:tr("站内信"),support:tr("联系我们"),benefits:tr("领取记录"),security:tr("账号安全"),profile:tr("个人资料"),company:tr("企业认证"),business:tr("商家中心"),merchant:tr("站长中心"),publish:tr("发布福利"),probe:tr("探测授权")}
 export type AccountSection=keyof typeof accountSections
-export const pages={account:tr("用户中心"),login:tr("登录"),register:tr("注册"),offers:tr("免费福利"),announcements:tr("公告"),home:tr("首页"),ranking:tr("排行榜"),verify:tr("模型验真"),check:tr("验真报告"),providers:tr("服务商库"),models:tr("模型库"),status:tr("可用性"),reports:tr("检测报告"),report:tr("单次检测报告"),guide:tr("接入指南"),saved:tr("我的收藏"),submit:tr("提交收录"),...rulePages,site:tr("服务商详情"),model:"模型详情",missing:tr("页面不存在")}
+export const pages={account:tr("用户中心"),login:tr("登录"),register:tr("注册"),offers:tr("免费福利"),announcements:tr("公告"),home:tr("首页"),ranking:tr("排行榜"),verify:tr("模型验真"),check:tr("验真报告"),providers:tr("服务商库"),models:tr("模型库"),status:tr("可用性"),reports:tr("检测报告"),report:tr("单次检测报告"),guide:tr("接入指南"),tools:tr("工具导航"),saved:tr("我的收藏"),submit:tr("提交收录"),...rulePages,site:tr("服务商详情"),model:"模型详情",missing:tr("页面不存在")}
 export type Page=keyof typeof pages
 const monitorPages=new Set<Page>(["home","providers","saved","status"])
 const missingPath=typeof document!=="undefined"&&document.querySelector(".not-found-server")?location.pathname:null
 export const siteSections={performance:tr("运行概览"),groups:tr("分组与倍率"),identity:tr("模型验真"),checks:tr("检测记录"),access:tr("接入说明"),reviews:tr("用户评价")}
 export type SiteSection=keyof typeof siteSections
-export type Route=Query&ReviewLocation&{page:Page,account:AccountSection,next:string,line:string,board:Board,excluded:boolean,check:string,tab:"run"|"pelican"|"reports"|"mine"|"manual"|"library",bank:""|"manual",site?:ReturnType<typeof byId>,model?:typeof models[number],group:string,groupPage:number,probe:string,num:number,size:number,metric:MetricOrder,reverse:boolean,guide:Protocol|"basics"|"ratio",section:SiteSection|"heat"|"",period:Period,target:Target,health:Status|"",bucket:number,sample:number}
+export type Route=Query&ReviewLocation&{page:Page,toolCategory:ToolCategory|"",account:AccountSection,next:string,line:string,board:Board,excluded:boolean,check:string,tab:"run"|"pelican"|"reports"|"mine"|"manual"|"library",bank:""|"manual",site?:ReturnType<typeof byId>,model?:typeof models[number],group:string,groupPage:number,probe:string,num:number,size:number,metric:MetricOrder,reverse:boolean,guide:Protocol|"basics"|"ratio",section:SiteSection|RuleSection|"",period:Period,target:Target,health:Status|"",bucket:number,sample:number}
 export const currentRoute=()=>location.hash.startsWith("#/")?location.hash.slice(2):pathParts(location.pathname).path+location.search
 export function pageUrl(to:string){
   const raw=to.replace(/^#?\//,"")
@@ -25,7 +26,7 @@ export function pageUrl(to:string){
   return href(site?siteRoute(site)+(match?.[2]??""):raw)
 }
 function readLocation():Route {
-  const [path,query]=currentRoute().split("?")
+  const url=currentRoute(),[path,query]=(ruleRedirect(url.split("?")[0])??url).split("?")
   const [key,slug,part]=path.split("/")
   const params=new URLSearchParams(query)
   const read=(k:string)=>params.get(k)??""
@@ -48,14 +49,15 @@ function readLocation():Route {
   const metric=(["rate","heat","rating","verification"] as const).find(v=>v===read("sort")&&(target==="api"||v!=="verification"))??""
   const sample=/^\d{1,3}$/.test(read("sample"))?Number(read("sample")):-1
   const family=families.some(m=>m.brand===read("family"))?read("family"):""
-  const section:Route["section"]=page==="about"&&read("section")==="heat"?"heat":page==="about"&&read("section")==="identity"?"identity":
-    page!=="site"?"":Object.hasOwn(siteSections,read("section"))?read("section") as SiteSection:part==="status"&&bucket>=0?"checks":""
+  const section:Route["section"]=page==="about"&&read("section")==="heat"?"heat":
+    page!=="site"?ruleSection(page,read("section")):Object.hasOwn(siteSections,read("section"))?read("section") as SiteSection:part==="status"&&bucket>=0?"checks":""
   const line=activeLine
   const board=Object.hasOwn(boards,read("board"))?read("board") as Board:"total"
   const tab=read("tab")==="pelican"?"pelican":read("tab")==="library"?"library":read("tab")==="manual"?"manual":read("tab")==="reports"?"reports":read("tab")==="mine"?"mine":"run"
   const account=Object.hasOwn(accountSections,slug)?slug as AccountSection:"overview"
   const next=/^(?:account|site|submit|offers|verify)(?:[\/?][a-zA-Z0-9_.=&?/-]*)?$/.test(read("next"))?read("next"):"account"
-  return {page,account,next,line,board,tab,bank:page==="verify"&&tab==="library"&&read("bank")==="manual"?"manual":"",check:page==="check"&&/^[a-z0-9_-]{1,70}$/.test(slug)?slug:"",excluded:read("excluded")==="1",site,model,guide,sample,num,size,metric,reverse:read("reverse")==="1",section,group:read("group"),groupPage:page==="site"&&/^[1-9]\d{0,4}$/.test(read("groupsPage"))?Number(read("groupsPage")):0,probe:models.find(m=>m.id===read("probe"))?.id??"",q:read("q").slice(0,70),topic:topics.includes(read("topic"))?read("topic"):"",period,health,target,bucket,
+  const toolCategory=page==="tools"&&Object.hasOwn(toolCategories,read("category"))?read("category") as ToolCategory:""
+  return {page,toolCategory,account,next,line,board,tab,bank:page==="verify"&&tab==="library"&&read("bank")==="manual"?"manual":"",check:page==="check"&&/^[a-z0-9_-]{1,70}$/.test(slug)?slug:"",excluded:read("excluded")==="1",site,model,guide,sample,num,size,metric,reverse:read("reverse")==="1",section,group:read("group"),groupPage:page==="site"&&/^[1-9]\d{0,4}$/.test(read("groupsPage"))?Number(read("groupsPage")):0,probe:models.find(m=>m.id===read("probe"))?.id??"",q:read("q").slice(0,70),topic:topics.includes(read("topic"))?read("topic"):"",period,health,target,bucket,
     ...reviewLocation(params,section==="reviews"),
     family,variant:models.find(m=>m.id===read("variant")&&m.brand===family)?.id??"",
     protocol:Object.hasOwn(protocols,read("protocol"))?read("protocol"):"",
@@ -78,9 +80,10 @@ export function urlFor(r:Route) {
   if(r.sample>=0)params.set("sample",String(r.sample))
   if(r.group)params.set("group",r.group)
   if(r.page==="site"&&r.groupPage>0)params.set("groupsPage",String(r.groupPage))
-  if(r.section&&(r.page==="site"||r.page==="about"&&(r.section==="identity"||r.section==="heat")))params.set("section",r.section)
+  if(r.section&&(r.page==="site"||r.page==="about"&&r.section==="heat"||ruleSection(r.page,r.section)))params.set("section",r.section)
   if(r.page==="site"&&r.section==="reviews")writeReviewLocation(params,r)
   if(r.probe)params.set("probe",r.probe)
+  if(r.page==="tools"&&r.toolCategory)params.set("category",r.toolCategory)
   if(r.page==="verify"&&r.site)params.set("service",r.site.id)
   if(r.page==="verify"&&r.tab!=="run")params.set("tab",r.tab)
   if(r.page==="verify"&&r.tab==="library"&&r.bank)params.set("bank",r.bank)
@@ -150,12 +153,12 @@ export function useNavigation(){
   useEffect(()=>{
     const b=settings.branding
     const origin=document.querySelector<HTMLMetaElement>('meta[name="public-origin"]')?.content
-    const canonical=(origin??"")+(r.page==="about"&&r.section==="heat"?publicPath("heat",pathParts(location.pathname).lang):location.pathname)
+    const canonical=(origin??"")+(r.page==="about"&&r.section==="heat"?publicPath("positions",pathParts(location.pathname).lang):location.pathname)
     // Only the server can decide whether this particular report may be indexed.
     const serverReport=r.page==="check"&&mode==="live"&&b.indexable&&!!origin&&
       document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href===canonical&&
       document.querySelector('meta[property="og:type"][content="article"]')
-    const label=r.page==="about"&&r.section==="heat"?tr(rulePages.heat):r.page==="site"&&r.site?r.site.name+" · "+r.site.domain:r.page==="model"?r.model?.name:r.page==="home"?subtitle():tr(pages[r.page])
+    const label=r.page==="about"&&r.section==="heat"?tr(rulePages.positions):r.page==="site"&&r.site?r.site.name+" · "+r.site.domain:r.page==="model"?r.model?.name:r.page==="home"?subtitle():tr(pages[r.page])
     const visible=!!origin&&mode==="live"&&b.indexable&&!r.site?.simulated&&!["login","register","account","saved","report","check","missing"].includes(r.page)&&!(r.page==="verify"&&new URLSearchParams(location.search).has("tab"))
     const meta=(attr:"name"|"property",key:string,value:string)=>{
       let element=document.querySelector<HTMLMetaElement>("meta["+attr+'="'+key+'"]')
@@ -167,7 +170,7 @@ export function useNavigation(){
       element.content=value
     }
     const site=r.page==="site"?r.site:undefined
-    const description=site?site.name+" ("+site.domain+") · "+(site.summary||b.description):r.page==="home"?tr(b.description):label+" · "+tr(b.description)
+    const description=r.page==="tools"?tr(toolsDescription):site?site.name+" ("+site.domain+") · "+(site.summary||b.description):r.page==="home"?tr(b.description):label+" · "+tr(b.description)
     function resetMetadata(){
       document.title=label+" · "+b.name
       meta("name","robots",visible?"index,follow":"noindex,nofollow")
@@ -195,7 +198,7 @@ export function useNavigation(){
       link(origin+publicPath(path),"x-default")
       const json=document.createElement("script")
       json.type="application/ld+json"
-      json.textContent=JSON.stringify(report??{"@context":"https://schema.org","@type":r.page==="home"?"WebSite":["models","providers"].includes(r.page)?"CollectionPage":"WebPage",
+      json.textContent=JSON.stringify(report??{"@context":"https://schema.org","@type":r.page==="home"?"WebSite":["models","providers","tools"].includes(r.page)?"CollectionPage":"WebPage",
         name:r.page==="home"?b.name:label,url:canonical,description,inLanguage:lang,
         ...(site?{about:{"@type":"Organization",name:site.name,url:"https://"+site.domain}}:{})})
       document.head.append(json)

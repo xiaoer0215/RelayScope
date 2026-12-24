@@ -66,15 +66,18 @@ export async function reviewAccount(tx:Executor,env:NodeJS.ProcessEnv,id:string,
   await tx.run("DELETE FROM application_accounts WHERE application_id=?",[id])
   await recordChange(tx,actor,service?"移交专用账号":"清除申请专用账号",id,domain)
 }
+export async function readApplicationAccount(tx:Executor,env:NodeJS.ProcessEnv,id:string,domain:string){
+  const [row]=await tx.rows<Stored>("SELECT c.version_id,c.ciphertext FROM application_accounts c JOIN applications a ON c.application_id=a.application_id AND c.domain=a.domain WHERE a.stage='pending' AND c.application_id=? AND c.domain=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[id,domain])
+  if(!row)throw new AppError(404,"没有可查看的专用账号")
+  return readAccount(env,"application/"+id,domain,"submission",row)
+}
 export function registerOperatorAccounts(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   app.post("/api/v1/ops/application-account",{onRequest:app.csrfProtection,config:rate(12),bodyLimit:1024},async(req,reply)=>{
     const actor=operator(req)
     const {id,domain}=z.object({id:z.uuid(),domain:hostname}).strict().parse(req.body)
     reply.header("Cache-Control","no-store")
     return db.transaction(async tx=>{
-      const [row]=await tx.rows<Stored>("SELECT c.version_id,c.ciphertext FROM application_accounts c JOIN applications a ON c.application_id=a.application_id AND c.domain=a.domain WHERE a.stage='pending' AND c.application_id=? AND c.domain=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[id,domain])
-      if(!row)throw new AppError(404,"没有可查看的专用账号")
-      const result=readAccount(env,"application/"+id,domain,"submission",row)
+      const result=await readApplicationAccount(tx,env,id,domain)
       await recordChange(tx,actor,"查看申请专用账号",id,domain)
       return result
     })

@@ -219,7 +219,7 @@ export function Audit({compact=false}:{compact?:boolean}){
  return <Block title={compact?tr("近期操作"):tr("操作日志")} hint={compact?undefined:tr("展示最近 100 条资料、审核、规则与探测操作。")}
    action={compact?<a href="#audit" className="read-link">{tr("全部记录")}<ArrowRight size={14}/></a>:undefined}>
    <Grid items={compact?data.audit.slice(0,7):data.audit} headers={[tr("操作时间"),tr("操作人"),tr("操作"),tr("对象"),tr("摘要")]}
-     terms={compact?undefined:row=>[row.actor,row.operation,row.resource,row.summary].join(" ")}
-     render={row=><tr key={row.time+row.operation+row.resource+row.summary}><td>{timestamp(row.time)}</td><td>{row.actor}</td><td>{row.operation}</td><td className="ops-wrap">{row.resource}</td><td className="ops-wrap">{row.summary}</td></tr>}/>
+     terms={compact?undefined:row=>[row.actor,row.operation,tr(row.operation),row.resource,row.summary].join(" ")}
+     render={row=><tr key={row.time+row.operation+row.resource+row.summary}><td>{timestamp(row.time)}</td><td>{row.actor}</td><td>{tr(row.operation)}</td><td className="ops-wrap">{row.resource}</td><td className="ops-wrap">{row.summary}</td></tr>}/>
  </Block>
 }

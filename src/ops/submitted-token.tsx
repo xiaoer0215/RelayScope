@@ -20,7 +20,7 @@ export function SubmittedToken({item,changed=false,onConnected}:{item:Submission
   const site=data.services.find(s=>s.id==="s-"+item.id.slice(0,12)&&s.domain===item.domain)
   const allowed=item.stage==="approved"&&data.access.role==="owner"&&item.hasDedicatedToken
   const group=site?.groups.find(g=>g.id===preview?.group)
-  const existing=data.grants.some(g=>g.service===site?.id&&g.group===group?.id&&g.model===model&&g.line===data.probeLine&&!g.revokedAt&&(g.consentedAt||g.expiresAt>Date.now()))
+  const existing=data.grants.some(g=>g.service===site?.id&&g.group===group?.id&&g.model===model&&g.line===data.probeLine&&!g.revokedAt&&g.consentedAt)
   const details={id:item.id,domain:item.domain}
   useEffect(()=>{
     function clear(){

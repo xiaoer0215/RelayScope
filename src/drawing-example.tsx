@@ -7,7 +7,7 @@ export function DrawingExample(){
   const [paused,pause]=useState(false)
   const image=useMemo(()=>[false,true].map(still=>"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(nightRide(still))),[])
   return <figure className="ride-reference">
-    <figcaption><b>{tr("霓虹海岸 · 鹈鹕特技夜骑")}</b>{tr("题目示例，非模型实测")}</figcaption>
+    <figcaption>{tr("题目示例，非模型实测")}</figcaption>
     <img src={image[Number(paused)]} width="960" height="680" alt={tr("鹈鹕骑自行车")}/>
     <div className="drawing-actions">
       <button type="button" className="read-link motion-switch" onClick={()=>pause(!paused)}>

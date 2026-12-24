@@ -1,21 +1,12 @@
 import {savingsPercent,validRechargeRatio} from "./commerce.ts"
 import {publishedGroups,type Provider,type Group,type Model} from "./data.ts"
-import {preferredProtocol} from "./endpoint.ts"
 import {modelReleaseDate} from "./model-releases.ts"
 
 export type PriceRow={name:string,model?:Model,group:string,groupId?:string,ratio:number|null}
 export type MarketComparison={peers:number,cheaper:string[],saving?:number}
 
-// A model listed on several protocols is one offer. Preserve the selected
-// protocol when possible, otherwise prefer the model's native endpoint.
-export function planModels(routes:Group[],selected?:Group){
-  const offers=new Map<string,{model:Model,group:Group}>()
-  for(const group of routes)for(const model of group.models){
-    const current=offers.get(model.id)
-    if(!current||group===selected||current.group!==selected&&group.protocol===preferredProtocol(model.brand))
-      offers.set(model.id,{model,group})
-  }
-  return [...offers.values()]
+export function planModels(routes:Group[]){
+  return routes.flatMap(group=>group.models.map(model=>({model,group})))
 }
 
 export function priceRows(site:Provider,models:Model[]):PriceRow[]{
@@ -66,8 +57,9 @@ function median(values:number[]){
 function comparisonKey(model:Model,ratio:number){
   if(model.brand!=="claude"&&model.brand!=="anthropic")return model.id
   if(ratio>=.01&&ratio<=.5)return model.id+"/low"
-  if(ratio>=.75&&ratio<=1.4)return model.id+"/standard"
-  if(ratio>=1.8&&ratio<=3)return model.id+"/high"
+  if(ratio>=.7&&ratio<=1)return model.id+"/standard"
+  if(ratio>=1.1&&ratio<=1.5)return model.id+"/mid"
+  if(ratio>=1.6&&ratio<=3)return model.id+"/high"
 }
 
 // All listings for one model use the same base rates for input and output.

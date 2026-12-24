@@ -8,14 +8,21 @@ import {digest,freshId,openMemberSession,rate} from "./auth.ts"
 import {authSettings,openAuthData,sealAuthData,type AuthSettings} from "./auth-settings.ts"
 import {createCard} from "./community-v2.ts"
 import {welcomeMember} from "./notifications.ts"
+import {requirePolicyAcceptance} from "./member-policies.ts"
+import {beginLink,completeLink,registerLoginConnections} from "./oauth-links.ts"
 import type {Database} from "./database.ts"
 import {recordChange} from "./repository.ts"
 import {AppError} from "./validation.ts"
 
 const social=z.enum(identityProviders)
-const start=z.object({provider:social,next:z.string().max(400).default("account"),language:z.string().max(10).default(defaultLanguage)}).strict()
+const common={provider:social,language:z.string().max(10).default(defaultLanguage)}
+const start=z.union([
+  z.object({...common,next:z.string().max(400).default("account"),policiesAccepted:z.boolean().optional()}).strict(),
+  z.object({...common,intent:z.literal("link"),expectedMember:z.uuid()}).strict()
+])
 const finish=z.object({provider:social,query:z.string().min(1).max(4096)}).strict()
-const savedFlow=z.object({revision:z.number(),verifier:z.string(),state:z.string(),nonce:z.string().optional(),next:z.string()}).strict()
+const savedFlow=z.object({revision:z.number(),verifier:z.string(),state:z.string(),nonce:z.string().optional(),next:z.string(),
+  link:z.object({memberId:z.uuid(),epoch:z.number().int()}).optional(),policiesAccepted:z.literal(true).optional()}).strict()
 const metadata={
   github:{issuer:"https://github.com",authorization_endpoint:"https://github.com/login/oauth/authorize",
     token_endpoint:"https://github.com/login/oauth/access_token"},
@@ -80,23 +87,32 @@ async function socialAccount(db:Database,req:FastifyRequest,provider:IdentityPro
 const callbackScript=`
 (async()=>{
   const query=location.search,provider=location.pathname.split("/").at(-1)
+  let failure="/login?oauth=failed"
   history.replaceState(null,"","/login")
   try{
     const status=await fetch("/api/v1/session",{cache:"no-store",redirect:"error"})
     if(!status.ok)throw Error()
-    const {csrf}=await status.json()
+    const {csrf,memberId}=await status.json()
+    if(memberId)failure="/account/security?oauth=failed"
     const reply=await fetch("/api/v1/account/oauth/finish",{method:"POST",redirect:"error",cache:"no-store",
       headers:{"content-type":"application/json","csrf-token":csrf},body:JSON.stringify({provider,query})})
-    if(!reply.ok)throw Error()
     const {next}=await reply.json()
+    if(typeof next!=="string"||!next.startsWith("/")||next.startsWith("//"))throw Error()
+    if(!reply.ok){failure=next;throw Error()}
     if("BroadcastChannel" in window)new BroadcastChannel("relayscope.session").postMessage("changed")
     location.replace(next)
-  }catch{location.replace("/login?oauth=failed")}
+  }catch{location.replace(failure)}
 })()`
 export function registerSocialLogin(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
+  registerLoginConnections(app,db,env)
   const guard={onRequest:app.csrfProtection,config:rate(12,300000),bodyLimit:8192}
   app.post("/api/v1/account/oauth/start",guard,async req=>{
-    const {provider,next,language}=start.parse(req.body)
+    const input=start.parse(req.body)
+    if("next" in input)requirePolicyAcceptance(input.policiesAccepted)
+    const {provider,language}=input
+    const next="next" in input?input.next:"account/security"
+    if("next" in input&&req.session.memberId&&(await db.rows("SELECT 1 FROM members WHERE member_id=? AND enabled=1 AND epoch=?",[req.session.memberId,req.session.memberEpoch??-1])).length)
+      throw new AppError(409,"登录账号已切换，请刷新后重试。")
     const settings=await authSettings(db,env)
     const client=providerClient(provider,settings)
     if(!env.PUBLIC_ORIGIN)throw invalid()
@@ -109,8 +125,10 @@ export function registerSocialLogin(app:FastifyInstance,db:Database,env:NodeJS.P
     })
     const local=/^(?:account|site|submit|offers|verify)(?:[/?][A-Za-z0-9_.=&?/-]*)?$/.test(next)?next:"account"
     const key=digest(req.session.sessionId)
-    const sealed=sealAuthData(env,"oauth/"+key,{revision:settings.revision,verifier,state,nonce,next:publicPath(local,isLanguage(language)?language:defaultLanguage)})
     await db.transaction(async tx=>{
+      const link="intent" in input?await beginLink(tx,req,provider,input.expectedMember):undefined
+      const sealed=sealAuthData(env,"oauth/"+key,{revision:settings.revision,verifier,state,nonce,link,
+        ...("next" in input?{policiesAccepted:true}:{}),next:publicPath(local,isLanguage(language)?language:defaultLanguage)})
       await tx.run("DELETE FROM oauth_flows WHERE session_hash=?",[key])
       await tx.run("INSERT INTO oauth_flows(session_hash,state_hash,provider,sealed,expires_at) VALUES(?,?,?,?,?)",[key,digest(state),provider,sealed,Date.now()+600000])
     })
@@ -123,11 +141,11 @@ export function registerSocialLogin(app:FastifyInstance,db:Database,env:NodeJS.P
       .send('<!doctype html><meta charset="utf-8"><title>RelayScope</title><script defer src="/api/v1/account/oauth/complete.js"></script>')
   })
   app.get("/api/v1/account/oauth/complete.js",{config:rate(30)},async(_,reply)=>reply.type("application/javascript; charset=utf-8").send(callbackScript))
-  app.post("/api/v1/account/oauth/finish",guard,async req=>{
+  app.post("/api/v1/account/oauth/finish",guard,async(req,reply)=>{
     const {provider,query}=finish.parse(req.body)
     const key=digest(req.session.sessionId),params=new URLSearchParams(query)
     const state=params.get("state")
-    if(!state||params.getAll("state").length!==1||!params.has("code")||!env.PUBLIC_ORIGIN)throw invalid()
+    if(!state||params.getAll("state").length!==1||!env.PUBLIC_ORIGIN)throw invalid()
     const row=await db.transaction(async tx=>{
       const [entry]=await tx.rows<{sealed:string}>("SELECT sealed FROM oauth_flows WHERE session_hash=? AND state_hash=? AND provider=? AND expires_at>?"+(tx.driver==="mysql"?" FOR UPDATE":""),
         [key,digest(state),provider,Date.now()])
@@ -136,17 +154,30 @@ export function registerSocialLogin(app:FastifyInstance,db:Database,env:NodeJS.P
       return entry
     })
     const flow=savedFlow.parse(openAuthData(env,"oauth/"+key,row.sealed))
-    const settings=await authSettings(db,env)
-    if(settings.revision!==flow.revision)throw invalid()
-    const client=providerClient(provider,settings)
-    const url=new URL(env.PUBLIC_ORIGIN+callbackPath(provider))
-    url.search=params.toString()
-    let subject:string
-    try{subject=await verifiedSubject(provider,client,url,flow)}
-    catch{throw invalid()}
-    const member=await socialAccount(db,req,provider,subject,flow.revision)
-    await openMemberSession(req,member)
-    req.session.socialSignedAt=Date.now()
-    return {next:flow.next}
+    if(!flow.link)requirePolicyAcceptance(flow.policiesAccepted)
+    try{
+      if(params.has("error")||params.getAll("code").length!==1||!params.get("code"))throw invalid()
+      if(flow.link&&(flow.link.memberId!==req.session.memberId||flow.link.epoch!==req.session.memberEpoch))throw invalid()
+      const settings=await authSettings(db,env)
+      if(settings.revision!==flow.revision)throw invalid()
+      const client=providerClient(provider,settings)
+      const url=new URL(env.PUBLIC_ORIGIN+callbackPath(provider))
+      url.search=params.toString()
+      let subject:string
+      try{subject=await verifiedSubject(provider,client,url,flow)}
+      catch{throw invalid()}
+      if(flow.link){
+        await completeLink(db,req,provider,subject,flow.revision,flow.link)
+        return {next:flow.next+"?oauth=linked"}
+      }
+      const member=await socialAccount(db,req,provider,subject,flow.revision)
+      await openMemberSession(req,member)
+      req.session.socialSignedAt=Date.now()
+      return {next:flow.next}
+    }catch(error){
+      if(!flow.link||!(error instanceof AppError))throw error
+      const reason=error.statusCode===409?"conflict":"failed"
+      return reply.code(error.statusCode).send({error:error.message,next:flow.next+"?oauth="+reason})
+    }
   })
 }

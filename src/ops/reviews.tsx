@@ -14,11 +14,11 @@ import {Button} from "../ui/button"
 import {NativeSelect} from "../ui/native-select"
 import {Block,Grid,useOps} from "./context"
 
-export function WeightOptions({keep=false,allowNormal=true}:{keep?:boolean,allowNormal?:boolean}){
+export function WeightOptions({keep=false,allowNormal=true,allowReduced=true}:{keep?:boolean,allowNormal?:boolean,allowReduced?:boolean}){
   return <>
     {keep&&<option value="">{tr("维持当前计分")}</option>}
     {allowNormal&&<option value="normal">{tr(actionLabels.normal)}</option>}
-    <option value="reduced">{tr(actionLabels.reduced)}</option>
+    {allowReduced&&<option value="reduced">{tr(actionLabels.reduced)}</option>}
     <option value="excluded">{tr(actionLabels.excluded)}</option>
   </>
 }
@@ -50,14 +50,14 @@ function ReviewEditor({row,close}:{row:Review,close:()=>void}){
           <label>{tr("官方回复")}<textarea rows={4} name="reply" required maxLength={800} value={reply} onChange={e=>write(e.target.value)} placeholder={tr("公开显示官方认证标识，请勿包含个人信息。")}/></label>
           <footer><Button type="submit" disabled={busy||!reply.trim()}><BadgeCheck/>{tr("发布回复")}</Button></footer>
         </form>
-        <form onSubmit={async e=>{
+        {row.conflict?<p>{tr("同行和本站站长的评价不参与计分。")}</p>:<form onSubmit={async e=>{
           e.preventDefault()
           if(await save("review-weight",{...ref,action,previous:row.action,note},tr("计分方式已更新")))close()
         }}>
           <label>{tr("计分方式")}<NativeSelect value={action} onChange={e=>select(e.target.value as ReviewAction)}><WeightOptions/></NativeSelect></label>
           <label>{tr("调整理由")}<textarea rows={2} required maxLength={450} value={note} onChange={e=>reason(e.target.value)}/></label>
           <footer><Button variant="outline" type="submit" disabled={busy||!note.trim()||action===row.action}><Scale/>{tr("更新计分")}</Button></footer>
-        </form>
+        </form>}
       </div>}
     </div>
   </Block>
@@ -78,7 +78,7 @@ function AppealDecision({id,close,finish}:{id:string,close:()=>void,finish:()=>v
         e.preventDefault()
         if(await save("appeals",{id,upheld:!!action,action:action||undefined,decision:note},tr("申诉已处理")))finish()
       }}>
-        <label>{tr("复核结论")}<NativeSelect value={action} onChange={e=>select(e.target.value)}><WeightOptions keep allowNormal={false}/></NativeSelect></label>
+        <label>{tr("复核结论")}<NativeSelect value={action} onChange={e=>select(e.target.value)}><WeightOptions keep allowNormal={false} allowReduced={!item.conflict}/></NativeSelect></label>
         <label>{tr("处理意见")}<textarea rows={3} maxLength={450} required value={note} onChange={e=>write(e.target.value)} placeholder={tr("意见对申诉双方可见，请移除敏感信息。")}/></label>
         <footer><Button disabled={busy||!note.trim()} type="submit">{tr("提交复核结论")}</Button></footer>
       </form>}

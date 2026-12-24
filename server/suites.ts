@@ -6,6 +6,7 @@ import type {Model} from "../src/data.ts"
 import {defaultDetectors,detectorsFor,numericPolicy,type DetectorCategory,type Suite,type Evidence,type BenchmarkTask} from "../src/verification.ts"
 import type {Executor} from "./database.ts"
 import {label,shortId,AppError} from "./validation.ts"
+import {claudeRules,claudeUsageReference} from "../src/chanshui-claude.ts"
 
 const general:BenchmarkTask[]=[
   {prompt:"仅输出整数。计算 (17 * 9) - 41。",expected:"112"},
@@ -51,6 +52,8 @@ export const suiteInput=z.object({
   taskEngine:z.enum(["chanshui","custom"]).optional(),
   taskProfile:z.enum(taskProfiles).optional(),
   tokenizerClass:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/).optional(),
+  usageReferenceTokens:z.number().int().min(1).max(100000).nullable().optional(),
+  claudeChecks:z.boolean().optional(),
   aliases:z.array(z.string().max(80).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/)).max(20).optional(),model:shortId,number:z.number().int().min(1),enabled:z.boolean(),label:label(64),
   adapter:z.enum(["openai","claude","gemini","compatible"]),baseline:z.string().max(70),
   weights:z.object({identifier:scalar,protocol:scalar,stream:scalar,ability:scalar,behavior:scalar,repeat:scalar,numeric:scalar.optional()}).strict()
@@ -69,6 +72,9 @@ export function defaultSuite(model:Model):Suite{
   const weights=adapter==="claude"?{...numericPolicy,stream:15,numeric:30}:adapter==="gemini"?{...numericPolicy,ability:20,numeric:30}:{...numericPolicy}
   const names=["算术推导","规律归纳","JSON 格式","精确提取",...(adapter==="openai"?["代码执行","数组变换"]:adapter==="claude"?["文档定位","指令边界"]:adapter==="gemini"?["表格理解","单位换算"]:["字符串转换","英文提取"])]
   return {taskEngine:"chanshui",model:model.id,number:1,adapter,enabled:true,aliases:[],label:model.name+" 检测",tasks:[...general,...extra].map((t,i)=>({...t,label:names[i]})),weights,baseline:"",comparison:[],detectors:defaultDetectors.map(detector=>({...detector})),numeric:{...defaultNumericPlan,referenceIds:[]}}
+}
+export function suiteUsageReference(suite:Pick<Suite,"adapter"|"usageReferenceTokens">,alias:string){
+  return suite.adapter==="claude"?claudeUsageReference(alias,suite.usageReferenceTokens)??null:null
 }
 export async function getSuites(tx:Executor,models:Model[]){
   const rows=await tx.rows<{model_id:string,profile:string}>("SELECT model_id,profile FROM verification_suites ORDER BY version_num")
@@ -102,5 +108,7 @@ export async function suiteFor(tx:Executor,m:Model){
 export function attachSuite(e:Evidence,suite:Suite):Evidence{
   const fallback=["算术推导","规律归纳","JSON 格式","精确提取"]
   const taskLabels=suite.tasks.map((task,i)=>task.label??(suite.number===1?fallback[i]:undefined)??"任务 "+(i+1))
-  return {...e,taskLabels,profile:{taskEngine:suite.taskEngine,channel:suite.channel,taskProfile:suite.taskProfile,tokenizerClass:suite.tokenizerClass,number:suite.number,label:suite.label,adapter:suite.adapter,weights:{...suite.weights},detectors:detectorsFor(suite),numeric:suite.numeric?{...suite.numeric,referenceIds:[...suite.numeric.referenceIds]}:undefined}}
+  return {...e,taskLabels,profile:{taskEngine:suite.taskEngine,channel:suite.channel,taskProfile:suite.taskProfile,tokenizerClass:suite.tokenizerClass,
+    claudeChecks:claudeRules(e.requested,suite.adapter)?suite.claudeChecks!==false:undefined,
+    usageReferenceTokens:suite.usageReferenceTokens,usageReference:suiteUsageReference(suite,e.requested),number:suite.number,label:suite.label,adapter:suite.adapter,weights:{...suite.weights},detectors:detectorsFor(suite),numeric:suite.numeric?{...suite.numeric,referenceIds:[...suite.numeric.referenceIds]}:undefined}}
 }

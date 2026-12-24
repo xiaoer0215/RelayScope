@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {createIdentityEngine,loadIdentityReference} from "../src/identity-engine.ts"
-import {classifyIdentity,familyRanking,formatWeight,manualNumbers,validateSamples} from "../src/identity-samples.ts"
+import {classifyIdentity,familyOnlyModels,familyRanking,formatWeight,manualNumbers,validateSamples} from "../src/identity-samples.ts"
 import {attributeNumeric} from "../server/fingerprint/math.ts"
 import {runSuite} from "../server/probe/run.ts"
 import {chanshui} from "../server/fingerprint/chanshui.ts"
@@ -13,6 +13,7 @@ import {defaultNumericPlan,requestCounts} from "../src/detection.ts"
 import {evaluate} from "../src/verification.ts"
 import index from "../src/chanshui-index.json" with {type:"json"}
 import fixture from "./fixtures/dubias-opus.json" with {type:"json"}
+import claude56 from "./fixtures/dubias-claude-56.json" with {type:"json"}
 
 const read=name=>readFileSync(new URL("../server/data/"+name,import.meta.url))
 const raw=read("numeric-reference.json")
@@ -22,6 +23,24 @@ const inputs=samples.map(s=>({...s,durationMs:10}))
 const target="claude-opus-5.5"
 const families=new Map(index.models.map(model=>[model.id,model.family]))
 const analyze=createIdentityEngine(raw)
+
+test("Dubias 两款 Claude 5.6 留出样本在 API 与免令牌自测中同判，低置信组保留证据不足",()=>{
+  for(const {model,group,samples} of claude56.groups){
+    const manual=analyze(samples)
+    const api=attributeNumeric(samples.map(s=>({...s,durationMs:0})),bank,defaultNumericPlan,[model])
+    const weak=model==="claude-opus-5.6"&&group==="group-1"
+    assert.equal(manual.winner,model)
+    assert.equal(api.candidates[0].id,model)
+    assert.equal(api.topWeight,manual.candidates[0].weight)
+    assert.equal(api.usedSamples,3)
+    assert.equal(api.referenceSamples,36)
+    assert.equal(api.referenceNumbers,model==="claude-opus-5.6"?10582:10439)
+    assert.equal(api.state,weak?"insufficient":"match")
+    assert.equal(classifyIdentity(manual,model,families).decision,weak?"unclear":"aligned")
+    assert.equal(api.topWeight>=.6,!weak)
+    assert.ok(!api.replay?.length)
+  }
+})
 
 test("夜间过桥的灯固定，题目参数和失败类型可以解释，原始回答不会写入报告",async()=>{
   const engine=chanshui(),bridge=engine.paper(121).find(q=>q.ID==="Q9")
@@ -84,14 +103,16 @@ test("浏览器和 API 的留出样本同源同判，指纹分与候选权重分
     assert.equal(manual.used,api.usedSamples)
     assert.equal(manual.candidates[0].weight,api.topWeight)
     assert.equal(result.complete,count===3)
-    assert.equal(result.score,count===3?100:0)
+    assert.equal(result.score,count===3?100:null)
     assert.equal(result.decision,count===3?"aligned":"partial")
     assert.equal(api.state,count===3?"match":"insufficient")
   }
   const ranking=analyze(samples)
   assert.equal(classifyIdentity(ranking,"",families).decision,"identified")
   assert.equal(classifyIdentity(ranking,"unknown",families),undefined)
-  assert.equal(classifyIdentity(ranking,"gpt-5.4",families).decision,"suspicious")
+  assert.equal(classifyIdentity(ranking,"gpt-5.4",families).decision,"substituted")
+  const uncertain={...ranking,candidates:[{id:target,weight:.9989},{id:"gpt-5.4",weight:.0011}]}
+  assert.equal(classifyIdentity(uncertain,"gpt-5.4",families).decision,"suspicious")
   const strong={...ranking,candidates:[{id:target,weight:.999},{id:"gpt-5.4",weight:.001}]}
   assert.equal(classifyIdentity(strong,"gpt-5.4",families).decision,"substituted")
   assert.equal(classifyIdentity(strong,"claude-haiku-4.5",families).decision,"substituted")
@@ -99,6 +120,16 @@ test("浏览器和 API 的留出样本同源同判，指纹分与候选权重分
   assert.equal(classifyIdentity(strong,"gpt-5.4",families).score,0)
   assert.throws(()=>analyze(Array(11).fill(samples[0])))
   assert.throws(()=>createIdentityEngine(raw.subarray(0,64)))
+})
+
+test("免令牌自测只向缺少专属参考的版本开放系列核对，出现实测别名后恢复型号核对",()=>{
+  const catalog=["claude-opus-5-6","claude-sonnet-5-6","claude-opus-5-5","unlisted-fixture"].map(alias=>({id:alias,name:alias,alias}))
+  const references=[{id:"claude-opus-5.5",family:"claude",family_name:"Claude",aliases:[]}]
+  const initial=familyOnlyModels(catalog,references)
+  assert.deepEqual(initial.map(m=>[m.alias,m.family,m.count]),[["claude-opus-5-6","claude",1],["claude-sonnet-5-6","claude",1]])
+  const next=familyOnlyModels(catalog,[...references,{...references[0],id:"opus-latest",aliases:["claude-opus-5.6"]}])
+  assert.deepEqual(next.map(m=>[m.alias,m.family,m.count]),[["claude-sonnet-5-6","claude",2]])
+  assert.deepEqual(familyOnlyModels(catalog,[]),[])
 })
 
 test("自动识别按首选权重展示，核对系列合并该家族权重，未确认错标不扣指纹分",()=>{

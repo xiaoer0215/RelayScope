@@ -1,4 +1,5 @@
 import {importRating} from "./heat.ts"
+import {migratePeerReviews} from "./review-peers.ts"
 import {dateOf} from "./repository.ts"
 import {migrateSampleDays} from "./sample-days.ts"
 import {ensureMysqlReviewHistory,migrateCommunity,migrateReviewHistory} from "./community-schema.ts"
@@ -25,7 +26,7 @@ export async function migrate(db:Database){
   await db.run(schema[0]+suffix)
   const versions=await db.rows<{version_num:number}>("SELECT version_num FROM schema_log ORDER BY version_num DESC")
   const latest=versions[0]?.version_num??0
-  if(latest>37)throw Error("数据库版本高于当前服务版本")
+  if(latest>40)throw Error("数据库版本高于当前服务版本")
   if(latest<1){
     for(const statement of schema.slice(1))await db.run(statement+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[1,Date.now()])
@@ -277,5 +278,23 @@ export async function migrate(db:Database){
   if(latest<37){
     await db.run("CREATE TABLE IF NOT EXISTS member_favorites (member_id VARCHAR(36) NOT NULL,service_id VARCHAR(50) NOT NULL,domain VARCHAR(180) NOT NULL,saved_at BIGINT NOT NULL,PRIMARY KEY(member_id,service_id),FOREIGN KEY(member_id) REFERENCES members(member_id) ON DELETE CASCADE,FOREIGN KEY(service_id) REFERENCES services(service_id) ON DELETE CASCADE)"+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[37,Date.now()])
+  }
+  if(latest<38){
+    // MySQL DDL commits independently. A retry after an interrupted upgrade
+    // must not add the version column twice or replace existing credentials.
+    const columns=await db.rows<{name:string}>(db.driver==="mysql"?
+      "SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='supplier_consent'":
+      "PRAGMA table_info(supplier_consent)")
+    if(!columns.some(c=>c.name==="token_revision"))await db.run("ALTER TABLE supplier_consent ADD COLUMN token_revision INTEGER NOT NULL DEFAULT 1")
+    await db.transaction(async tx=>{
+      const now=Date.now()
+      await tx.run("UPDATE supplier_consent SET revoked_at=?,invite_hash=NULL,summary=? WHERE agreed_at IS NULL AND revoked_at IS NULL AND invite_hash IS NOT NULL AND expires_at>?",[now,"邀请已停用，请由认证站长自助授权。",now])
+      await tx.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[38,now])
+    })
+  }
+  if(latest<39)await migratePeerReviews(db,suffix)
+  if(latest<40){
+    await db.run("CREATE TABLE IF NOT EXISTS trial_passes (offer_id VARCHAR(36) NOT NULL,member_id VARCHAR(36) NOT NULL,pass_hash VARCHAR(64) NOT NULL UNIQUE,ciphertext TEXT,calls_left INTEGER NOT NULL,PRIMARY KEY(offer_id,member_id),FOREIGN KEY(offer_id,member_id) REFERENCES offer_usage(offer_id,member_id) ON DELETE CASCADE)"+suffix)
+    await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[40,Date.now()])
   }
 }

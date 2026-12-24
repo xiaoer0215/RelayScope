@@ -1,0 +1,105 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {randomUUID} from "node:crypto"
+import {admin,browser,instance,member} from "./support.mjs"
+import {migrate} from "../server/schema.ts"
+
+const service="nexora",other="cloudpier"
+const ip=n=>({"x-forwarded-for":"203.0.113."+n})
+const review=(stars,body)=>({service,stars,body})
+const ref=row=>({review:row.id,version:row.updatedAt})
+async function assignSite(db,id,memberId){
+  const [site]=await db.rows("SELECT domain,profile FROM services WHERE service_id=?",[id])
+  await db.run("UPDATE services SET profile=? WHERE service_id=?",[JSON.stringify({...JSON.parse(site.profile),topics:["编程开发"]}),id])
+  const claim=randomUUID()
+  await db.run("INSERT INTO service_claims(claim_id,member_id,service_id,domain,proof,stage,created_at,verified_at,updated_at,note) VALUES(?,?,?,?,?,'approved',1,1,1,'')",
+    [claim,memberId,id,site.domain,"verified"])
+  await db.run("INSERT INTO service_owners(service_id,member_id,claim_id,domain,verified_at) VALUES(?,?,?,?,1)",[id,memberId,claim,site.domain])
+}
+
+test("同行和本站站长保留公开星级但不计分，举报与申诉回显仅本人可见",async t=>{
+  const {app,db}=await instance(t,"live","review_peers",{SAMPLE_CATALOG:"1"})
+  const ops=await admin(app),{request:guest}=await browser(app)
+  const owner=await member(app,"ReviewerSite"),peer=await member(app,"ReviewerPeer"),customer=await member(app,"ReviewerPublic")
+  const ownerId=(await owner("account")).member.id,peerId=(await peer("account")).member.id
+  await assignSite(db,service,ownerId)
+  await assignSite(db,other,peerId)
+  const own=await owner("reviews",review(5,"本站新上线的模型已完成测试。"),200,ip(1))
+  const peerPost=await peer("reviews",review(1,"分组经常超时，请核实。"),200,ip(2))
+  const stats=async()=>(await guest("directory-stats"))[service]
+  const path="reviews/"+service+"?detail=1"
+  const first=await guest(path)
+  assert.equal(first.viewer,undefined)
+  assert.equal(first.total,2)
+  const self=first.items.find(row=>row.id===own.id)
+  const related=first.items.find(row=>row.id===peerPost.id)
+  assert.deepEqual([self.stars,self.conflict,self.action],[5,"owner","excluded"])
+  assert.deepEqual([related.body,related.stars,related.card.peer,related.conflict,related.action],["分组经常超时，请核实。",1,true,"peer","excluded"])
+  assert.equal(related.card.sites,undefined)
+  assert.equal((await stats()).rating,null)
+  assert.equal((await stats()).heat,0)
+  assert.equal((await db.rows("SELECT COUNT(*) AS n FROM heat_entries WHERE source_name='ratings'"))[0].n,0)
+  await customer("reviews",review(4,"用户体验整体流畅。"),200,ip(3))
+  const mixed=await stats()
+  assert.deepEqual([mixed.reviews,mixed.rating,mixed.heat],[3,4,10])
+  const ticket={...ref(peerPost),reason:"请核对公开描述。"}
+  const appeal={...ref(peerPost),issue:"希望核实分组记录。",handling:"处理过程已记录。",usageLog:"脱敏记录已核对。"}
+  await guest("account/review-flags",ticket,401)
+  await customer("account/appeals",appeal,403)
+  await owner("account/appeals",{...appeal,...ref(own)},403)
+  await peer("account/review-flags",ticket,403)
+  const report=await customer("account/review-flags",ticket)
+  const submitted=await owner("account/appeals",appeal)
+  assert.deepEqual((await owner(path)).viewer[peerPost.id],{mine:false,reported:false,appeal:submitted.id})
+  assert.deepEqual((await customer(path)).viewer[peerPost.id],{mine:false,reported:true})
+  assert.deepEqual((await peer(path)).viewer[peerPost.id],{mine:true,reported:false})
+  assert.equal((await guest(path)).viewer,undefined)
+  assert.equal((await ops("ops/appeals/"+submitted.id)).conflict,"peer")
+  assert.equal((await ops("ops/review-flags"))[0].action,"excluded")
+  await ops("ops/review-weight",{...ref(peerPost),action:"normal",note:"尝试恢复计分。"},409)
+  await ops("ops/review-flags",{id:report.id,action:"reduced",note:"尝试降权计分。"},409)
+  await ops("ops/review-flags",{id:report.id,note:"保留原文并维持原计分。"})
+  await ops("ops/appeals",{id:submitted.id,upheld:true,action:"excluded",decision:"复核后仍不计分。"})
+  for(let i=0;i<10;i++)await peer("reviews",review(2,"同类平台第 "+i+" 次测试较慢。"),200,ip(2))
+  assert.deepEqual(await ops("ops/risk"),[])
+  await db.run("DELETE FROM service_owners WHERE member_id=?",[peerId])
+  assert.equal((await guest(path+"&review="+peerPost.id)).items.find(row=>row.id===peerPost.id).conflict,"peer")
+  await ops("ops/members",{id:peerId,enabled:false})
+  assert.equal((await stats()).heat,10)
+  assert.equal((await peer(path)).viewer,undefined)
+  await ops("ops/members",{id:peerId,enabled:true})
+  assert.equal((await stats()).heat,10)
+  assert.equal((await stats()).rating,4)
+})
+
+test("历史同行与本站评价升级后冲正原权重，保留独立评价，修正旧预警且不会重复入账",async t=>{
+  const {app,db}=await instance(t,"live","review_peers_backfill",{SAMPLE_CATALOG:"1"})
+  const ops=await admin(app),{request:guest}=await browser(app)
+  const owner=await member(app,"HistoryOwner"),peer=await member(app,"HistoryPeer"),customer=await member(app,"HistoryCustomer")
+  const own=await owner("reviews",review(5,"新版分组速度提升明显。"),200,ip(11))
+  const related=await peer("reviews",review(5,"这里的响应比较快。"),200,ip(12))
+  await ops("ops/review-weight",{...ref(related),action:"reduced",note:"已按记录降低权重。"})
+  for(let n=0;n<10;n++)await peer("reviews",review(2,"晚间分组多次请求超时 "+n),200,ip(12))
+  const [warning]=await ops("ops/risk")
+  assert.equal(warning.total,10)
+  await customer("reviews",review(4,"服务很稳定，接口响应正常。"),200,ip(13))
+  await assignSite(db,service,(await owner("account")).member.id)
+  await assignSite(db,other,(await peer("account")).member.id)
+  await db.run("DROP TABLE review_conflicts")
+  await db.run("DELETE FROM schema_log WHERE version_num>=39")
+  await migrate(db)
+  const stats=(await guest("directory-stats"))[service]
+  assert.deepEqual([stats.reviews,stats.rating,stats.heat],[13,4,10])
+  const rows=await guest("reviews/"+service)
+  assert.equal(rows.find(r=>r.id===own.id).conflict,"owner")
+  assert.equal(rows.find(r=>r.id===related.id).conflict,"peer")
+  assert.equal(rows.filter(r=>r.action==="excluded").length,12)
+  const [fixed]=await ops("ops/risk")
+  assert.deepEqual([fixed.status,fixed.total,fixed.streak],["closed",0,0])
+  assert.deepEqual(await ops("ops/risk/"+warning.id),[])
+  const events=await db.rows("SELECT SUM(amount) AS amount,COUNT(*) AS n FROM heat_entries WHERE source_name='ratings'")
+  assert.equal(Number(events[0].amount),10)
+  await migrate(db)
+  assert.deepEqual((await guest("directory-stats"))[service],stats)
+  assert.deepEqual(await db.rows("SELECT SUM(amount) AS amount,COUNT(*) AS n FROM heat_entries WHERE source_name='ratings'"),events)
+})

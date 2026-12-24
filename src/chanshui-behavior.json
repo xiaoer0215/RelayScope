@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "329cd9b15858d250a76df536d5b6520817b14a58",
+  "sourceCommit": "04c97094a9e06d5126244ab64baca5d09b747b03",
   "models": [
     {"id":"anthropic/claude-fable-5","label":"Claude Fable 5","family":"anthropic","features":[0.4258,0.25,1,0.6,1,1]},
     {"id":"anthropic/claude-haiku-4.5","label":"Claude Haiku 4.5","family":"anthropic","features":[0.233875,0.25,1,0.6,1,1]},

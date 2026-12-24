@@ -14,6 +14,12 @@ export function monitorPoint(line:string){
 
 export function grantAdvice(summary:string){
   if(!summary.startsWith("API 异常 · "))return
+  if(/^API 异常 · (?:HTTP )?401(?: · |$)/.test(summary))
+    return tr("请核对令牌是否正确、已启用且在有效期内。失效后请更换专用令牌。")
+  if(/^API 异常 · (?:HTTP )?403(?: · |$)/.test(summary))
+    return tr("请核对令牌的分组和型号权限，以及监测点的 IP 访问限制。")
+  if(/^API 异常 · (?:HTTP )?429(?: · |$)/.test(summary))
+    return tr("请核对令牌的额度、并发和请求频率限制。")
   if(summary.includes("上游暂时没有可用渠道或额度"))
     return tr("请检查该分组的可用渠道、模型权限和剩余额度。")
   if(/^API 异常 · HTTP 502(?: · |$)/.test(summary))

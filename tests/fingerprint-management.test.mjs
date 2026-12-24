@@ -14,16 +14,17 @@ test("前台异步验真隔离会话、支持取消，完整报告使用冻结�
   const ops=await admin(app),{request:user}=await browser(app),{request:other}=await browser(app)
   await other("ops/fingerprints",undefined,401)
   const initial=await ops("ops/fingerprints")
-  assert.equal(initial.references.length,85)
+  assert.equal(initial.references.length,91)
   const library=await other("verification/library")
-  assert.equal(library.references.length,85)
-  assert.equal(library.references.reduce((n,row)=>n+row.samples,0),3661)
-  assert.equal(new Set(library.references.map(r=>r.family)).size,16)
+  assert.equal(library.references.length,91)
+  assert.equal(library.references.reduce((n,row)=>n+row.samples,0),4381)
+  assert.equal(new Set(library.references.map(r=>r.family)).size,17)
   const opus=library.references.find(r=>r.id==="claude-opus-5.5")
   assert.equal(opus.samples,36)
   assert.equal(opus.numbers,10574)
   assert.deepEqual(Object.keys(library).sort(),["label","references","source","sourceCommit"])
   assert.deepEqual(Object.keys(opus).sort(),["family","familyName","id","label","numbers","samples"])
+  assert.deepEqual(library.references.find(r=>r.id==="deepseek-v4.1-flash-1214").aliases,["deepseek-flash"])
   const original=initial.activeId
   const token=random(),started=Promise.withResolvers(),aborted=Promise.withResolvers()
   let calls=0,numeric=0,pause=true
@@ -109,6 +110,7 @@ test("前台异步验真隔离会话、支持取消，完整报告使用冻结�
   const originalCount=library.references.find(r=>r.id===ref).samples
   assert.equal(report.evidence.numeric.referenceSamples,originalCount)
   next.numeric.models.find(row=>row.id===ref).response_count=originalCount+1
+  next.numeric.models.find(row=>row.id===ref).aliases=["qa-custom-alias"]
   // A v16 report did not include the two optional counts. Exercise the historical lookup.
   const [stored]=await db.rows("SELECT report FROM private_runs WHERE run_id=?",[completed.id])
   const old=JSON.parse(stored.report)
@@ -130,6 +132,7 @@ test("前台异步验真隔离会话、支持取消，完整报告使用冻结�
   assert.equal(changed.revision,initial.revision+1)
   const active=await other("verification/library")
   assert.equal(active.references.find(row=>row.id===ref).samples,originalCount+1)
+  assert.deepEqual(active.references.find(row=>row.id===ref).aliases,["qa-custom-alias"])
   const historical=await other("verification/"+completed.id)
   assert.deepEqual(historical.evidence,report.evidence)
   assert.deepEqual(historical.details,report.details)
@@ -140,6 +143,6 @@ test("前台异步验真隔离会话、支持取消，完整报告使用冻结�
   assert.equal(publicReport.evidence.numeric.bankId,original)
   const exported=await ops("ops/fingerprints/"+original+"/export")
   assert.equal(exported.format,"relayscope-numeric-v1")
-  assert.equal(exported.numeric.models.length,85)
+  assert.equal(exported.numeric.models.length,library.references.length)
   assert.ok(!JSON.stringify(await db.rows("SELECT report FROM private_runs")).includes(token))
 })

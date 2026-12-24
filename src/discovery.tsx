@@ -1,13 +1,13 @@
 import {RankNumber} from "./rank-number"
-import {DirectoryPayments} from "./payment-icon"
-import {afterSalesSupport,supportText,type Commerce} from "./commerce"
+import {DirectoryPayments,PaymentIcon} from "./payment-icon"
+import {afterSalesSupport,methodText,supportText,type Commerce} from "./commerce"
 import {PelicanGallery} from "./pelicans"
 import {tr} from "./i18n"
 import {useMemo,useSyncExternalStore} from "react"
 import {checkRevision as catalogRevision} from "./verification"
-import {ArrowDown,ArrowUp,ArrowUpRight,ArrowUpDown,BookOpen,ChevronRight,Clock3,SlidersHorizontal,Check,X} from "lucide-react"
+import {ArrowDown,ArrowUp,ArrowUpRight,ArrowUpDown,BookOpen,ChevronDown,ChevronRight,Clock3,Ellipsis,Layers3,ScanSearch,SlidersHorizontal,Check,X} from "lucide-react"
 import {byId,defaults,families,familiesAt,formatCount,groupCount,models,orders,protocols,providers,sitePath,topics,type Query} from "./data"
-import {catalogResults,paginate,reportResults,reportPath,type ReportRow,type MetricOrder,type SiteMatch} from "./catalog"
+import {catalogResults,monitorPath,paginate,reportResults,reportPath,type ReportRow,type MetricOrder,type SiteMatch} from "./catalog"
 import {monitorRevision,onWebChange,descriptions,overviewFor,percent,snapshot,type Target} from "./health"
 import {subtitle} from "./i18n"
 import {activeLine} from "./config"
@@ -16,7 +16,7 @@ import {CompactScore,summaryScore} from "./score"
 import {verifyLink} from "./verify"
 import {DishonestMark,Heat,StarsSummary,useCommunity,useStats} from "./community-context"
 import {stampLabel,shortDateTime} from "./api"
-import {Legend,monitorPath,Timeline,WebsiteLegend,websiteBreakdown,websiteRateNote} from "./monitor"
+import {Legend,Timeline,WebsiteLegend,websiteBreakdown,websiteRateNote} from "./monitor"
 import {Link,urlFor,useApp} from "./state"
 import {SearchBox} from "./pages"
 import {Pager,PerPage} from "./pagination"
@@ -25,7 +25,7 @@ import {SignIn} from "./sign-in"
 import {ModelIcon,SiteMark} from "./visuals"
 import {Button} from "./ui/button"
 import {NativeSelect} from "./ui/native-select"
-import {Popover,PopoverContent,PopoverTrigger} from "./ui/popover"
+import {Popover,PopoverContent,PopoverTitle,PopoverTrigger} from "./ui/popover"
 
 const reset={...defaults,health:"" as const,metric:"" as const,reverse:false}
 const popularTerms=["Claude Code","Codex","Gemini","DeepSeek"]
@@ -156,8 +156,10 @@ function OverviewHeader(){
 function ModelStack({item,path}:{item:SiteMatch,path:string}){
   const all=familiesAt(item.p)
   const count=item.p.models.length
-  return <Link role="cell" className="models-brief" to={path} title={all.map(m=>m.family).join("、")}>
-    <span>{count?tr("支持 {{n}} 款模型",{n:count}):tr("待补充")}</span>
+  const label=count?tr("支持 {{n}} 款模型",{n:count}):tr("待补充")
+  return <Link role="cell" className="models-brief" to={path} aria-label={label} title={all.map(m=>m.family).join("、")}>
+    <span className="model-total">{label}</span>
+    <span className="model-count" aria-hidden="true"><Layers3 size={14}/>{count||"—"}</span>
     {!!all.length&&<span className="model-families">
       {all.slice(0,3).map(m=><span key={m.brand} title={m.family}><ModelIcon model={m} size={15}/></span>)}
       {all.length>3&&<small>+{all.length-3}</small>}
@@ -165,8 +167,8 @@ function ModelStack({item,path}:{item:SiteMatch,path:string}){
   </Link>
 }
 
-function AfterSales({terms}:{terms?:Commerce}){
-  return <div className="after-sales" role="cell">
+function AfterSales({terms,inPopup=false}:{terms?:Commerce,inPopup?:boolean}){
+  return <div className="after-sales" role={inPopup?undefined:"cell"}>
     {(["refunds","invoices"] as const).map(key=>{
       const level=afterSalesSupport(terms?.[key])
       const label=tr(key==="refunds"?"退款":"开票")
@@ -179,6 +181,21 @@ function AfterSales({terms}:{terms?:Commerce}){
   </div>
 }
 
+function MobileCommerce({item,methods}:{item:SiteMatch,methods:Commerce["methods"]}){
+  const {p}=item
+  return <Popover>
+    <PopoverTrigger type="button" className="directory-commerce-trigger" aria-label={p.name+" · "+tr("支付与售后")}>
+      {methods.length?<>{methods.slice(0,2).map(m=><PaymentIcon key={m} method={m}/>)}<ChevronDown size={14}/></>:<Ellipsis size={18}/>}
+    </PopoverTrigger>
+    <PopoverContent className="payment-details directory-commerce" align="end" sideOffset={6} collisionPadding={12}>
+      <PopoverTitle><bdi>{p.name}</bdi> · {tr("支付与售后")}</PopoverTitle>
+      {methods.length?<ul>{methods.map(m=><li key={m}><PaymentIcon method={m}/><bdi>{methodText[m]}</bdi></li>)}</ul>
+        :<p>{tr("支付方式")} · {tr("未提供")}</p>}
+      <AfterSales terms={p.commerce} inPopup/>
+    </PopoverContent>
+  </Popover>
+}
+
 function BenchLine({item,position}:{item:SiteMatch,position?:number}){
   const {p,group:g,model}=item
   const {dishonest}=useStats(p.id)
@@ -189,26 +206,35 @@ function BenchLine({item,position}:{item:SiteMatch,position?:number}){
   const check=g&&model?checkFor(p.id,g.id,model.id,activeLine):undefined
   const path=sitePath(p,g,model)+(g&&web?"&target=web":"")
   const report=monitorPath(p,g,r.target,"day",-1,model)
+  const methods=p.commerce?.methods.length?p.commerce.methods:p.publicPaymentMethods??[]
   return <div role="row" className="bench-line bench-item">
-    <div role="cell" className="entry-provider">
-      {position&&<RankNumber rank={position}/>}
-      <Link to={path} aria-label={p.name+tr(" 详情")}><SiteMark p={p} size={33}/></Link>
-      <div className="provider-heading"><Link to={path}><b>{p.name}</b></Link>
-        {dishonest?<DishonestMark p={p}/>:item.placement==="ad"&&<em className="placement-label ad">{tr("广告")}</em>}</div>
+    <div className="directory-head contents">
+      <div role="cell" className="entry-provider">
+        <div className="provider-emblem flex shrink-0 items-center gap-[inherit]">
+          {position&&<RankNumber rank={position}/>}
+          <Link to={path} aria-label={p.name+tr(" 详情")}><SiteMark p={p} size={33}/></Link>
+        </div>
+        <div className="provider-heading"><Link to={path} title={p.name}><b>{p.name}</b></Link>
+          {dishonest?<DishonestMark p={p}/>:item.placement==="ad"&&<em className="placement-label ad">{tr("广告")}</em>}</div>
+      </div>
+      <Link role="cell" to={report} className="rate" data-rate={h.uptime===null?"unknown":h.uptime===100?"complete":h.uptime===0?"none":"partial"}
+        title={web?websiteBreakdown(h):h.successful+" / "+h.coverage+tr(" 次成功")}><small>{tr(web?"在线率":"可用率")}</small><bdi dir="ltr">{percent(h.uptime)}</bdi></Link>
     </div>
     <ModelStack item={item} path={path}/>
     <div role="cell" className="trend">
       <Timeline key={p.id+r.target+g?.id+model?.id} name={p.name+" "+(web?tr("官网"):g&&model?g.name+" "+model.name:"API")} history={h} onSelect={i=>go("#/"+monitorPath(p,g,r.target,"day",i,model))}/>
     </div>
-    <Link role="cell" to={report} className="rate" title={web?websiteBreakdown(h):h.successful+" / "+h.coverage+tr(" 次成功")}><small>{tr(web?"在线率":"可用率")} </small>{percent(h.uptime)}</Link>
     {!web&&<Link role="cell" to={check?"check/"+check.id:g&&model?verifyLink(p.id,g.id,model.id):"verify?service="+p.id}
       className={"verification check-jump "+(check?.verdict??"empty")} title={check?tr(verdicts[check.verdict])+" · "+summaryScore(check)+tr(" · 查看验真报告"):g?tr("使用此地址和模型发起个人验真"):tr("填写接入地址和令牌，发起个人验真")}>
-      {check?<CompactScore report={check}/>:tr("去验真")}<ChevronRight size={12}/>
+      {check?<CompactScore report={check}/>:<><ScanSearch className="verify-icon" size={16} aria-hidden="true"/><span>{tr("去验真")}</span></>}<ChevronRight size={12}/>
     </Link>}
-    <AfterSales terms={p.commerce}/>
-    <DirectoryPayments methods={p.commerce?.methods.length?p.commerce.methods:p.publicPaymentMethods}/>
-    <Link role="cell" className="user-stars" data-label={tr("口碑")} to={path+"&section=reviews"}><StarsSummary p={p}/></Link>
-    <div role="cell" className="site-heat"><Heat p={p}/></div>
+    <div className="bench-meta contents">
+      <AfterSales terms={p.commerce}/>
+      <DirectoryPayments methods={methods}/>
+      <Link role="cell" className="user-stars" data-label={tr("口碑")} to={path+"&section=reviews"}><StarsSummary p={p}/></Link>
+      <div role="cell" className="site-heat"><Heat p={p}/></div>
+    </div>
+    <MobileCommerce item={item} methods={methods}/>
   </div>
 }
 
@@ -292,9 +318,9 @@ export function Directory(){
   </section>
   return <>
     {home?<SearchBand/>:<div className="wrap">
-      <div className="simple-head library-heading">
+      <div className="simple-head library-heading directory-search-head">
         <div><h1>{saved?tr("我的收藏"):tr("服务商库")}</h1><p>{saved?tr("查看收藏服务商的最新状态与分组。"):tr("收录 {{sites}} 家服务商、{{groups}} 个分组，查看模型覆盖与接入条件。",{sites:formatCount(providers.length),groups:formatCount(groupCount)})}</p></div>
-        <SearchBox placeholder={saved?tr("在收藏中搜索"):tr("搜索服务商、域名、模型或工具")}/>
+        <SearchBox large placeholder={saved?tr("在收藏中搜索"):tr("搜索服务商、域名、模型或工具")}/>
       </div>
     </div>}
     <section className={"wrap evaluation"+(!home?" library":"")} id="catalog">

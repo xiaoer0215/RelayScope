@@ -192,8 +192,8 @@ export function StarsSummary({p,label=false}:{p:Provider,label?:boolean}){
   const {rating,reviews}=useStats(p.id)
   const {statsReady,statsError}=useCommunity()
   if(!statsReady||statsError)return <span className="stars-summary none"><Star size={14}/>—</span>
-  return <span className={"stars-summary"+(reviews?"":" none")} title={reviews?reviews+tr(" 条评价，满分 5 星"):tr("还没有用户评价")}>
-    <Star size={14} fill={reviews?"currentColor":"none"}/>{rating===null?tr("暂无"):rating.toFixed(1)}{label&&<span className="rating-count">· {reviews}{tr(" 条评价")}</span>}</span>
+  return <span className={"stars-summary"+(rating===null?" none":"")} title={reviews?reviews+tr(" 条评价，满分 5 星"):tr("还没有用户评价")}>
+    <Star size={14} fill={rating===null?"none":"currentColor"}/>{rating===null?tr("暂无"):rating.toFixed(1)}{label&&<span className="rating-count">· {reviews}{tr(" 条评价")}</span>}</span>
 }
 export function Official({p,children,primary=false,contact}:{p:Provider,children?:ReactNode,primary?:boolean,contact?:ContactKind}){
   const {visit}=useCommunity(),{notify}=useApp()

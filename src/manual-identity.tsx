@@ -3,20 +3,21 @@ import {BrainCircuit} from "lucide-react"
 import {replayLabels} from "./chanshui-replay"
 import {useEffect,useMemo,useRef,useState} from "react"
 import {ArrowRight,Check,ChevronDown,Languages,Layers3,ScanSearch,Target,CircleCheck,CircleAlert,CircleDashed,Ellipsis,Fingerprint,Info,LoaderCircle,LockKeyhole,RotateCw,ScanLine,Trash2} from "lucide-react"
-import {tr,language,localizedBankLabel} from "./i18n"
+import {tr,localizedBankLabel} from "./i18n"
 import {Link,useApp} from "./state"
 import {Button} from "./ui/button"
 import {Card,CardContent,CardHeader,CardTitle} from "./ui/card"
 import {NativeSelect} from "./ui/native-select"
 import {Popover,PopoverTrigger,PopoverContent} from "./ui/popover"
 import {CopyButton} from "./shared"
-import {newCard,newSet,type PromptLanguage,type SampleCard} from "./manual-prompts"
+import {newCard,newSet,type SampleCard} from "./manual-prompts"
 import prompts from "./manual-prompts.json"
-import {classifyIdentity,familyRanking,formatWeight,manualNumbers,sampleMessages,validateSamples,type SampleCheck,type ModelRanking} from "./identity-samples"
+import {classifyIdentity,familyOnlyModels,familyRanking,formatWeight,manualReply,sampleMessages,validateSamples,type SampleCheck,type ModelRanking} from "./identity-samples"
+import {resolveModelPlan} from "./chanshui-family"
 import {ManualBehavior} from "./behavior-report"
 import {useIdentityEngine} from "./use-identity-engine"
 import type {IdentityIndex} from "./identity-engine"
-import {referenceMatches} from "./fingerprint-types"
+import {referenceDisplayName,referenceMatches} from "./fingerprint-types"
 import {models} from "./data"
 
 const modes=[["auto","自动识别",ScanSearch],["model","核对型号",Target],["series","核对系列",Layers3]] as const
@@ -62,7 +63,7 @@ function Sample({card,check,update,replace}:{card:SampleCard,check:SampleCheck,u
     </CardContent>
   </Card>
 }
-function ManualResult({raw,target,checks,series,index}:{raw:ModelRanking,target:string,checks:SampleCheck[],series:boolean,index:IdentityIndex}){
+function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRanking,target:string,checks:SampleCheck[],series:boolean,index:IdentityIndex,coverage?:string}){
   const families=useMemo(()=>new Map(index.models.map(row=>[row.id,row.family])),[index])
   const familyNames=new Map(index.models.map(m=>[m.family,m.family_name]))
   const familyKeys=new Map([...familyNames.keys()].map(id=>[id,id]))
@@ -86,9 +87,19 @@ function ManualResult({raw,target,checks,series,index}:{raw:ModelRanking,target:
     {label:tr("有效样本"),value:String(rank.used),limit:"3",ok:rank.used>=3},
     {label:tr("首选权重"),value:formatWeight(top),limit:"60%",ok:top>=.6}
   ]
+  const score=target?result.score??null:Math.round(top*100)
+  const ringLabel=result.decision==="aligned"?tr("完全一致"):result.decision==="identified"?tr("已识别"):
+    result.decision==="unclear"||progress?tr("证据不足"):tr("需要复核")
   return <section className="manual-output" ref={ref} tabIndex={-1} data-decision={result.decision} aria-label={tr("自测结果")}>
     <div className="manual-summary">
-      <div className="manual-figure"><span>{tr(target?"指纹得分":"首选权重")}</span><strong>{target?result.score:formatWeight(top)}{target&&<small> / 100</small>}</strong></div>
+      <div className="manual-figure">
+        <div className="manual-score-ring" aria-label={score===null?tr("暂无得分"):score+"% · "+ringLabel}>
+          <svg viewBox="0 0 128 128" aria-hidden="true"><circle className="manual-ring-track" cx="64" cy="64" r="54"/><circle className="manual-ring-fill" cx="64" cy="64" r="54" pathLength="100" strokeDasharray={(score??0)+" 100"}/></svg>
+          <strong>{score===null?"—":score}<small>%</small></strong>
+        </div>
+        <span>{ringLabel}</span>
+        <em>{tr(target?"指纹得分":"首选权重")}</em>
+      </div>
       <div className="manual-answer">
         <h2><MainIcon size={19}/>{tr(heading)}</h2>
         <p>{target&&<span>{tr(series?"所测系列":"所测型号")} <bdi>{display(target)}</bdi></span>}<span>{tr(series?"最接近的系列":"最接近的型号")} <bdi>{display(rank.winner)}</bdi></span></p>
@@ -96,7 +107,7 @@ function ManualResult({raw,target,checks,series,index}:{raw:ModelRanking,target:
           result.decision==="replay"?rank.replay?.map(code=>tr(replayLabels[code])).join(" · "):
           result.decision==="suspicious"?tr("候选指向其他型号，证据尚未达到确认替换的阈值。"):
           result.decision==="unclear"?tr(target?"候选证据不足，保留指纹分，不确认型号。":"候选接近或逐条结果有分歧，建议重新采样。"):
-          series?tr("系列结果合并了不同版本的权重。要确认具体版本，请切换到核对型号。"):
+          series?coverage??tr("系列结果合并了不同版本的权重。要确认具体版本，请切换到核对型号。"):
           !target?tr("选择服务商标注的型号，可直接核对是否相符。"):
           tr("指纹得分仅衡量本次数字样本，不能证明模型来源。")}</p>
       </div>
@@ -129,32 +140,46 @@ function ManualResult({raw,target,checks,series,index}:{raw:ModelRanking,target:
 }
 export function ManualIdentity(){
   const {r,patch}=useApp()
-  const initialLanguage=language==="zh-TW"?"zh-TW":language.split("-")[0]
-  const [locale,setLocale]=useState<PromptLanguage>(()=>Object.hasOwn(prompts,initialLanguage)?initialLanguage as PromptLanguage:"mixed")
   const [iq,showIq]=useState(false)
   const [visited,loadIq]=useState(false)
-  const [cards,setCards]=useState(()=>newSet(undefined,locale))
-  const [undo,save]=useState<{cards:SampleCard[],locale:PromptLanguage}>()
+  const [cards,setCards]=useState(()=>newSet())
+  const [undo,save]=useState<SampleCard[]>()
   const {rank,status,retry,clear,run,index}=useIdentityEngine()
+  const familyOnly=useMemo(()=>familyOnlyModels(models,index.models),[index])
   const {families,familyNames,optionGroups}=useMemo(()=>({
     families:new Map(index.models.map(row=>[row.id,row.family])),
     familyNames:new Map(index.models.map(m=>[m.family,m.family_name])),
     optionGroups:[...new Set(index.models.map(row=>row.family_name))].sort().map(name=>({
-      name,options:index.models.filter(m=>m.family_name===name).sort((a,b)=>b.display_name.localeCompare(a.display_name,"en",{numeric:true}))
+      name,options:[...index.models,...familyOnly].filter(m=>m.family_name===name).sort((a,b)=>b.display_name.localeCompare(a.display_name,"en",{numeric:true}))
     }))
-  }),[index])
-  const checks=useMemo(()=>validateSamples(cards.map(c=>({numbers:manualNumbers(c.text),requested:c.requested})),index.minimum),[cards,index])
+  }),[index,familyOnly])
+  const checks=useMemo(()=>validateSamples(cards.map(c=>({...manualReply(c.text),requested:c.requested})),index.minimum),[cards,index])
   const good=checks.filter(c=>!c.issue)
   const requested=r.q||models.find(m=>m.id===r.probe)?.alias||""
-  const selected=index.models.find(m=>referenceMatches(m,[requested]))?.id??""
+  const reference=index.models.find(m=>referenceMatches(m,[requested]))
+  const related=reference?undefined:familyOnly.find(m=>m.id===requested)??resolveModelPlan(familyOnly,requested)
+  const coverage=related?tr("仅有 {{family}} 家族的 {{count}} 个参考型号，无法确认具体版本。",{family:related.family_name,count:related.count}):undefined
+  const selected=reference?.id??related?.id??""
   const series=requested.startsWith("series:")
   const mode=series?"series":requested?"model":"auto"
   const family=series&&familyNames.has(requested.slice(7))?requested.slice(7):""
-  const target=series?family:selected
+  const target=series?family:related?.family??selected
   const missingTarget=mode!=="auto"&&!target
-  function change(next:SampleCard[],recover=false,nextLocale=locale){
-    save(recover&&cards.some(c=>c.text)?{cards,locale}:undefined)
-    setLocale(nextLocale)
+  const promptTarget=useRef("")
+  useEffect(()=>{
+    if(mode==="auto"){
+      promptTarget.current=""
+      return
+    }
+    const key=mode+":"+(mode==="model"?selected:family)
+    if(!key.endsWith(":")&&promptTarget.current!==key){
+      promptTarget.current=key
+      setCards(previous=>newSet(previous))
+      clear()
+    }
+  },[mode,selected,family])
+  function change(next:SampleCard[],recover=false){
+    save(recover&&cards.some(c=>c.text)?cards:undefined)
     setCards(next)
     clear()
   }
@@ -163,7 +188,7 @@ export function ManualIdentity(){
       {modes.map(([key,label,Icon])=><Button type="button" key={key} variant="outline" aria-pressed={!iq&&mode===key} onClick={()=>{
         showIq(false)
         if(mode===key)return
-        patch({q:key==="auto"?"":key==="series"?"series:"+(families.get(selected)||""):"model:",probe:""})
+        patch({q:key==="auto"?"":key==="series"?"series:"+(related?.family??families.get(selected)??""):"model:",probe:""})
       }}><Icon size={15}/>{tr(label)}</Button>)}
       <Button type="button" variant="outline" aria-pressed={iq} onClick={()=>{loadIq(true);showIq(true)}}><BrainCircuit size={15}/>{tr("九题能力测试")}</Button>
     </div>
@@ -171,10 +196,13 @@ export function ManualIdentity(){
     <div hidden={iq}>
     <div className="manual-toolbar">
       {mode==="model"&&<label><Fingerprint size={17}/>{tr("所测型号")}
-        <NativeSelect aria-label={tr("所测型号")} value={selected} onChange={e=>patch({q:e.currentTarget.value,probe:""})}>
+        <NativeSelect aria-label={tr("所测型号")} value={selected} onChange={e=>{
+          const value=e.currentTarget.value
+          patch(value.startsWith("model:")?{q:"",probe:value.slice(6)}:{q:value,probe:""})
+        }}>
           <option value="" disabled>{tr("请选择具体型号")}</option>
           {optionGroups.map(({name,options})=><optgroup label={name} key={name}>{options.map(row=>
-            <option key={row.id} value={row.id}>{row.display_name}</option>)}</optgroup>)}
+            <option key={row.id} value={row.id}>{referenceDisplayName({id:row.id,label:row.display_name},models)}{"count" in row&&" · "+tr("核对系列")}{"local" in row&&row.local&&" · "+tr("自采参考")}</option>)}</optgroup>)}
         </NativeSelect>
       </label>}
       {series&&<label><Layers3 size={17}/>{tr("所测系列")}
@@ -183,23 +211,16 @@ export function ManualIdentity(){
           {Array.from(familyNames,([id,label])=><option value={id} key={id}>{label}</option>)}
         </NativeSelect>
       </label>}
-      <label className="prompt-language"><Languages size={17}/>{tr("提示词语言")}
-        <NativeSelect aria-label={tr("提示词语言")} value={locale} onChange={e=>{
-          const next=e.target.value as PromptLanguage
-          change(newSet(cards,next),true,next)
-        }}>
-          <option value="mixed">{tr("多语言混合")}</option>
-          {Object.entries(prompts).map(([lang,[label]])=><option key={lang} value={lang}>{label}</option>)}
-        </NativeSelect>
-      </label>
+      <span className="manual-language" aria-label={tr("提示词语言")}><Languages size={17}/>{tr("多语言混合")}</span>
       <div><span><LockKeyhole size={14}/>{tr("本机计算，回复不上传")}</span><small className="manual-engine" dir="auto">{localizedBankLabel(index.label)}</small>
         <Link className="read-link" to="verify?tab=library&bank=manual">{tr("{{count}} 个型号",{count:index.models.length})}<ArrowRight size={14}/></Link>
       </div>
     </div>
+    {coverage&&<p className="manual-family-coverage" role="status">{coverage}</p>}
     <div className="sample-grid grid grid-cols-1 gap-4 min-[930px]:grid-cols-3">
       {cards.map((card,i)=><Sample card={card} key={card.prompt} check={checks[i]}
         update={text=>change(cards.with(i,{...card,text}))}
-        replace={()=>change(cards.with(i,newCard(cards.filter((_,at)=>at!==i),card,locale)),true)}/>)}
+        replace={()=>change(cards.with(i,newCard(cards.filter((_,at)=>at!==i),card)),true)}/>)}
     </div>
     <div className="identity-controls">
       <div className="sample-ready" role="status"><span className="ready-bars" aria-hidden>{checks.map((check,i)=><i key={i} data-valid={!check.issue}/>)}</span>
@@ -207,17 +228,17 @@ export function ManualIdentity(){
         {status==="failed"?<button onClick={retry}>{tr("检测器加载失败，点击重试")}</button>:
           <small>{tr(status==="loading"?"正在加载本地检测器…":"一条可看候选，三条可核对型号。")}</small>}
       </div>
-      <div>{undo&&<Button variant="ghost" onClick={()=>change(undo.cards,false,undo.locale)}>{tr("撤销")}</Button>}
-        {good.length>=3&&cards.length<10&&<Button variant="outline" onClick={()=>change([...cards,newCard(cards,undefined,locale)])}>{tr("增加样本")}</Button>}
-        <Button variant="outline" onClick={()=>change(newSet(cards,locale),true)}><RotateCw/>{tr("换一组提示词")}</Button>
+      <div>{undo&&<Button variant="ghost" onClick={()=>change(undo)}>{tr("撤销")}</Button>}
+        {good.length>=3&&cards.length<10&&<Button variant="outline" onClick={()=>change([...cards,newCard(cards)])}>{tr("增加样本")}</Button>}
+        <Button variant="outline" onClick={()=>change(newSet(cards),true)}><RotateCw/>{tr("换一组提示词")}</Button>
         <Button className="manual-check" disabled={status!=="ready"||!good.length||missingTarget}
-          onClick={()=>run(good.map(({requested,numbers})=>({requested,numbers})))}>
+          onClick={()=>run(good.map(({requested,numbers,bodyNumbers})=>({requested,numbers,bodyNumbers})))}>
           {status==="working"?<LoaderCircle className="animate-spin"/>:<ScanLine/>}
           {tr(status==="working"?"正在识别…":missingTarget?series?"请选择模型系列":"请选择具体型号":!good.length?"粘贴回复后检测":good.length>=3?"开始验真":"识别候选型号")}
         </Button>
       </div>
     </div>
-    {rank&&!missingTarget&&<ManualResult index={index} raw={rank} checks={checks} target={target} series={series}/>}
+    {rank&&!missingTarget&&<ManualResult index={index} raw={rank} checks={checks} target={target} series={series||!!related} coverage={coverage}/>}
     </div>
   </section>
 }

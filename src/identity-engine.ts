@@ -12,10 +12,10 @@ export function loadIdentityReference(data:Uint8Array){
     !Number.isInteger(minimum)||minimum<80||minimum>333||models.length!==robust.model_order.length||
     models.some((model,i)=>model.id!==robust.model_order[i]||model.counts.length!==355))throw Error("Mismatched reference index")
   const index={engine:"chanshui" as const,commit:bank.sourceCommit,source:bank.source,label:bank.label,minimum,
-    models:models.map(({id,display_name,family,family_name,aliases})=>({id,display_name,family,family_name,aliases:aliases??[]}))}
+    models:models.map(({id,display_name,family,family_name,aliases,local})=>({id,display_name,family,family_name,aliases:aliases??[],...(local?{local}:{})}))}
   const analyze=(samples:NumberSample[]):ModelRanking=>{
     if(!samples.length||samples.length>10||samples.some(s=>!Number.isInteger(s.requested)||s.requested<292||s.requested>360||
-      s.numbers.length>16000||s.numbers.some(n=>!Number.isInteger(n)||n<1||n>355)))throw Error("Invalid numeric input")
+      [s.numbers,s.bodyNumbers??[]].some(row=>!Array.isArray(row)||row.length>16000||row.some(n=>!Number.isInteger(n)||n<1||n>355))))throw Error("Invalid numeric input")
     const rows=validateSamples(samples,bank.numeric.minimum_valid_numbers).filter(r=>!r.issue).map(r=>r.numbers)
     const used=rows.length
     if(!used)return {engine:index.engine,version:index.commit,winner:"",decision:"invalid",individual:[],used,candidates:[]}

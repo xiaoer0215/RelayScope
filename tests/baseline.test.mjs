@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {baselineTemplate,previewBaseline} from "../src/baseline.ts"
-import {suiteInput,defaultSuite} from "../server/suites.ts"
+import {suiteInput,defaultSuite,suiteUsageReference} from "../server/suites.ts"
 
 const model={id:"qa-model",alias:"qa-target",name:"QA",brand:"openai"}
 const input=()=>({
@@ -37,4 +37,18 @@ test("空模板、错误型号、同型号别名和不合规文件不会变成�
     assert.equal(read({...d,questions:[{...d.questions[0],...patch},...d.questions.slice(1)]}),"invalid")
   }
   assert.equal(previewBaseline("invalid",model.alias),"invalid")
+})
+
+test("每个 Claude 验真方案可独立配置 hi 短请求输入基线",()=>{
+  const suite=defaultSuite({id:"opus56",alias:"claude-opus-5-6",name:"Claude Opus 5.6",brand:"claude"})
+  assert.equal(suite.usageReferenceTokens,undefined)
+  assert.equal(suiteUsageReference(suite,"claude-opus-5-6").tokens,10)
+  assert.equal(suiteUsageReference(suite,"claude-opus-5-6").source,"chanshui")
+  assert.equal(suiteUsageReference({...suite,usageReferenceTokens:null},"claude-opus-5-6"),null)
+  assert.deepEqual(suiteUsageReference({...suite,usageReferenceTokens:12},"claude-opus-5-6"),
+    {model:"claude-opus-5-6",source:"suite",tokens:12})
+  assert.equal(suiteInput.safeParse({...suite,usageReferenceTokens:12}).success,true)
+  assert.equal(suiteInput.safeParse({...suite,usageReferenceTokens:null}).success,true)
+  assert.equal(suiteInput.safeParse({...suite,usageReferenceTokens:1.5}).success,false)
+  assert.equal(suiteInput.safeParse({...suite,usageReferenceTokens:0}).success,false)
 })

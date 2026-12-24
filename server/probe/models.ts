@@ -2,9 +2,11 @@ import https from "node:https"
 import {publicHost} from "../network.ts"
 import {AppError,ephemeralToken,protocolKey} from "../validation.ts"
 import {aliasPattern,baseAddress,protocolOf} from "../../src/endpoint.ts"
+import {claudeHiReference} from "../../src/chanshui-claude.ts"
 import type {Protocol} from "../../src/data.ts"
+import {rejectUpstream} from "./transport.ts"
 
-type ModelResponse={data?:unknown,models?:unknown,nextPageToken?:unknown,has_more?:unknown,last_id?:unknown}
+type ModelResponse={data?:unknown,models?:unknown,nextPageToken?:unknown,has_more?:unknown,last_id?:unknown,id?:unknown,type?:unknown,max_tokens?:unknown}
 
 function credentials(protocol:Protocol,token:string){
   if(protocol==="anthropic")return {"x-api-key":token,"anthropic-version":"2023-06-01"}
@@ -34,19 +36,23 @@ function extractIds(body:ModelResponse,protocol:Protocol){
   return {entries,next}
 }
 
-export async function requestModelPage(base:string,protocol:Protocol,token:string,pageToken:string|undefined,signal:AbortSignal){
+export async function requestModelPage(base:string,protocol:Protocol,token:string,pageToken:string|undefined,signal:AbortSignal,modelId?:string){
   const root=new URL(base)
   const pathname=root.pathname.replace(/\/$/,"")
   const google=protocol==="google"
   const endpoint=google?"/v1beta/models":"/v1/models"
   const query=pageToken?(google?"?pageToken=":"?after_id=")+encodeURIComponent(pageToken):""
-  const path=pathname+endpoint+query
+  const path=pathname+endpoint+(modelId?"/"+encodeURIComponent(modelId):query)
   const pinned=await publicHost(root.hostname,signal)
   return new Promise<ModelResponse>((resolve,reject)=>{
     const request=https.request({...pinned,method:"GET",path,signal,headers:{
       ...credentials(protocol,token),Host:root.hostname,Accept:"application/json","User-Agent":"RelayScope/1.0 Model catalog"
     }},response=>{
       if(response.statusCode!==200){
+        if(modelId&&response.statusCode){
+          rejectUpstream(response,reject,response.statusCode)
+          return
+        }
         response.destroy()
         reject(new AppError(502,"无法获取型号，请核对厂商、协议和 API Key"))
         return
@@ -76,6 +82,19 @@ export async function requestModelPage(base:string,protocol:Protocol,token:strin
     request.on("error",()=>reject(new AppError(502,"无法连接型号列表，请检查官网地址和网络")))
     request.end()
   })
+}
+
+// Anthropic ModelInfo.max_tokens is a declaration, never a measured output.
+// Do not retain the gateway's model record or perform a large generation.
+export async function claudeDeclaredLimit(address:string,alias:string,token:string,signal:AbortSignal){
+  const base=baseAddress(address,"anthropic")
+  const expected=claudeHiReference(alias)
+  if(!base||!expected||alias.length>80||!aliasPattern.test(alias)||alias===token||token.length>=8&&alias.includes(token))return
+  const body=await requestModelPage(base,"anthropic",token,undefined,signal,alias)
+  if(!body||body.type!==undefined&&body.type!=="model"||typeof body.id!=="string"||body.id.length>80||
+    !aliasPattern.test(body.id)||claudeHiReference(body.id)?.model!==expected.model)return
+  const value=body.max_tokens
+  if(typeof value==="number"&&Number.isSafeInteger(value)&&value>0&&value<=0x7fffffff)return value
 }
 
 export async function discoverModels(address:string,protocol:Protocol,token:string,signal:AbortSignal){

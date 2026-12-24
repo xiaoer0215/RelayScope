@@ -24,7 +24,8 @@ import {snapshotMeasurements} from "../server/sample-days.ts"
 import {inBeijing,slotMs,decodeOutcome,outcome} from "../src/sample-series.ts"
 import {historyFor,installMonitoring,overviewFor,totalsFor} from "../src/health.ts"
 import {installConfig,initialConfig} from "../src/config.ts"
-import {defaults,hydrateProvider,planCount,publishedGroups} from "../src/data.ts"
+import {defaults,groupMatcher,hydrateProvider,planCount,publishedGroup,publishedGroups,sitePath} from "../src/data.ts"
+import {monitorPath} from "../src/catalog.ts"
 import {orderDirectoryMetric,catalogResults} from "../src/catalog.ts"
 
 const group={id:"g1",name:"通用组",use:"问答",ratio:1,protocol:"openai",modelIds:["gpt"],rpm:null,concurrency:null}
@@ -248,9 +249,13 @@ test("同一公开组保留协议深链，分组和价格去重，隐藏历史�
   const service={...site,groups:data.groups,listing}
   const p=hydrateProvider(publicService(service,models),models)
   assert.equal(planCount(p),1)
-  assert.deepEqual(publishedGroups(p.groups)[0].map(g=>g.protocol),["anthropic","openai"])
+  assert.deepEqual(publishedGroups(p.groups)[0].map(g=>g.protocol),["anthropic"])
   assert.equal(p.groups[1].id,data.groups[1].id)
-  assert.deepEqual(planModels(p.groups,p.groups[1]).map(o=>[o.model.id,o.group.protocol]),[["opus","openai"],["future","anthropic"]])
+  assert.equal(publishedGroup(p,p.groups[1].id,"opus").protocol,"anthropic")
+  assert.equal(sitePath(p,p.groups[1],models[0]),"site/"+p.id+"?group="+p.groups[0].id)
+  const snapshot=new URL(monitorPath(p,p.groups[1],"api","week",0,models[0]),"https://qa.example/")
+  assert.deepEqual(Object.fromEntries(snapshot.searchParams),{group:p.groups[1].id,probe:"opus",target:"api",period:"week",section:"checks",hour:"0"})
+  assert.deepEqual(planModels(publishedGroups(p.groups)[0]).map(o=>[o.model.id,o.group.protocol]),[["opus","anthropic"],["future","anthropic"]])
   assert.deepEqual(priceRows(p,models).map(r=>[r.group,r.groupId,r.model.id]),[["Max",data.groups[0].id,"opus"],["Max",data.groups[0].id,"future"]])
   assert.equal(p.listing.plans.length,0)
   assert.equal(service.listing.plans.length,1)
@@ -260,6 +265,44 @@ test("同一公开组保留协议深链，分组和价格去重，隐藏历史�
   assert.equal(planCount(publicService({...service,groups:[]},models)),1)
   service.groups[1].ratio=.2
   assert.equal(planCount(publicService(service,models)),2)
+  const separate=hydrateProvider(publicService(service,models),models)
+  assert.equal(publishedGroup(separate,p.groups[1].id,"opus").protocol,"openai")
+})
+
+test("双协议顺序变化和混合分组按型号分配，单协议兼容型号保留，历史探测仍按实际接口查询",()=>{
+  const models=[
+    {id:"opus",name:"Claude Opus 4.5",alias:"claude-opus-4-5",brand:"claude"},
+    {id:"gpt",name:"GPT-5.2",alias:"gpt-5.2",brand:"openai"},
+    {id:"other",name:"Claude Other",alias:"claude-other",brand:"claude"},
+    {id:"gemini",name:"Gemini 3 Pro",alias:"gemini-3-pro",brand:"gemini"}
+  ]
+  for(const order of [["openai","anthropic"],["anthropic","openai"]]){
+    const docs=multiProtocolPricing("gpt-5.2",order)
+    docs.pricing.data[1].supported_endpoint_types=order
+    docs.pricing.data.push(
+      {model_name:"claude-other",enable_groups:["Max"],supported_endpoint_types:["openai"]},
+      {model_name:"gemini-3-pro",enable_groups:["Max"],supported_endpoint_types:["openai","gemini"]}
+    )
+    const {data}=recognize(site.domain,docs,models)
+    const p=hydrateProvider(publicService({...site,groups:data.groups},models),models)
+    const chat=p.groups.find(g=>g.protocol==="openai"),native=p.groups.find(g=>g.protocol==="anthropic")
+    assert.equal(planCount(p),1)
+    assert.equal(publishedGroups(p.groups).length,1)
+    assert.equal(publishedGroup(p,chat.id,"opus").id,native.id)
+    assert.equal(publishedGroup(p,native.id,"gpt").id,chat.id)
+    assert.equal(publishedGroup(p,chat.id,"other").id,chat.id)
+    assert.equal(publishedGroup(p,chat.id,"gemini").protocol,"google")
+    assert.equal(sitePath(p,chat,models[1]),"site/"+p.id+"?group="+chat.id+"&probe=gpt")
+    assert.deepEqual(groupMatcher({...defaults,protocol:"openai"})(p)[0].models.map(m=>m.id),["gpt","other"])
+    assert.deepEqual(groupMatcher({...defaults,protocol:"openai"},true)(p)[0].models.map(m=>m.id),["opus","gpt","other","gemini"])
+    assert.deepEqual(Object.fromEntries(priceRows(p,models).map(r=>[r.model.id,p.groups.find(g=>g.id===r.groupId).protocol])),
+      {opus:"anthropic",gpt:"openai",other:"openai",gemini:"google"})
+    assert.equal(priceRows(p,models).length,4)
+    const hidden=hydrateProvider(publicService({...site,groups:data.groups.map(g=>({...g,hidden:g.protocol==="anthropic"}))},models),models)
+    assert.equal(publishedGroup(hidden,chat.id,"opus").protocol,"openai")
+    assert.equal(planCount(hidden),1)
+    assert.equal(priceRows(hidden,models).filter(r=>r.model.id==="opus").length,1)
+  }
 })
 
 test("新型号按近期公开缓存的分组、协议和 Claude 版本别名自动补齐，来源重排不变更线路",async t=>{
@@ -552,6 +595,19 @@ test("根域 TXT 与旧 www 记录兼容，商家站标校验归属且不被自�
   assert.ok((await user(lookup)).groups.every(g=>g.hidden))
   await user("verification?service="+site.id+"&group="+p.groups[0].id+"&model="+p.groups[0].modelIds[0]+"&line=hk",undefined,404)
   await user(path,{...body,revision:after.revision,hidden:[]})
+  assert.deepEqual((await published()).groups,p.groups)
+  const {data}=recognize(site.domain,multiProtocolPricing("claude-sonnet-4-5"),await getModels(db))
+  await db.transaction(tx=>applyDiscovery(tx,site.id,{...data,groups:data.groups.slice(0,1)}))
+  const sync=await user(lookup)
+  const primary=data.groups[0].id
+  await user(path,{service:site.id,revision:sync.revision,hidden:[primary]})
+  await db.transaction(tx=>applyDiscovery(tx,site.id,data))
+  assert.deepEqual((await published()).groups,p.groups)
+  const protocols=await user(lookup)
+  assert.deepEqual(protocols.groups.slice(-2).map(g=>[g.name,g.planId??g.id,g.hidden]),[["Max",primary,true],["Max",primary,true]])
+  const restore=await user(path,{service:site.id,revision:protocols.revision,hidden:[]})
+  assert.equal((await published()).groups.length,p.groups.length+2)
+  await user(path,{service:site.id,revision:restore.revision,hidden:[primary]})
   assert.deepEqual((await published()).groups,p.groups)
 })
 

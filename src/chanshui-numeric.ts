@@ -3,15 +3,29 @@
 import type {NumericBank} from "../server/fingerprint/schema.ts"
 import type {NumericCandidate} from "./fingerprint-types.ts"
 
-export function parseNumbers(text:string):number[]{
-  let best:number[]=[],current:number[]=[],end=0
+function parseNumericRuns(text:string,splitColon:boolean){
+  const separator=splitColon?/[\p{L}:：]/u:/\p{L}/u
+  const runs:number[][]=[]
+  let current:number[]=[],end=0
   for(const match of text.matchAll(/[0-9]+/g)){
-    if(/\p{L}/u.test(text.slice(end,match.index))&&current.length){if(current.length>best.length)best=current;current=[]}
+    if(current.length&&separator.test(text.slice(end,match.index))){runs.push(current);current=[]}
     const value=Number(match[0])
     if(Number.isSafeInteger(value)&&value>=1&&value<=355)current.push(value)
     end=match.index+match[0].length
   }
-  return current.length>best.length?current:best
+  if(current.length)runs.push(current)
+  return runs
+}
+export function parseNumbers(text:string):number[]{
+  return parseNumericRuns(text,false).reduce<number[]>((best,run)=>run.length>best.length?run:best,[])
+}
+// Attribution uses the longest run. Cyclic replay needs the whole list, even
+// when an introductory count or a spelled-out word separates its segments.
+export function parseNumericReply(text:string){
+  const numbers=parseNumbers(text)
+  const bodyNumbers=parseNumericRuns(text,true).filter(run=>run.length>=4).flat()
+  if(!bodyNumbers.length||bodyNumbers.length===numbers.length&&bodyNumbers.every((n,i)=>n===numbers[i]))return {numbers}
+  return {numbers,bodyNumbers}
 }
 function dot(a:number[],b:number[]){return a.reduce((sum,value,i)=>sum+value*b[i],0)}
 function unit(a:number[]){const norm=Math.max(Math.sqrt(dot(a,a)),1e-12);return a.map(value=>value/norm)}

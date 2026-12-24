@@ -4,6 +4,7 @@ import {useEffect,useRef,useState,type ReactNode} from "react"
 import {Button} from "./ui/button"
 import {tr} from "./i18n"
 import {sectionNames} from "./chanshui-score"
+import {claudeParameterLabels} from "./chanshui-claude"
 import {protocols} from "./data"
 import {outputLimitWarning,toolConclusion} from "./report-findings"
 import {Duration,StageStatus} from "./verification-progress"
@@ -103,8 +104,10 @@ export function UsageReport({e}:{e:Evidence}){
       <thead><tr>{["#","检测项","接口协议","输入 Tokens","输出 Tokens","输出上限","累计 Tokens","状态"].map(s=><th key={s}>{tr(s)}</th>)}</tr></thead>
       <tbody>{e.calls.map((call,i)=>{
         const exceeded=outputExceedsLimit(call)
-        return <tr key={i} data-exceeded={exceeded}><td>{i+1}</td><td>{tr(call.stage==="behavior"?"行为比对":call.stage==="pelican"?"鹈鹕测试":call.stage==="injection"?"注入大小":call.stage==="tools"?"工具调用":call.stage==="vision"||call.stage==="web"||call.stage==="cache"?sectionNames[call.stage]:e.detectors?.find(x=>x.id===call.stage)?.label??call.stage)}</td><td>{protocols[call.protocol].title}</td><td>{number(measuredTokens(call.protocol,call.usage))}</td><td>{number(call.usage?.outputTokens)}</td><td>{number(call.limit)}</td><td>{number(call.usage?.totalTokens)}</td>
-          <td>{exceeded&&<TriangleAlert role="img" aria-label={tr(outputLimitWarning)} size={14}/>}{tr(call.status==="complete"?"完成":call.status==="failed"?"失败":"未完成")}</td>
+        const check=call.claudeCheck
+        const claude=check==="metadata"?tr("型号信息"):check==="knowledge"?tr("知识题"):check?claudeParameterLabels[check]:tr("Claude 5.6 专属核对")
+        return <tr key={i} data-exceeded={exceeded}><td>{i+1}</td><td>{call.stage==="claude"?claude:tr(call.stage==="behavior"?"行为比对":call.stage==="pelican"?"鹈鹕测试":call.stage==="injection"?"注入大小":call.stage==="tools"?"工具调用":call.stage==="vision"||call.stage==="web"||call.stage==="cache"?sectionNames[call.stage]:e.detectors?.find(x=>x.id===call.stage)?.label??call.stage)}</td><td>{protocols[call.protocol].title}</td><td>{number(measuredTokens(call.protocol,call.usage))}</td><td>{number(call.usage?.outputTokens)}</td><td>{number(call.limit)}</td><td>{number(call.usage?.totalTokens)}</td>
+          <td>{exceeded&&<TriangleAlert role="img" aria-label={tr(outputLimitWarning)} size={14}/>}{tr(call.parameterRejected?"明确不支持":call.status==="complete"?"完成":call.status==="failed"?"失败":"未完成")}</td>
         </tr>
       })}</tbody>
     </table></div></details>}

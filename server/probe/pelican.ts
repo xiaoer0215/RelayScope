@@ -5,12 +5,12 @@ import {pelicanPrompt,readPelican,renderPelican} from "./drawing.ts"
 export {rasterizePelican} from "./drawing.ts"
 import type {FastifyInstance,FastifyRequest} from "fastify"
 import {operator,rate} from "../auth.ts"
-import {requireMember,requireOwner} from "../members.ts"
+import {requireMember} from "../members.ts"
 import {getModels,recordChange} from "../repository.ts"
 import {resolveModelPlan} from "../../src/chanshui-family.ts"
 import {AppError,serviceId} from "../validation.ts"
 import type {Database,Executor} from "../database.ts"
-import {lookupGrant,matchesTarget,running,unseal} from "./consent.ts"
+import {lookupGrant,matchesTarget,requireMerchantGrant,running,unseal} from "./consent.ts"
 import {illustrationTimeoutMs} from "./transport.ts"
 import {resolveTarget} from "./service.ts"
 import {allowedRoute,grantRoute,singleUseClient} from "./run.ts"
@@ -18,7 +18,7 @@ import {allowedRoute,grantRoute,singleUseClient} from "./run.ts"
 async function resolveIllustration(tx:Executor,req:FastifyRequest,id:string,ops:boolean,env:NodeJS.ProcessEnv){
   const actor=ops?operator(req):await requireMember(tx,req)
   const grant=await lookupGrant(tx,"s.grant_id=? AND s.revoked_at IS NULL AND s.agreed_at IS NOT NULL",[id])
-  if(typeof actor!=="string")await requireOwner(tx,actor.member_id,grant.service)
+  if(typeof actor!=="string")await requireMerchantGrant(tx,actor.member_id,grant)
   if(grant.source!==(ops?"operator":"merchant"))throw new AppError(403,"请使用自己授权的专用令牌")
   const route=await resolveTarget(tx,grant,false)
   const transport=grantRoute(route,env,grant.source)
@@ -46,7 +46,7 @@ export function registerPelicans(app:FastifyInstance,db:Database,env:NodeJS.Proc
       let token:Buffer|undefined
       try{
         const {grant,route}=await resolveIllustration(db,req,id,area==="ops",env)
-        const [saved]=await db.rows("SELECT ciphertext FROM supplier_consent WHERE grant_id=? AND revoked_at IS NULL",[id])
+        const [saved]=await db.rows("SELECT ciphertext FROM supplier_consent WHERE grant_id=? AND revoked_at IS NULL AND token_revision=?",[id,grant.tokenRevision])
         if(!saved?.ciphertext)throw new AppError(409,"请使用专用限额令牌")
         const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(illustrationTimeoutMs+15000)])
         token=unseal(String(saved.ciphertext),grant,env)
@@ -57,8 +57,9 @@ export function registerPelicans(app:FastifyInstance,db:Database,env:NodeJS.Proc
         const image=await renderPelican(result.text)
         const version=randomUUID()
         await db.transaction(async tx=>{
-          const {actor,route:now}=await resolveIllustration(tx,req,id,area==="ops",env)
-          if(signal.aborted||now.provider.domain!==route.provider.domain)throw new AppError(409,"授权对象已变化")
+          if(tx.driver==="mysql")await tx.rows("SELECT service_id FROM services WHERE service_id=? FOR UPDATE",[grant.service])
+          const {actor,route:now,grant:current}=await resolveIllustration(tx,req,id,area==="ops",env)
+          if(signal.aborted||now.provider.domain!==route.provider.domain||current.tokenRevision!==grant.tokenRevision)throw new AppError(409,"授权对象已变化")
           const scope=[grant.service,grant.model,grant.group]
           await tx.run("DELETE FROM pelican_examples WHERE service_id=? AND model_id=? AND group_id=?",scope)
           await tx.run("INSERT INTO pelican_examples(service_id,model_id,group_id,version_id,domain,created_at,image_data) VALUES(?,?,?,?,?,?,?)",

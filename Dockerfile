@@ -28,7 +28,7 @@ COPY package.json ./
 COPY server ./server
 COPY src/*.ts src/*.json ./src/
 COPY src/vendor/dubias ./src/vendor/dubias/
-COPY scripts/import-legacy.mjs scripts/refresh-directory.mjs ./scripts/
+COPY scripts/import-legacy.mjs scripts/refresh-directory.mjs scripts/check-encoding.mjs ./scripts/
 RUN mkdir -p /app/.runtime && chown node:node /app/.runtime
 USER node
 RUN node --input-type=module -e "await import('./server/install.ts')"

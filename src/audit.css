@@ -130,6 +130,5 @@
 .ride-reference{margin-block-start:18px;border-block-start:1px solid var(--line);padding-top:14px}
 .ride-reference img{display:block;border-radius:.3rem;width:100%;height:auto;aspect-ratio:24/17;background:#0e1235}
 .ride-reference figcaption{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 15px;font-size:12px;color:#617287;margin:0 0 10px}
-.ride-reference figcaption b{font-size:15px;color:#14253b}
 .ride-reference .drawing-actions{justify-content:space-between}
 @media(prefers-reduced-motion:reduce){.ride-reference .motion-switch{display:none}}

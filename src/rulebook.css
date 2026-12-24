@@ -43,7 +43,12 @@
 .heat-warning svg{flex:none}
 .heat-example figcaption{flex-basis:100%;font-size:13px;color:#536177}
 .rule-text h2,.rule-text>h3{margin:24px 0 8px;font-weight:620;font-size:17px}
+.rule-text .rule-numbered-heading{display:flex;align-items:baseline;gap:7px}
+.rule-numbered-heading>span{font-size:12px;font-weight:680;font-variant-numeric:tabular-nums;color:var(--hot)}
 .rule-text>p,.rule-text .method-explainer p{font-size:14px;line-height:1.95;margin:8px 0;color:#475568}
+.rule-text .credential-note{margin-block:12px;padding:3px 13px;background:#fff7f6;border-radius:.3rem}
+.rule-text .credential-note p{margin:8px 0;font-size:14px;line-height:1.9;color:#475568}
+.rule-text .credential-note strong{color:#b42318;font-weight:680}
 .rule-text p .read-link{display:inline-flex;font-size:inherit;margin:0}
 .rule-text .method-explainer{padding:2px 0;margin:0;background:transparent;border:0}
 .rule-text .heat-rules{display:grid;margin-block:20px;gap:0;border:1px solid #e3e8ef;border-radius:.3rem}

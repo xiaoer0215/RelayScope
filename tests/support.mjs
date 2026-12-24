@@ -30,11 +30,14 @@ async function instance(t,mode,schema=mode,overrides={}){
   mailboxes.set(app,inbox)
   return {app,db,env,inbox}
 }
-async function browser(app){
+async function browser(app,{acceptPolicies=true}={}){
   const cookies=new Map()
   let csrf=""
   async function request(path,payload,status=200,headers={}){
-    if(path==="account/register"&&payload&&!Object.hasOwn(payload,"email")&&mailboxes.has(app)){
+    const authentication=["account/register","account/login","account/email/login","account/password/reset"].includes(path)||
+      path==="account/email/request"&&payload?.purpose!=="bind"||path==="account/oauth/start"&&payload?.intent!=="link"
+    if(acceptPolicies&&authentication&&payload&&typeof payload==="object"&&!Object.hasOwn(payload,"policiesAccepted"))payload={...payload,policiesAccepted:true}
+    if(path==="account/register"&&payload?.policiesAccepted===true&&!Object.hasOwn(payload,"email")&&mailboxes.has(app)){
       const email=random().slice(0,24)+"@qa.example"
       await request("account/email/request",{email,purpose:"register"},200,headers)
       payload={...payload,email,code:mailboxes.get(app).get(email)}
@@ -77,4 +80,4 @@ async function member(app,handle){
   await request("session")
   return request
 }
-export {random,instance,browser,login,admin,editable,member}
+export {random,testEnv,instance,browser,login,admin,editable,member}

@@ -1,6 +1,6 @@
 import {tr} from "./i18n"
 import {useEffect,useId,useRef,useState} from "react"
-import {ArrowRight,ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Ellipsis,MessageSquareText,Star} from "lucide-react"
+import {ArrowRight,ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Ellipsis,MessageSquareText,PenLine,Scale,Star} from "lucide-react"
 import {get,messageFor,timestamp} from "./api"
 import {Link,urlFor,useApp} from "./state"
 import {pageSteps} from "./catalog"
@@ -13,7 +13,7 @@ import {LoginPrompt,useMemberAction} from "./member-forms"
 import {Button} from "./ui/button"
 import {PhotoField,ReviewPhotos} from "./member-media"
 import {Author} from "./profile-card"
-import {CountingLabel,ReviewActions,ReplyHeading} from "./review-actions"
+import {CountingLabel,ReviewActions,ReplyHeading,type ViewerActions} from "./review-actions"
 
 export function StarRow({value}:{value:number}){
   return <span className="five-stars" role="img" aria-label={value+tr(" 星，共 5 星")}>{[1,2,3,4,5].map(i=><Star key={i} size={15} fill={i<=value?"currentColor":"none"} data-active={i<=value}/>)}</span>
@@ -46,10 +46,10 @@ function Editor({service,done}:{service:string,done:()=>void}){
   const [text,write]=useState("")
   const [hover,preview]=useState(0)
   const {account}=useCommunity()
-  const {send,busy,fail}=useMemberAction("toast")
+  const {send,busy,fail}=useMemberAction()
   const [images,setImages]=useState<string[]>([])
   const [reading,wait]=useState(false)
-  return <form className="review-editor" onSubmit={async e=>{
+  return <form id="review-editor" className="review-editor" onSubmit={async e=>{
     e.preventDefault()
     if(!stars||!text.trim()){fail(tr("请同时选择星级并填写评价内容。"));return}
     if(!hasReviewContent(text)){
@@ -79,31 +79,39 @@ function Editor({service,done}:{service:string,done:()=>void}){
 }
 
 const reviewSize=8
-type ReviewPage={items:Review[],total:number,page:number,unavailable?:"review"|"reply"}
+type ReviewPage={items:Review[],total:number,page:number,unavailable?:"review"|"reply",viewer?:Record<string,ViewerActions>}
 
 export function ServiceReviews({p}:{p:Provider}){
   const {account}=useCommunity()
   const {r,go}=useApp()
   const [revision,bump]=useState(0)
+  const [writing,setWriting]=useState(false)
   const path=(reviewsPage:number)=>urlFor({...r,section:"reviews",review:"",reply:"",reviewsPage})
-  const location=[p.id,r.reviewsPage,r.review,r.reply].join("/")
+  const location=[p.id,r.reviewsPage,r.review,r.reply,account?.member?.id].join("/")
   const refreshReviews=()=>{
+    setWriting(false)
     if(r.review||r.reviewsPage>1)go(path(1))
     else bump(n=>n+1)
   }
   const next=urlFor({...r,section:"reviews"}).slice(2)
   return <section id="reviews" tabIndex={-1} className="service-reviews">
     <header className="station-heading"><div><h2>{tr("用户评价")}</h2><StarsSummary p={p} label/></div>
-      {account?.member&&<Link className="read-link" to="account/reviews">{tr("我的评价")}<ArrowRight size={14}/></Link>}
+      <div className="review-links">
+        <Link className="read-link" to="account-rules?section=reviews"><Scale size={14}/>{tr("社区守则")}</Link>
+        {account?.member&&<Link className="read-link" to="account/reviews">{tr("我的评价")}<ArrowRight size={14}/></Link>}
+        {account?.member&&<Button type="button" size="sm" variant={writing?"outline":"default"} aria-expanded={writing}
+          aria-controls={writing?"review-editor":undefined} onClick={()=>setWriting(!writing)}>
+          <PenLine aria-hidden="true"/>{writing?tr("收起"):tr("写评价")}
+        </Button>}
+      </div>
     </header>
-    {account?.member?<Editor key={account.member.id+"/"+p.id} service={p.id} done={refreshReviews}/>:
+    {account?.member?writing&&<Editor key={account.member.id+"/"+p.id} service={p.id} done={refreshReviews}/>:
       <LoginPrompt compact text={tr("登录后可打分并撰写评价")} next={next}/>}
     <ReviewList key={location} p={p} revision={revision} path={path}/>
   </section>
 }
 
 function ReviewList({p,revision,path}:{p:Provider,revision:number,path:(page:number)=>string}){
-  const {account}=useCommunity()
   const {reviews}=useStats(p.id)
   const {r:{review,reply,reviewsPage}}=useApp()
   const [data,setData]=useState<ReviewPage>()
@@ -145,23 +153,28 @@ function ReviewList({p,revision,path}:{p:Provider,revision:number,path:(page:num
     {!items.length&&!unavailable&&<p className="review-empty"><MessageSquareText size={18}/>{tr("还没有评价，欢迎分享使用体验。")}</p>}
     {items.map(row=><article className="review-item" id={"review-"+row.id} key={row.id+"/"+row.updatedAt}
       tabIndex={-1} data-review-target={row.id===review&&!reply?"review":undefined}>
-      <header className="review-byline">
-        <Author card={row.card??{nickname:row.author}} domain={p.domain}/>
-        <StarRow value={row.stars}/><CountingLabel action={row.action}/>
-        <time dateTime={new Date(row.updatedAt).toISOString()}>{timestamp(row.updatedAt)}</time>
-      </header>
-      {unavailable==="reply"&&row.id===review&&<p className="review-missing" role="status" tabIndex={-1} data-review-target="missing">{tr("找不到所回复的内容，请刷新后重试。")}</p>}
-      {row.card&&!row.card.official&&row.card.peer&&
-        <small className="review-disclosure">{tr("同行评价，建议结合其他用户的体验综合判断。")}</small>}
-      <ReviewBody body={row.body}/>
-      <ReviewPhotos images={row.images}/>
-      {row.card?.signature&&<small className="review-signature" dir="auto">{row.card.signature}</small>}
-      <ReviewActions key={account?.member?.id} row={row} done={saved=>appendReply(row.id,saved)}/>
+      <ReviewActions row={row} viewer={data.viewer?.[row.id]} done={saved=>appendReply(row.id,saved)}
+        heading={<header className="review-byline">
+          <div className="review-attribution">
+            <Author card={row.card??{nickname:row.author}} domain={p.domain}/>
+            <time dateTime={new Date(row.updatedAt).toISOString()}>{timestamp(row.updatedAt)}</time>
+          </div>
+          <div className="review-rating" data-excluded={row.action==="excluded"||!!row.conflict}>
+            <StarRow value={row.stars}/>
+            <CountingLabel action={row.action} conflict={row.conflict}/>
+          </div>
+        </header>}>
+        {unavailable==="reply"&&row.id===review&&<p className="review-missing" role="status" tabIndex={-1} data-review-target="missing">{tr("找不到所回复的内容，请刷新后重试。")}</p>}
+        <ReviewBody body={row.body}/>
+        <ReviewPhotos images={row.images}/>
+        {row.card?.signature&&<small className="review-signature" dir="auto">{row.card.signature}</small>}
+      </ReviewActions>
       {!!row.replies?.length&&<div className="review-replies">{row.replies.map(item=><div className="review-thread" key={item.id} id={"reply-"+item.id}
         tabIndex={-1} data-review-target={row.id===review&&item.id===reply?"reply":undefined}>
-        <ReplyHeading row={row} reply={item} domain={p.domain}/>
-        <ReviewBody body={item.body}/>
-        <ReviewActions key={account?.member?.id} row={row} target={item} done={saved=>appendReply(row.id,saved)}/>
+        <ReviewActions row={row} target={item} done={saved=>appendReply(row.id,saved)}
+          heading={<ReplyHeading row={row} reply={item} domain={p.domain}/>}>
+          <ReviewBody body={item.body}/>
+        </ReviewActions>
       </div>)}</div>}
     </article>)}
     {pages>1&&<nav className="results-pager review-pager" aria-label={tr("用户评价")+" · "+tr("结果分页")}>

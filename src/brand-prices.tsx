@@ -79,9 +79,10 @@ export function BrandPrices({p}:{p:Provider}){
       <details><summary>{tr("价格怎么算？")}</summary>
         <PriceBasis/>
         <p>{tr("比较全站同一型号，每家同行只取最低分组价，不含本站。充值后仅比较已知充值比例的站点。")}</p>
-        <p>{tr("Claude 只比较同档倍率，分为 0.01–0.5×、0.75–1.4×、1.8–3×。其他倍率不参与市场比价。")}</p>
+        <p>{tr("Claude 只比较同档倍率，分为 0.01–0.5×、0.7–1×、1.1–1.5×、1.6–3×。其他倍率不参与市场比价。")} {tr("GPT 等其他型号不分倍率档，直接比较同一型号的报价。")}</p>
         <p>{tr("每条报价与同行中位价比较，汇总取各条价差百分比的中位数。同行家数去重，筛选后重新统计。")}</p>
       </details>
+      <Link className="read-link" to="positions">{tr("展示口径")}<ChevronRight size={14}/></Link>
     </div>
     <div className="rate-table" tabIndex={0} role="region" aria-label={tr("分组价格对比")}>
       <table>

@@ -35,19 +35,20 @@ export function toolBody(protocol:Protocol,base:object,prompt:string,round:ToolR
 }
 
 type StreamEvent={
-  type?:string,index?:number,content_block?:{type?:string,id?:string,name?:string,input?:unknown},
+  type?:string,index?:number,item?:{type?:string},content_block?:{type?:string,id?:string,name?:string,input?:unknown},
   delta?:{type?:string,partial_json?:string,stop_reason?:string},
   response?:{status?:string,output?:{type:string,name?:string,call_id?:string,arguments?:string}[]},
   choices?:{finish_reason?:string,delta?:{tool_calls?:{index?:number,id?:string,function?:{name?:string,arguments?:string}}[]}}[],
   candidates?:{finishReason?:string,content?:{parts?:{functionCall?:{id?:string,name?:string,args?:unknown}}[]}}[]
 }
 export function toolReader(protocol:Protocol){
-  let name="",id:string|undefined,args:unknown,raw="",block=-1,closed=false,invalid=false
+  let name="",id:string|undefined,args:unknown,raw="",block=-1,closed=false,invalid=false,activity=false
   const context:unknown[]=[]
   function observe(row:StreamEvent){
     if(protocol==="openai"){
       const first=row.choices?.[0]
       const calls=first?.delta?.tool_calls
+      if(Array.isArray(row.choices)&&row.choices.some(choice=>choice?.delta?.tool_calls?.length||choice?.finish_reason==="tool_calls"))activity=true
       if(Array.isArray(calls))for(const part of calls){
         if(!part||part.index!==0||part.id&&id&&part.id!==id){invalid=true;return}
         id=part.id||id
@@ -57,6 +58,7 @@ export function toolReader(protocol:Protocol){
       if(first?.finish_reason)closed=first.finish_reason==="tool_calls"
     }else if(protocol==="anthropic"){
       if(row.type==="content_block_start"&&row.content_block?.type==="tool_use"){
+        activity=true
         if(block!==-1||typeof row.index!=="number"){invalid=true;return}
         block=row.index
         name=row.content_block.name??""
@@ -64,9 +66,10 @@ export function toolReader(protocol:Protocol){
         args=row.content_block.input
       }
       if(row.type==="content_block_delta"&&row.index===block&&row.delta?.type==="input_json_delta")raw+=row.delta.partial_json??""
-      if(row.type==="message_delta")closed=row.delta?.stop_reason==="tool_use"
+      if(row.type==="message_delta"){closed=row.delta?.stop_reason==="tool_use";activity ||=closed}
     }else if(protocol==="google"){
       const first=row.candidates?.[0],parts=first?.content?.parts
+      if(Array.isArray(row.candidates)&&row.candidates.some(c=>Array.isArray(c?.content?.parts)&&c.content.parts.some(part=>part?.functionCall)))activity=true
       if(Array.isArray(parts))for(const part of parts){
         const call=part?.functionCall
         if(!call)continue
@@ -77,10 +80,13 @@ export function toolReader(protocol:Protocol){
         context.push(part)
       }
       if(first?.finishReason)closed=first.finishReason==="STOP"
+    }else if(row.item?.type==="function_call"||row.type==="response.function_call_arguments.delta"){
+      activity=true
     }else if(row.type==="response.completed"&&row.response?.status==="completed"){
       const items=row.response.output
       if(!Array.isArray(items))return
       const calls=items.filter(item=>item?.type==="function_call")
+      activity ||=calls.length>0
       if(calls.length!==1){invalid=true;return}
       const call=calls[0]
       name=call.name??""
@@ -97,5 +103,5 @@ export function toolReader(protocol:Protocol){
     }
     return {name,id,args,context}
   }
-  return {observe,result}
+  return {observe,result,get activity(){return activity}}
 }

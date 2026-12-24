@@ -6,15 +6,11 @@ import {isReviewAction,messageFor,post,RequestError} from "./api"
 import {authPath,useCommunity} from "./community-context"
 
 export const stringField=(data:FormData,key:string)=>String(data.get(key)??"").trim()
-export function useMemberAction(feedback:"inline"|"toast"="toast"){
+export function useMemberAction(){
   const {refresh,refreshStats}=useCommunity()
   const {notify}=useApp()
   const [busy,wait]=useState(false)
-  const [error,setError]=useState("")
-  const fail=(message:string)=>{
-    if(message&&feedback==="toast")notify(message,"error")
-    else setError(message)
-  }
+  const fail=(message:string)=>{if(message)notify(message,"error")}
   const pending=useRef(false)
   async function send<T=unknown>(path:string,input:unknown,success="",reload=true):Promise<T|undefined>{
     if(pending.current)return
@@ -46,7 +42,7 @@ export function useMemberAction(feedback:"inline"|"toast"="toast"){
     }
     finally{wait(false);pending.current=false}
   }
-  return {send,busy,error,fail,alert:error?<p className="member-error" role="alert">{error}</p>:null}
+  return {send,busy,fail}
 }
 export function LoginPrompt({text,next,compact=false}:{text:string,next?:string,compact?:boolean}){
   const {accountError}=useCommunity()

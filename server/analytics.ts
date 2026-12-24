@@ -128,8 +128,10 @@ export async function directoryStats(tx:Executor,now=Date.now()):Promise<Directo
     item.dishonest=true
   }
   const fixtureFilter=mode==="live"?" AND m.handle NOT LIKE '演示·%'":""
-  const weight="(CASE w.action_name WHEN 'excluded' THEN 0.0 WHEN 'reduced' THEN 0.5 ELSE 1.0 END)"
-  const ratings=await tx.rows("SELECT r.service_id,SUM(r.stars*"+weight+")/NULLIF(SUM("+weight+"),0) AS mean_stars,COUNT(*) AS n FROM service_reviews r JOIN services s ON s.service_id=r.service_id JOIN members m ON m.member_id=r.member_id LEFT JOIN review_weights w ON w.review_id=r.review_id WHERE m.enabled=1 AND s.active=1 AND r.stage='approved'"+fixtureFilter+" GROUP BY r.service_id")
+  // The count includes all public discussions. The average and reputation sort
+  // use only independent reviews, even when all remaining stars are excluded.
+  const weight="(CASE WHEN p.review_id IS NOT NULL OR w.action_name='excluded' THEN 0.0 WHEN w.action_name='reduced' THEN 0.5 ELSE 1.0 END)"
+  const ratings=await tx.rows("SELECT r.service_id,SUM(r.stars*"+weight+")/NULLIF(SUM("+weight+"),0) AS mean_stars,COUNT(*) AS n FROM service_reviews r JOIN services s ON s.service_id=r.service_id JOIN members m ON m.member_id=r.member_id LEFT JOIN review_weights w ON w.review_id=r.review_id LEFT JOIN review_conflicts p ON p.review_id=r.review_id WHERE m.enabled=1 AND s.active=1 AND r.stage='approved'"+fixtureFilter+" GROUP BY r.service_id")
   for(const row of ratings){
     const item=data[String(row.service_id)]??={...emptyEngagement}
     item.reviews=Number(row.n)

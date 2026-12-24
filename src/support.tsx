@@ -79,7 +79,7 @@ export function TicketList({revision,replyForm,ticket,onOpen,disabled,clearTicke
 }
 
 export function ContactSupport({member}:{member:string}){
-  const {send,busy,alert}=useMemberAction("inline")
+  const {send,busy}=useMemberAction()
   const {account,refresh:reload}=useCommunity()
   const {notify}=useApp()
   const [ticket,select]=useState(()=>new URLSearchParams(currentRoute().split("?")[1]).get("ticket")??"")
@@ -115,7 +115,6 @@ export function ContactSupport({member}:{member:string}){
         <label>{tr("标题")}<Input ref={subject} name="title" required maxLength={80} disabled={busy}/></label>
         <label>{tr("问题描述")}<textarea name="body" rows={5} required maxLength={2000} disabled={busy} onChange={e=>count(e.target.value.length)}
           placeholder={tr("请说明出现问题的页面、操作步骤和结果。")}/></label>
-        {alert}
         <footer><span><ShieldCheck size={15}/>{tr("请勿填写密钥、密码、手机号或邮箱。")}</span><small dir="ltr">{length} / 2000</small>
           <Button size="sm" variant="outline" type="button" disabled={busy} onClick={e=>{e.currentTarget.form?.reset();count(0);edit(false);trigger.current?.focus()}}>{tr("取消")}</Button>
           <Button size="sm" type="submit" disabled={busy}><Send/>{tr("提交工单")}</Button>

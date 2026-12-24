@@ -1,8 +1,11 @@
 import type {ReplayCode} from "./chanshui-replay.ts"
-import {numericMinimum,parseNumbers} from "./chanshui-numeric.ts"
+import {numericMinimum,parseNumericReply} from "./chanshui-numeric.ts"
 import {fingerprintDecision} from "./chanshui-score.ts"
 import {referenceFamily} from "./chanshui-family.ts"
-export type NumberSample={numbers:number[],requested:number}
+import {numericCoverage} from "./fingerprint-types.ts"
+import type {Model} from "./data.ts"
+import type {IdentityIndex} from "./identity-engine.ts"
+export type NumberSample={numbers:number[],bodyNumbers?:number[],requested:number}
 export type SampleProblem="short"|"long"|"repeated"|"pattern"|"empty"
 export type SampleCheck=NumberSample&{index:number,minimum:number,issue?:"short"|"empty",warning?:"repeated"|"pattern"}
 export type Prediction={id:string,weight:number|null}
@@ -16,11 +19,25 @@ export const sampleMessages={
   empty:"没有有效数值",short:"数字不足",long:"数字过多",pattern:"规律化输出",repeated:"回复重复"
 } as const
 
-export function manualNumbers(text:string){return parseNumbers(text.slice(0,16000).normalize("NFKC"))}
+export function manualReply(text:string){return parseNumericReply(text.slice(0,16000).normalize("NFKC"))}
+export function manualNumbers(text:string){return manualReply(text).numbers}
+
+// Keep catalog-only versions separate from measured references. A later bank
+// containing a matching ID or alias automatically takes over exact checks.
+export function familyOnlyModels(catalog:Model[],references:IdentityIndex["models"]){
+  return catalog.flatMap(({id,name,alias})=>{
+    const coverage=numericCoverage(references,[alias])
+    if(!coverage.covered||coverage.references.length)return []
+    const related=references.filter(row=>referenceFamily(row.family)===coverage.family)
+    if(!related.length||related.some(row=>row.family!==related[0].family))return []
+    const {family,family_name}=related[0]
+    return [{id:"model:"+id,alias,display_name:name,family,family_name,count:related.length}]
+  })
+}
 
 export function validateSamples(inputs:NumberSample[],bankMinimum=80){
   const seen=new Set<string>()
-  return inputs.map(({numbers,requested},index):SampleCheck=>{
+  return inputs.map(({numbers,bodyNumbers,requested},index):SampleCheck=>{
     const minimum=numericMinimum(requested,bankMinimum)
     let issue:SampleCheck["issue"],warning:SampleCheck["warning"]
     if(!numbers.length)issue="empty"
@@ -37,7 +54,7 @@ export function validateSamples(inputs:NumberSample[],bankMinimum=80){
       }
       seen.add(key)
     }
-    return {index,numbers,requested,minimum,issue,warning}
+    return {index,numbers,...(bodyNumbers?{bodyNumbers}:{}),requested,minimum,issue,warning}
   })
 }
 
@@ -73,7 +90,7 @@ export function classifyIdentity(result:ModelRanking,target:string,families:Map<
   else if(fp.suspicious)decision="suspicious"
   else decision="unclear"
   // A blind search has no claim against which to score a substitution.
-  const score=result.replay?.length?0:target?fp.points*10:Math.round(top*100)
+  const score=result.replay?.length?0:!complete||!known?null:target?fp.points*10:Math.round(top*100)
   return {score,decision,candidate,votes,clear:!["unclear","partial","replay","suspicious"].includes(decision),weight,complete}
 }
 

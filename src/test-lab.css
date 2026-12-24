@@ -138,7 +138,6 @@
 .test-progress progress::-webkit-progress-value {background:var(--accent,#ef552b)}
 .test-progress progress::-moz-progress-bar {background:var(--accent,#ef552b)}
 .connect-test .protocol-fields{grid-template-columns:minmax(0,1fr)}
-.connect-test .share-setting{font-size:13px;color:var(--ink);display:flex;align-items:center;gap:7px;cursor:pointer}
 .connect-test .test-agree input{flex:none;accent-color:#ed542d}
 .test-track [data-state=done]>span{background:#e0f5ed;color:#118057}
 .test-track [data-state=active]>span{background:#eb542b;color:white}

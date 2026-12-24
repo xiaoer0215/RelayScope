@@ -32,7 +32,7 @@ import type {Model} from "../src/data.ts"
 import type {Suite} from "../src/verification.ts"
 import {appVersion} from "../src/version.ts"
 
-const review=z.object({id:z.uuid(),approved:z.boolean(),contacts:publicContacts.optional(),commerce:commerce.optional(),note:z.string().trim().max(240),groups:z.array(group).min(1).max(40).optional()}).strict()
+const review=z.object({id:z.uuid(),approved:z.boolean(),previewId:z.uuid().optional(),contacts:publicContacts.optional(),commerce:commerce.optional(),note:z.string().trim().max(240),groups:z.array(group).min(1).max(40).optional()}).strict()
 const publication=z.object({id:z.string().min(1).max(70),published:z.boolean()}).strict()
 const modelEdit=modelInput.extend({
   releasedOn:modelInput.shape.releasedOn.nullable(),
@@ -134,8 +134,8 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
     const actor=operator(req)
     const input=review.parse(req.body)
     safeContent(input.note)
-    return db.transaction(async tx=>{
-      const [row]=await tx.rows("SELECT profile FROM applications WHERE application_id=?",[input.id])
+    const decision=await db.transaction(async tx=>{
+      const [row]=await tx.rows("SELECT profile,domain FROM applications WHERE application_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[input.id])
       if(!row)throw new AppError(404,"未找到这份申请")
       if(req.session.operatorMember&&(await tx.rows("SELECT member_id FROM submissions_by_member WHERE application_id=? AND member_id=?",[input.id,req.session.operatorMember])).length)
         throw new AppError(403,"不能审核自己的收录申请。")
@@ -144,16 +144,31 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       if(!updated)throw new AppError(409,"申请已处理，请刷新")
       await tx.run("DELETE FROM pending_domains WHERE application_id=?",[input.id])
       const data={...JSON.parse(String(row.profile)),id:input.id} as Submission
+      const priorGroups=data.detected?.groups
       // Older unverified applications may contain public contact details.
       delete data.contacts
-      const originallyDetected=data.detected
-      if(input.approved&&input.groups){
-        const primary=input.groups[0]
+      const reread=input.approved&&input.previewId?detect.forReview(input.id,String(row.domain),req.session.sessionId,input.previewId,req.opsAccess?.role==="owner"):undefined
+      if(reread){
+        if(data.domain!==reread.profile.domain)throw new AppError(409,"官网已变更，请刷新页面")
+        // Retain the application's name, summary, access URL and manually
+        // selected terms. A partial public feed must not erase old notices.
+        const profile=reread.profile
+        const prior=data.detected
+        data.detected={...profile,name:data.name,summary:data.summary,access:prior?.access??profile.access,
+          logoId:prior?.logoId??profile.logoId,
+          announcements:reread.noticeIssue==="incomplete"&&prior?.announcements?.length?prior.announcements:profile.announcements,
+          announcementTimes:reread.noticeIssue==="incomplete"&&prior?.announcements?.length?prior.announcementTimes:profile.announcementTimes}
+        await recordChange(tx,actor,"采纳申请复核资料",input.id,data.domain)
+      }
+      const originallyDetected=reread?.profile??data.detected
+      const reviewedGroups=input.groups??(reread?.profile.groups.length?reread.profile.groups:reread?priorGroups:undefined)
+      if(input.approved&&reviewedGroups?.length){
+        const primary=reviewedGroups[0]
         Object.assign(data,{group:primary.name,ratio:primary.ratio,protocol:primary.protocol,modelIds:primary.modelIds})
         data.detected={name:data.name,domain:data.domain,summary:data.summary,platform:"未识别",access:"https://"+data.domain,
-          unmatched:[],info:[],...data.detected,groups:input.groups}
+          unmatched:[],info:[],...data.detected,groups:reviewedGroups}
       }
-      if(input.approved&&(input.groups||input.commerce||input.contacts)){
+      if(input.approved&&(reread||input.groups||input.commerce||input.contacts)){
         if(input.commerce)data.commerce=input.commerce
         if(input.contacts)data.contacts=input.contacts
         const body=JSON.stringify(data)
@@ -164,7 +179,7 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       const service=input.approved?await saveService(tx,serviceFrom(data),actor):null
       if(service){
         await recordApprovedSelections(tx,service,originallyDetected)
-        if(data.detected)await cacheDirectoryMetadata(tx,service,data.detected)
+        if(data.detected)await cacheDirectoryMetadata(tx,service,data.detected,reread?.archive,reread?.noticeIssue)
         await tx.run("UPDATE submissions_by_member SET service_id=? WHERE application_id=?",[service.id,input.id])
         await tx.run("UPDATE legacy_records SET service_id=? WHERE kind='submissions' AND application_id=? AND domain=? AND service_id IS NULL",[service.id,input.id,service.domain])
       }
@@ -179,6 +194,8 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       await recordChange(tx,actor,input.approved?"通过收录":"驳回收录",input.id,data.domain+" · "+input.note)
       return {stage,service}
     })
+    if(input.approved)detect.release(input.previewId)
+    return decision
   })
   app.post("/api/v1/ops/service",protect,async req=>{
     const actor=operator(req)

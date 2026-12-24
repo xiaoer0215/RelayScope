@@ -68,7 +68,7 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
   const model=group?.modelIds.includes(mid)?mid:group?.modelIds[0]
   const suite=data.suites.find(s=>s.model===model&&s.enabled)
   const plan=suite&&group?scheduledPlan(suite,data.models.find(m=>m.id===model)?.alias??"",group.protocol):undefined
-  const records=data.grants.filter(g=>g.service===site.id&&!g.revokedAt&&(g.consentedAt||g.expiresAt>Date.now()))
+  const records=data.grants.filter(g=>g.service===site.id&&!g.revokedAt&&g.consentedAt)
   const existing=records.find(g=>g.group===group?.id&&g.model===model&&g.line===data.probeLine)
   const matched=data.applications.find(a=>a.stage==="approved"&&a.domain===site.domain&&a.detected?.accountRead)?.detected?.accountRead
   const real=data.services.find(s=>s.id===site.id)
@@ -151,7 +151,7 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
         </>}
       </div>}
       {verified&&<p className="ops-help" role="status">{verified}</p>}
-      <div className="probe-title"><Activity size={15}/>{tr("分组令牌")}<span>{records.length?records.length+tr(" 份有效授权或邀请"):tr("尚未接入")}</span></div>
+      <div className="probe-title"><Activity size={15}/>{tr("分组令牌")}<span>{records.length?tr("已授权")+" · "+records.length:tr("尚未接入")}</span></div>
       {records.map(row=><div key={row.id} className="probe-row">
         <div><b>{site.groups.find(g=>g.id===row.group)?.name??row.group} · {name(row.model)}</b><small>{row.suiteEnabled?tr("连通性与自动验真"):tr("连通性")}{row.firstRun?tr(" · 首次 ")+timestamp(row.firstRun):""}</small></div>
         <GrantResult grant={row}/>
@@ -172,7 +172,7 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
           <label>{tr("探测型号")}<NativeSelect value={model} onChange={e=>{selectModel(e.target.value);reset()}}>{group.modelIds.map(id=><option key={id} value={id}>{name(id)}</option>)}</NativeSelect></label>
           <span>{tr(protocols[group.protocol].title)}</span>
         </div>
-        {existing?<p className="ops-help">{tr("该分组和型号已有授权或邀请，换令牌前请先撤销。")}</p>:<>
+        {existing?<p className="ops-help">{tr("该组合已有授权，请先撤销。")}</p>:<>
           <label>{tr("专用探测令牌")}<Input type="password" ref={token} autoComplete="new-password" maxLength={4096} placeholder={tr("粘贴站方授权、已限额的 API Key")}/></label>
           <label className="probe-check"><input type="checkbox" disabled={!plan?.allowed} checked={!!plan?.allowed&&auto} onChange={e=>{verify(e.target.checked);consent(false)}}/>{suite&&plan?plan.allowed?tr("连通后自动验真 · ")+suite.label+tr(" · 每轮最多 ")+plan.maximum+tr(" 个验真请求"):tr("该方案超过现有授权的每轮请求上限，请调整执行预算"):tr("该型号暂未启用验真方案，仅检测连通性")}</label>
           <label className="probe-check"><input type="checkbox" checked={confirmed} onChange={e=>consent(e.target.checked)}/>{tr("已获站方授权，对")} {site.access} {tr("按全局频率持续探测并公开结果，调用会消耗额度。")}</label>

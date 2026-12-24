@@ -1,28 +1,19 @@
-import {tr,language} from "./i18n"
+import {tr} from "./i18n"
 import {useEffect,useRef,useState} from "react"
-import {ArrowLeft,ArrowRight,CheckCircle2,ClipboardCheck,FolderLock,LoaderCircle,RotateCw,TriangleAlert} from "lucide-react"
+import {ArrowLeft,ArrowRight,CheckCircle2,ClipboardCheck,FolderLock,Languages,LoaderCircle,RotateCw,TriangleAlert} from "lucide-react"
 import {CopyButton} from "./shared"
 import {Button} from "./ui/button"
-import {NativeSelect} from "./ui/native-select"
-import {languages,type Language} from "./public-paths"
-import instructions from "./iq-prompts.json"
+import {mixedCapabilityQuestions,type CapabilityLanguage} from "./manual-lab-prompts"
 
 declare const IQ_WORKER_VERSION:string
-type Item={id:string,title:string,max:number,prompt:string}
+type Item={id:string,title:string,max:number,prompt:string,language:CapabilityLanguage}
 type Result={score:number,grades:{max:number,earned:number,half:boolean,answer:string}[]}
 
-function localizedPrompt(prompt:string,locale:Language){
-  if(locale==="zh-CN")return prompt
-  const code=locale==="en-CA"?"en":locale==="fr-CA"?"fr":locale
-  const blocks=prompt.split("\n").slice(1,-1).join("\n")
-  return instructions[code]+"\n"+blocks
-}
 export function ManualLab(){
   const [revision,refresh]=useState(0)
   const [questions,setQuestions]=useState<Item[]>([])
   const [answers,write]=useState<string[]>([])
   const [result,display]=useState<Result>()
-  const [locale,setLocale]=useState<Language>(language)
   const [current,choose]=useState(0)
   const [busy,pending]=useState(false)
   const [failed,fail]=useState(false)
@@ -39,7 +30,7 @@ export function ManualLab(){
     engine.onerror=engine.onmessageerror=error
     engine.onmessage=({data})=>{
       if(worker.current!==engine)return
-      if(data.questions){setQuestions(data.questions);write(data.questions.map(()=>""));return}
+      if(data.questions){setQuestions(mixedCapabilityQuestions(data.questions as Omit<Item,"language">[]));write(data.questions.map(()=>""));return}
       if(!data.result){error();return}
       display(data.result)
       pending(false)
@@ -64,12 +55,10 @@ export function ManualLab(){
     <div className="test-wrap">
       <section className="manual-sheet">
         <header><h3><span>{current+1}</span>{tr(selected.title)} <small>{tr("{{count}} 分",{count:selected.max})}</small></h3>
-          <NativeSelect value={locale} aria-label={tr("提示词语言")} onChange={event=>setLocale(event.target.value as Language)}>
-            {Object.entries(languages).map(([code,label])=><option key={code} value={code}>{label}</option>)}
-          </NativeSelect>
+          <span className="manual-language" aria-label={tr("提示词语言")}><Languages size={14}/>{tr("多语言混合")}</span>
         </header>
-        <pre key={selected.id} lang={locale} dir="auto" tabIndex={0}>{localizedPrompt(selected.prompt,locale)}</pre>
-        <footer><CopyButton text={localizedPrompt(selected.prompt,locale)} label={tr("复制题目")}/></footer>
+        <pre key={selected.id} lang={selected.language} dir="auto" tabIndex={0}>{selected.prompt}</pre>
+        <footer><CopyButton text={selected.prompt} label={tr("复制题目")}/></footer>
       </section>
       <section className="manual-sheet">
         <header><h3>{tr(result?"能力测试明细":"模型回答")}</h3>

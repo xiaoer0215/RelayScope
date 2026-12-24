@@ -10,14 +10,14 @@ import {recordChange} from "../repository.ts"
 import {addSchedule} from "./schedule.ts"
 import {baseAddress} from "../../src/endpoint.ts"
 import {allowedRoute,grantRoute,type TargetRoute} from "./run.ts"
-import {resolveTarget,type ScopeInput} from "./service.ts"
+import {resolveTarget,takeCredentials} from "./service.ts"
 import type {GrantInfo,ServiceRecord} from "../../src/contracts.ts"
 import {executeGrant} from "./worker.ts"
 
 const invitation=z.string().trim().regex(/^[a-f0-9]{48}$/)
 const grantId=z.object({id:z.uuid()}).strict()
-type Grant=GrantInfo&{baseUrl:string,protocol:string,alias:string}
-const selectGrant="SELECT s.grant_id AS id,s.service_id AS service,s.group_id AS groupId,s.model_id AS model,s.line_id AS line,s.base_url AS baseUrl,s.protocol_name AS protocol,s.model_alias AS alias,s.created_at AS createdAt,s.expires_at AS expiresAt,s.agreed_at AS consentedAt,s.revoked_at AS revokedAt,s.next_run AS nextRun,s.summary,a.suite_enabled AS suiteEnabled,a.next_suite AS nextSuite,w.domain AS website,p.source_name AS source,p.first_run AS firstRun,p.last_run AS lastRun,p.report_id AS reportId,p.repeat_suite AS repeatSuite,c.is_published AS reportPublished,r.score AS reportScore FROM supplier_consent s LEFT JOIN probe_schedule p ON s.grant_id=p.grant_id LEFT JOIN model_checks c ON c.run_id=p.report_id LEFT JOIN report_scores r ON r.run_id=p.report_id LEFT JOIN grant_access a ON s.grant_id=a.grant_id LEFT JOIN website_probes w ON s.grant_id=w.grant_id "
+type Grant=GrantInfo&{baseUrl:string,protocol:string,alias:string,tokenRevision:number}
+const selectGrant="SELECT s.grant_id AS id,s.token_revision AS tokenRevision,s.service_id AS service,s.group_id AS groupId,s.model_id AS model,s.line_id AS line,s.base_url AS baseUrl,s.protocol_name AS protocol,s.model_alias AS alias,s.created_at AS createdAt,s.expires_at AS expiresAt,s.agreed_at AS consentedAt,s.revoked_at AS revokedAt,s.next_run AS nextRun,s.summary,a.suite_enabled AS suiteEnabled,a.next_suite AS nextSuite,w.domain AS website,p.source_name AS source,p.first_run AS firstRun,p.last_run AS lastRun,p.report_id AS reportId,p.repeat_suite AS repeatSuite,c.is_published AS reportPublished,r.score AS reportScore FROM supplier_consent s LEFT JOIN probe_schedule p ON s.grant_id=p.grant_id LEFT JOIN model_checks c ON c.run_id=p.report_id LEFT JOIN report_scores r ON r.run_id=p.report_id LEFT JOIN grant_access a ON s.grant_id=a.grant_id LEFT JOIN website_probes w ON s.grant_id=w.grant_id "
 type GrantRow=Omit<Grant,"group"|"suiteEnabled">&{groupId:string,suiteEnabled:number|null}
 function asGrant({groupId,suiteEnabled,...row}:GrantRow):Grant{
   return {...row,group:groupId,suiteEnabled:!!suiteEnabled,repeatSuite:!!row.repeatSuite}
@@ -37,10 +37,10 @@ export async function lookupGrant(tx:Executor,where:string,args:string[]){
   if(!row)throw new AppError(404,"未找到有效授权")
   return asGrant(row)
 }
-async function invitationInfo(tx:Executor,code:string){
-  const grant=await lookupGrant(tx,"s.invite_hash=? AND s.revoked_at IS NULL AND s.agreed_at IS NULL",[digest(code)])
-  if(grant.expiresAt<=Date.now())throw new AppError(410,"邀请已过期，请联系平台重新签发")
-  return grant
+export async function requireMerchantGrant(tx:Executor,member:string,grant:Grant){
+  await requireOwner(tx,member,grant.service)
+  const [current]=await tx.rows("SELECT o.verified_at FROM service_owners o JOIN service_claims c ON o.claim_id=c.claim_id AND c.domain=o.domain AND c.member_id=o.member_id AND c.service_id=o.service_id AND c.stage='approved' AND c.proof<>'demo-only' WHERE o.service_id=? AND o.member_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[grant.service,member])
+  if(grant.source!=="merchant"||!current||grant.createdAt<Number(current.verified_at))throw new AppError(403,"请使用自己授权的专用令牌")
 }
 export const matchesTarget=(grant:Grant,target:TargetRoute)=>target.provider.access===grant.baseUrl&&target.model.alias===grant.alias&&target.group.protocol===grant.protocol&&(!grant.website||grant.website===target.provider.domain)
 function vaultKey(env:NodeJS.ProcessEnv){
@@ -106,9 +106,9 @@ export async function createOperatorGrant(tx:Executor,env:NodeJS.ProcessEnv,acto
     throw new AppError(409,"请核对已保存的真实接入地址、协议与型号")
   authorizeTarget(target,grantRoute(target,env,"operator"))
   const now=Date.now(),id=randomUUID()
-  const [prior]=await tx.rows("SELECT grant_id FROM supplier_consent WHERE service_id=? AND group_id=? AND model_id=? AND line_id=? AND revoked_at IS NULL AND (agreed_at IS NOT NULL OR expires_at>?)",[input.service,input.group,input.model,input.line,now])
-  if(prior)throw new AppError(409,"该分组和型号已有授权或待确认邀请，请先撤销")
-  const grant:Grant={...checkScope.parse(input),id,source:"operator",baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"已接入，等待首次探测",suiteEnabled:input.suiteEnabled,repeatSuite:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
+  const [prior]=await tx.rows("SELECT grant_id FROM supplier_consent WHERE service_id=? AND group_id=? AND model_id=? AND line_id=? AND revoked_at IS NULL AND agreed_at IS NOT NULL",[input.service,input.group,input.model,input.line])
+  if(prior)throw new AppError(409,"该组合已有授权，请先撤销。")
+  const grant:Grant={...checkScope.parse(input),id,tokenRevision:1,source:"operator",baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"已接入，等待首次探测",suiteEnabled:input.suiteEnabled,repeatSuite:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
   const cipher=seal(input.token,grant,env)
   await tx.run("INSERT INTO supplier_consent(grant_id,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,agreed_at,ciphertext,next_run,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     [id,now,grant.service,grant.group,grant.model,grant.line,grant.baseUrl,grant.protocol,grant.alias,now,now,cipher,now,grant.summary])
@@ -126,7 +126,7 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
   })
   app.get("/api/v1/account/grants",async req=>{
     const user=await requireMember(db,req)
-    const rows=await db.rows<GrantRow>(selectGrant+" JOIN service_owners o ON o.service_id=s.service_id JOIN services target ON target.service_id=s.service_id AND target.domain=o.domain WHERE o.member_id=? AND target.active=1 AND p.source_name='merchant' AND s.created_at>=o.verified_at ORDER BY s.created_at DESC LIMIT 300",[user.member_id])
+    const rows=await db.rows<GrantRow>(selectGrant+" JOIN service_owners o ON o.service_id=s.service_id JOIN service_claims claim ON claim.claim_id=o.claim_id AND claim.domain=o.domain AND claim.member_id=o.member_id AND claim.service_id=o.service_id AND claim.stage='approved' AND claim.proof<>'demo-only' JOIN services target ON target.service_id=s.service_id AND target.domain=o.domain WHERE o.member_id=? AND target.active=1 AND p.source_name='merchant' AND s.created_at>=o.verified_at ORDER BY s.revoked_at IS NULL DESC,s.created_at DESC",[user.member_id])
     return rows.map(asGrant)
   })
   app.get("/api/v1/account/probe-options",async req=>{
@@ -142,23 +142,21 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
     finally{input.token=""}
   })
   app.post("/api/v1/account/grants",protect,async req=>{
-    const input=checkScope.extend({confirmed:z.literal(true),suiteEnabled:z.boolean(),repeatSuite:z.boolean().optional(),website:hostname.optional(),destination:z.string().max(280).optional(),token:ephemeralToken.optional()}).strict().parse(req.body)
-    delete (req.body as {token?:string}).token
+    const input=takeCredentials(req,checkScope.extend({confirmed:z.literal(true),suiteEnabled:z.boolean(),repeatSuite:z.boolean().optional(),website:hostname.optional(),destination:z.string().max(280),token:ephemeralToken}).strict())
     try{
-      const token=input.token
-      if(!token)throw new AppError(400,"请使用专用限额令牌")
       return await db.transaction(async tx=>{
+        if(tx.driver==="mysql")await tx.rows("SELECT service_id FROM services WHERE service_id=? FOR UPDATE",[input.service])
         const owner=await requireMember(tx,req)
         await requireOwner(tx,owner.member_id,input.service)
-        if(tx.driver==="mysql")await tx.rows("SELECT service_id FROM services WHERE service_id=? FOR UPDATE",[input.service])
         const target=await resolveTarget(tx,input,false)
-        if(target.provider.access!==input.destination)throw new AppError(409,"目标接口发生变化，请重新核对")
+        if(target.provider.access!==input.destination||target.provider.simulated&&env.DATA_MODE==="live"||!baseAddress(input.destination,target.group.protocol))
+          throw new AppError(409,"目标接口发生变化，请重新核对")
         authorizeTarget(target,grantRoute(target,env,"merchant"))
         const now=Date.now(),id=randomUUID()
-        const [current]=await tx.rows("SELECT grant_id FROM supplier_consent WHERE service_id=? AND group_id=? AND model_id=? AND line_id=? AND revoked_at IS NULL AND (agreed_at IS NOT NULL OR expires_at>?)",[input.service,input.group,input.model,input.line,now])
-        if(current)throw new AppError(409,"该组合已有授权或有效邀请，请先处理原有授权")
-        const grant={...checkScope.parse(input),id,repeatSuite:input.suiteEnabled&&!!input.repeatSuite,website:input.website,baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"商家已授权，等待采样",suiteEnabled:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
-        const cipher=seal(token,grant,env)
+        const [current]=await tx.rows("SELECT grant_id FROM supplier_consent WHERE service_id=? AND group_id=? AND model_id=? AND line_id=? AND revoked_at IS NULL AND agreed_at IS NOT NULL",[input.service,input.group,input.model,input.line])
+        if(current)throw new AppError(409,"该组合已有授权，请先撤销。")
+        const grant={...checkScope.parse(input),id,tokenRevision:1,repeatSuite:input.suiteEnabled&&!!input.repeatSuite,website:input.website,baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"商家已授权，等待采样",suiteEnabled:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
+        const cipher=seal(input.token,grant,env)
         await tx.run("INSERT INTO supplier_consent(grant_id,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,agreed_at,ciphertext,next_run,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           [id,now,grant.service,grant.group,grant.model,grant.line,grant.baseUrl,grant.protocol,grant.alias,now,now,cipher,now,grant.summary])
         await tx.run("INSERT INTO grant_access(grant_id,revoke_hash,suite_enabled,next_suite) VALUES(?,?,?,?)",[id,digest(freshId()),+grant.suiteEnabled,grant.nextSuite])
@@ -167,69 +165,55 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
         await recordChange(tx,owner.handle,"商家授权主动检测",id,grant.service+" · "+(grant.suiteEnabled?"连通性与模型验真":"连通性")+(input.website?" · 官网":""))
         return {id}
       })
-    }finally{delete input.token}
+    }finally{input.token=""}
+  })
+  app.post("/api/v1/account/rotate-grant",{...protect,bodyLimit:8192},async req=>{
+    const input=takeCredentials(req,checkScope.extend({
+      id:z.uuid(),confirmed:z.literal(true),token:ephemeralToken,destination:z.string().min(1).max(280),
+      tokenRevision:z.number().int().positive()
+    }).strict())
+    try{
+      return await db.transaction(async tx=>{
+        if(tx.driver==="mysql")await tx.rows("SELECT service_id FROM services WHERE service_id=? FOR UPDATE",[input.service])
+        const member=await requireMember(tx,req)
+        const grant=await lookupGrant(tx,"s.grant_id=? AND s.revoked_at IS NULL AND s.agreed_at IS NOT NULL",[input.id])
+        await requireMerchantGrant(tx,member.member_id,grant)
+        if(grant.service!==input.service||grant.group!==input.group||grant.model!==input.model||grant.line!==input.line||grant.baseUrl!==input.destination)
+          throw new AppError(409,"目标接口发生变化，请重新核对")
+        const target=await resolveTarget(tx,grant,false)
+        if(!matchesTarget(grant,target)||target.provider.simulated&&env.DATA_MODE==="live"||!baseAddress(input.destination,target.group.protocol))
+          throw new AppError(409,"授权目标已变化或采样未开放")
+        authorizeTarget(target,grantRoute(target,env,"merchant"))
+        if(running.has(grant.id))throw new AppError(409,"检测正在进行")
+        // Preserve the exact scope, first/next run, reports and revocation rights.
+        // A stale tab cannot silently replace a newer credential.
+        // Older workers in another process cannot finish with the new revision.
+        const updated=await tx.run("UPDATE supplier_consent SET ciphertext=?,token_revision=token_revision+1,summary=CASE WHEN summary='检测中' THEN '商家已授权，等待采样' ELSE summary END WHERE grant_id=? AND revoked_at IS NULL AND agreed_at IS NOT NULL AND token_revision=?",
+          [seal(input.token,grant,env),grant.id,input.tokenRevision])
+        if(!updated)throw new AppError(409,"授权已更新，请刷新后重试。")
+        await recordChange(tx,member.handle,"更换专用探测令牌",grant.id,[grant.service,grant.group,grant.model,grant.line].join(" · "))
+        return {id:grant.id,tokenRevision:input.tokenRevision+1}
+      })
+    }finally{input.token=""}
   })
   app.post("/api/v1/account/revoke-grant",protect,async req=>{
     const {id}=grantId.parse(req.body)
     return db.transaction(async tx=>{
       const member=await requireMember(tx,req)
       const grant=await lookupGrant(tx,"s.grant_id=?",[id])
-      await requireOwner(tx,member.member_id,grant.service)
-      if(grant.source!=="merchant")throw new AppError(403,"请使用自己授权的专用令牌")
+      await requireMerchantGrant(tx,member.member_id,grant)
       await revoke(tx,id,member.handle,"认证商家已撤销，托管内容已清除")
       return {ok:true}
     })
   })
-  app.post("/api/v1/ops/invites",protect,async req=>{
-    const actor=operator(req)
-    const scope:ScopeInput=checkScope.strict().parse(req.body)
-    return db.transaction(async tx=>{
-      if(tx.driver==="mysql")await tx.rows("SELECT service_id FROM services WHERE service_id=? FOR UPDATE",[scope.service])
-      const target=await resolveTarget(tx,scope,false)
-      authorizeTarget(target,env)
-      const code=freshId(),id=randomUUID(),now=Date.now(),expiresAt=now+24*3600000
-      const [existing]=await tx.rows("SELECT grant_id FROM supplier_consent WHERE service_id=? AND group_id=? AND model_id=? AND line_id=? AND revoked_at IS NULL AND (agreed_at IS NOT NULL OR expires_at>?)",[scope.service,scope.group,scope.model,scope.line,now])
-      if(existing)throw new AppError(409,"该组合已存在有效邀请或授权，请先撤销")
-      await tx.run("INSERT INTO supplier_consent(grant_id,invite_hash,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        [id,digest(code),expiresAt,scope.service,scope.group,scope.model,scope.line,target.provider.access,target.group.protocol,target.model.alias,now,"等待供应商确认"])
-      await recordChange(tx,actor,"生成供应商邀请",id,scope.service+" · "+scope.model)
-      return {id,code,expiresAt}
+  // Old browser tabs receive a migration message. No invitation can be
+  // issued, redeemed or exchanged for a token through these routes.
+  for(const path of ["ops/invites","supplier/preview","supplier/accept"]){
+    app.post("/api/v1/"+path,protect,async req=>{
+      req.body=undefined
+      throw new AppError(410,"邀请已停用，请由认证站长自助授权。")
     })
-  })
-  app.post("/api/v1/supplier/preview",protect,async req=>{
-    const {code}=z.object({code:invitation}).strict().parse(req.body)
-    const grant=await invitationInfo(db,code)
-    const target=await resolveTarget(db,grant,false)
-    authorizeTarget(target,env)
-    if(!matchesTarget(grant,target))throw new AppError(409,"授权对象已变化")
-    const available=webAllowed(target.provider.domain,env)&&!(await db.rows("SELECT 1 FROM website_probes WHERE service_id=?",[grant.service])).length
-    return {grant,website:available?target.provider.domain:null,provider:target.provider.name,group:target.group.name,model:target.model.name}
-  })
-  app.post("/api/v1/supplier/accept",protect,async req=>{
-    const data=z.object({code:invitation,id:z.uuid(),confirmed:z.literal(true),suiteEnabled:z.boolean(),repeatSuite:z.boolean().optional(),website:hostname.optional(),token:ephemeralToken.optional()}).strict().parse(req.body)
-    delete (req.body as {token?:string}).token
-    try{
-      const token=data.token
-      if(!token)throw new AppError(400,"需要检测专用令牌")
-      return await db.transaction(async tx=>{
-        const grant=await invitationInfo(tx,data.code)
-        const target=await resolveTarget(tx,grant,false)
-        authorizeTarget(target,env)
-        if(grant.id!==data.id||!matchesTarget(grant,target))throw new AppError(409,"邀请对象已变化，请重新确认")
-        const now=Date.now(),revokeCode=freshId()
-        const repeatSuite=data.suiteEnabled&&!!data.repeatSuite
-        const ciphertext=seal(token,{...grant,suiteEnabled:data.suiteEnabled,repeatSuite,website:data.website},env)
-        const changed=await tx.run("UPDATE supplier_consent SET invite_hash=NULL,agreed_at=?,ciphertext=?,next_run=?,summary=? WHERE grant_id=? AND agreed_at IS NULL AND revoked_at IS NULL AND expires_at>?",
-          [now,ciphertext,now,"已授权，等待采样",grant.id,now])
-        if(!changed)throw new AppError(409,"邀请已失效")
-        await tx.run("INSERT INTO grant_access(grant_id,revoke_hash,suite_enabled,next_suite) VALUES(?,?,?,?)",[grant.id,digest(revokeCode),+data.suiteEnabled,data.suiteEnabled?now:null])
-        await addSchedule(tx,grant.id,"supplier",repeatSuite,data.website)
-        await approveWebsite(tx,grant.id,grant.service,target.provider.domain,data.website,env)
-        await recordChange(tx,"供应商","同意主动检测",grant.id,grant.service+" · "+(data.suiteEnabled?"连通性与模型验真":"连通性")+(data.website?" · 官网":""))
-        return {id:grant.id,revokeCode}
-      })
-    }finally{delete data.token}
-  })
+  }
   app.post("/api/v1/supplier/revoke",protect,async req=>{
     const {code}=z.object({code:invitation}).strict().parse(req.body)
     return db.transaction(async tx=>{

@@ -31,8 +31,8 @@ import {StarButton} from "./shared"
 export {SignIn} from "./sign-in"
 
 function CheckIn({user}:{user:Member}){
-  const {send,busy,alert}=useMemberAction()
-  return <div><Button variant={user.signed?"outline":"default"} disabled={busy||user.signed} onClick={()=>send("account/checkin",{},tr("签到成功，已增加 10 积分"))}><CalendarCheck/>{user.signed?tr("今天已签到"):tr("签到 +10 积分")}</Button>{alert}</div>
+  const {send,busy}=useMemberAction()
+  return <div><Button variant={user.signed?"outline":"default"} disabled={busy||user.signed} onClick={()=>send("account/checkin",{},tr("签到成功，已增加 10 积分"))}><CalendarCheck/>{user.signed?tr("今天已签到"):tr("签到 +10 积分")}</Button></div>
 }
 function Home({data}:{data:AccountData}){
   const user=data.member!
@@ -89,7 +89,7 @@ function Ledger({data,limit=100}:{data:AccountData,limit?:number}){
     <span>{entry.points!==0&&(entry.points>0?"+":"")+entry.points+tr(" 积分 ")}{entry.credit!==0&&(entry.credit>0?"+":"−")+money(Math.abs(entry.credit))}</span></div>)}</>
 }
 function Balance({data}:{data:AccountData}){
-  const {send,alert,busy}=useMemberAction()
+  const {send,busy}=useMemberAction()
   const [amount,setAmount]=useState("10")
   const [units,setUnits]=useState("1")
   const user=data.member!
@@ -115,7 +115,6 @@ function Balance({data}:{data:AccountData}){
         </form>
       </MemberBlock>
     </div>
-    {alert}
     <MemberBlock title={tr("充值订单")} note={tr("展示最近 50 笔订单。")}>
       {!data.orders.length&&<EmptyList>{tr("暂无充值订单")}</EmptyList>}
       {data.orders.map(o=><div key={o.id} className="member-row"><b>{money(o.cents)}</b><time>{timestamp(o.createdAt)}</time><span title={o.id}>{tr("单号")} {o.id.slice(0,8)}</span><span>{o.stage==="pending"?tr("待支付"):stageNames[o.stage]}</span>
@@ -125,7 +124,7 @@ function Balance({data}:{data:AccountData}){
   </>
 }
 function Security(){
-  const {send,busy,alert,fail}=useMemberAction()
+  const {send,busy,fail}=useMemberAction()
   const {go}=useApp()
   return <MemberBlock title={tr("修改登录密码")} note={tr("修改后需要在所有设备重新登录。")}>
     <form className="member-form small-form" onSubmit={async e=>{
@@ -138,7 +137,7 @@ function Security(){
       <label>{tr("当前密码")}<Input type="password" autoComplete="current-password" name="password" required minLength={10} maxLength={160}/></label>
       <label>{tr("新密码")}<Input type="password" autoComplete="new-password" name="newPassword" required minLength={10} maxLength={160}/></label>
       <label>{tr("确认新密码")}<Input type="password" autoComplete="new-password" name="confirm" required minLength={10} maxLength={160}/></label>
-      {alert}<Button type="submit" disabled={busy}><KeyRound/>{tr("确认修改")}</Button>
+      <Button type="submit" disabled={busy}><KeyRound/>{tr("确认修改")}</Button>
     </form>
   </MemberBlock>
 }
@@ -148,7 +147,7 @@ function PersonalReviews({data}:{data:AccountData}){
     {data.reviews.map(row=><article key={row.id} id={"review-"+row.id} className="member-item"><header>
       <Link className="read-link" to={"site/"+row.service+"?section=reviews"}>{byId(row.service)?.name??row.service}</Link><StarRow value={row.stars}/>
       <time>{timestamp(row.updatedAt)}</time><span>{row.stage==="approved"?tr("已公开"):tr("已隐藏")}</span></header>
-      <p>{row.body}</p><ReviewPhotos images={row.images}/><CountingLabel action={row.action}/>
+      <p>{row.body}</p><ReviewPhotos images={row.images}/><CountingLabel action={row.action} conflict={row.conflict}/>
     </article>)}
   </MemberBlock><AppealRecords scope="received"/></>
 }
@@ -214,7 +213,7 @@ function MerchantActivation({data}:{data:AccountData}){
   const {r}=useApp()
   const site=r.group?byId(r.group):undefined
   const target=site&&!site.verifiedOwner?site:undefined
-  const {send,busy,alert,fail}=useMemberAction("toast")
+  const {send,busy,fail}=useMemberAction()
   const [website,setWebsite]=useState(data.business.mainDomain??target?.domain??"")
   const [customName,setCustomName]=useState<string|undefined>(data.business.businessName??undefined)
   const domain=merchantDomain(website)
@@ -235,14 +234,14 @@ function MerchantActivation({data}:{data:AccountData}){
       <label>{tr("站点名称")}<Input name="businessName" maxLength={80} placeholder={tr("可选，默认使用站点名称或域名")} value={customName??suggested}
         onFocus={e=>{if(customName===undefined)e.target.select()}} onChange={e=>setCustomName(e.target.value)}
         onBlur={()=>{if(!customName?.trim()||domain&&merchantDomain(customName)===domain)setCustomName(undefined)}}/></label>
-      {alert}<Button type="submit" disabled={busy}><Globe2 size={16}/>{busy?tr("正在保存…"):tr("保存并继续")}</Button>
+      <Button type="submit" disabled={busy}><Globe2 size={16}/>{busy?tr("正在保存…"):tr("保存并继续")}</Button>
     </form>
   </MemberBlock>
 }
 export function AccountPage(){
   const {r,go}=useApp()
   const {account,accountError}=useCommunity()
-  const {send,alert,busy}=useMemberAction()
+  const {send,busy}=useMemberAction()
   const user=account?.member
   const merchant=business.includes(r.account)
   const next=currentRoute()
@@ -257,7 +256,6 @@ export function AccountPage(){
     <AccountMenu key={user.id} busy={busy} verified={verified} webmaster={account.business.enabled} merchant={!!profile?.card.merchant} logout={async()=>{if(await send("account/logout",{},tr("已退出登录")))go("#/")}}/>
     <div className="account-content">
       <>
-        {alert}
         <header className="account-identity">
           <Avatar card={{...profile?.card,nickname:display,avatarSeed:profile?.avatarSeed,avatar:profile?.avatar}}/>
           <div><h1>{station?tr("站长中心"):accountSections[r.account]}</h1>

@@ -8,7 +8,7 @@ export const replayLabels={
   fp_fixed_count:"不同题目反复返回相同数量的数字"
 } as const
 export type ReplayCode=keyof typeof replayLabels
-type Reply={numbers:number[],requested:number,elapsedMs?:number}
+type Reply={numbers:number[],bodyNumbers?:number[],requested:number,elapsedMs?:number}
 type Run={length:number,distinct:number,a:number,b:number}
 
 // Longest common contiguous sequence. Match Go's first occurrence tie-break.
@@ -55,6 +55,10 @@ function cyclicWrap(a:number[]){
 }
 export function replaySignals(inputs:Reply[]):ReplayCode[]{
   const codes=new Set<ReplayCode>()
+  for(const {numbers,bodyNumbers=numbers,requested} of inputs){
+    if(bodyNumbers.length<92||requested>0&&Math.max(numbers.length,bodyNumbers.length)*10>requested*11)continue
+    if(cyclicWrap(bodyNumbers.slice(0,512)))codes.add("fp_cyclic_wrap")
+  }
   const rows=inputs.filter(r=>r.numbers.length>=80).map(({numbers,requested,elapsedMs})=>({
     values:numbers.slice(0,512),count:numbers.length,requested,ms:elapsedMs&&elapsedMs>0?elapsedMs:Infinity
   }))
@@ -62,7 +66,6 @@ export function replaySignals(inputs:Reply[]):ReplayCode[]{
   let best=0,distinct=0
   for(const [i,left] of rows.entries()){
     if(left.count>=200&&left.ms<300)codes.add("fp_impossible_speed")
-    if((!left.requested||left.count*10<=left.requested*11)&&cyclicWrap(left.values))codes.add("fp_cyclic_wrap")
     if(left.count>=150)counts.set(left.count,[...counts.get(left.count)??[],left])
     for(const right of rows.slice(i+1)){
       const a=left.values,b=right.values,run=sharedRun(a,b)

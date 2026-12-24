@@ -19,16 +19,16 @@ export class ProbeFailure extends AppError{
     super(502,message)
     this.code=code
     this.reason=blocked?"capacity":reason
-    this.stopsRun=blocked||code===401||code===403||code===429
+    this.stopsRun=blocked||code===401||code===402||code===403||code===429
     this.usage=usage
   }
 }
 const unavailable="上游暂时没有可用渠道或额度，请稍后重试。"
 
 // Bound non-success responses independently. Never return or log their content.
-function rejectUpstream(res:IncomingMessage,reject:(cause:ProbeFailure)=>void,code:number){
-  const generic=code===401||code===403?"接口鉴权失败，请检查令牌权限":code===429?"上游限流或额度不足，请稍后重试":"接口未返回成功状态，HTTP "+code
-  if(![400,502,503].includes(code)){
+export function rejectUpstream(res:IncomingMessage,reject:(cause:ProbeFailure)=>void,code:number,onParameterError?:GenerationOptions["onParameterError"]){
+  const generic=code===401||code===403?"接口鉴权失败，请检查令牌权限":code===402?"上游余额不足或计费受限，已停止检测。":code===429?"上游限流或额度不足，请稍后重试":"接口未返回成功状态，HTTP "+code
+  if(![400,422,502,503].includes(code)){
     reject(new ProbeFailure(code,generic))
     res.destroy()
     return
@@ -56,10 +56,16 @@ function rejectUpstream(res:IncomingMessage,reject:(cause:ProbeFailure)=>void,co
     if(done)return
     const body=Buffer.concat(chunks).toString("utf8").trim()
     if(body.startsWith("{")){
-      try{
-        const obj=JSON.parse(body)
-        finish(capacityError(obj.error??obj))
-      }catch{finish()}
+      let obj
+      try{obj=JSON.parse(body)}catch{finish();return}
+      const blocked=capacityError(obj.error??obj)
+      const message=obj.error?.message
+      // Only the in-memory parameter classifier sees a bounded error message.
+      // Never attach it, or a classifier exception, to a report or rejection.
+      if(!blocked&&onParameterError&&(code===400||code===422)&&typeof message==="string"&&message.trim()){
+        try{onParameterError(message)}catch{finish();return}
+      }
+      finish(blocked)
     }else finish(!body.startsWith("<")&&capacityError(body))
   })
 }
@@ -76,10 +82,10 @@ export async function singleUseClient(address:string,alias:string,protocol:Proto
     const serialized=JSON.stringify(options.tool?toolBody(protocol,body,prompt,options.tool):body)
     return new Promise<Output>((resolve,reject)=>{
       const startedAt=performance.now()
-      const receiver=streamReader(protocol,options.tool?.step==="call"),decoder=new StringDecoder("utf8")
+      const receiver=streamReader(protocol,!!options.tool),decoder=new StringDecoder("utf8")
       const deadline=AbortSignal.timeout(illustration?illustrationTimeoutMs:Math.min(300000,Math.max(1000,options.timeoutMs??timeoutMs)))
-      const fail=(message:string,reason:ProbeFailure["reason"])=>reject(deadline.aborted?new ProbeFailure("timeout",illustration?"绘图等待超时，上游未返回完整图形。":"接口响应超时"):
-        signal.aborted?new ProbeFailure("timeout","本次检测已取消或超时"):new ProbeFailure(502,message,false,undefined,reason))
+      const fail=(message:string,reason:ProbeFailure["reason"])=>reject(deadline.aborted?new ProbeFailure("timeout",illustration?"绘图等待超时，上游未返回完整图形。":"接口响应超时",false,receiver.usage):
+        signal.aborted?new ProbeFailure("timeout","本次检测已取消或超时",false,receiver.usage):new ProbeFailure(502,message,false,receiver.usage,reason))
       const client=https.request({
         ...pinned,method:"POST",signal:AbortSignal.any([signal,deadline]),
         path:target.pathname.replace(/\/$/,"")+path,
@@ -91,7 +97,7 @@ export async function singleUseClient(address:string,alias:string,protocol:Proto
           return
         }
         if(res.statusCode!==200){
-          rejectUpstream(res,reject,res.statusCode)
+          rejectUpstream(res,reject,res.statusCode,options.onParameterError)
           return
         }
         let bytes=0,done=false,format:"sse"|"json"|undefined,raw=""
@@ -138,13 +144,13 @@ export async function singleUseClient(address:string,alias:string,protocol:Proto
       })
       client.on("error",(error:NodeJS.ErrnoException)=>{
         if(error.code==="ETIMEDOUT"||error.code==="ESOCKETTIMEDOUT"){
-          reject(new ProbeFailure("timeout","接口响应超时"))
+          reject(new ProbeFailure("timeout","接口响应超时",false,receiver.usage))
           return
         }
         fail("无法连接到接口，请检查接口地址和网络。","network")
       })
       if(illustration)client.setTimeout?.(150000,()=>{
-        reject(new ProbeFailure("timeout","绘图长时间没有新数据，请稍后重试。"))
+        reject(new ProbeFailure("timeout","绘图长时间没有新数据，请稍后重试。",false,receiver.usage))
         client.destroy()
       })
       client.end(serialized)

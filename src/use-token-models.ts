@@ -1,6 +1,7 @@
 import {useCallback,useLayoutEffect,useRef,useState} from "react"
 import {accountChanges,messageFor,post} from "./api"
-import {baseAddress} from "./endpoint"
+import {baseAddress,inferProtocol} from "./endpoint"
+import {selectTokenModel} from "./verification-plan"
 import {tr} from "./i18n"
 import type {Protocol} from "./data"
 
@@ -16,9 +17,7 @@ if(typeof window!=="undefined"){
   window.addEventListener("pagehide",discardDraft)
   accountChanges.addEventListener("change",discardDraft)
 }
-export function lastTestAddress(){return draft?.address??""}
-
-export function useTokenModels(initialAlias:string,address:string,protocol:Protocol){
+export function useTokenModels(initialAlias:string,address:string,protocol:Protocol,restoreAddress?:(address:string)=>void){
   const password=useRef<HTMLInputElement>(null)
   const timer=useRef<number|undefined>(undefined)
   const request=useRef<AbortController|null>(null)
@@ -43,11 +42,23 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
   useLayoutEffect(()=>{latest.current={address,protocol,list}})
   useLayoutEffect(()=>{
     const field=password.current!
-    const {address,protocol}=latest.current
+    // The previous form writes its draft on unmount, after the next form's
+    // first render. Resolve an unbound address here so target switches work.
+    let {address,protocol}=latest.current
+    if(draft&&!address&&restoreAddress){
+      address=draft.address
+      protocol=inferProtocol(address)
+      restoreAddress(address)
+    }
     if(draft&&draft.protocol===protocol&&baseAddress(address,protocol)&&
       baseAddress(draft.address,protocol)===baseAddress(address,protocol)){
       field.value=draft.key
-      setList(draft.list)
+      const restored=draft.list
+      if(initialAlias&&restored.ids.length){
+        setList({...restored,status:"ready",alias:selectTokenModel(restored.ids,initialAlias),notice:""})
+      }else{
+        setList(initialAlias&&restored.status==="manual"?{...restored,alias:initialAlias}:restored)
+      }
       setRevision(n=>n+1)
       discardDraft()
     }
@@ -63,7 +74,7 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
       }
       field.value=""
     }
-  },[stop,clear])
+  },[stop,clear,initialAlias,restoreAddress])
 
   function read(address:string,protocol:Protocol,delay=0){
     stop()
@@ -84,13 +95,13 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
         },controller.signal)
         if(controller.signal.aborted)return
         if(models.length){
-          const alias=models.includes(preferred)?preferred:models[0]
+          const alias=selectTokenModel(models,preferred)
           setList({ids:models,alias,status:"ready",notice:"",protocols})
         }else{
-          setList({...empty,status:"manual",notice:tr("接口返回的型号列表为空。你仍可以手动填写模型 ID。")})
+          setList({...empty,status:"manual",alias:preferred,notice:tr("接口返回的型号列表为空。你仍可以手动填写模型 ID。")})
         }
       }catch(error){
-        if(!controller.signal.aborted)setList({...empty,status:"manual",notice:messageFor(error)})
+        if(!controller.signal.aborted)setList({...empty,status:"manual",alias:preferred,notice:messageFor(error)})
       }finally{
         if(request.current===controller)request.current=null
       }
@@ -100,8 +111,8 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
     stop()
     setRevision(n=>n+1)
     setList(current=>current.status==="manual"
-      ?current.ids.length?{...current,status:"ready",alias:current.ids.includes(current.alias)?current.alias:current.ids[0],notice:""}:empty
-      :{...current,status:"manual",notice:""})
+      ?current.ids.length?{...current,status:"ready",alias:selectTokenModel(current.ids,current.alias.trim()||initialAlias),notice:""}:empty
+      :{...current,status:"manual",alias:current.alias||initialAlias,notice:""})
   }
   return {...list,revision,password,read,reset,clear,toggle,
     choose:(alias:string)=>setList(current=>({...current,alias}))}

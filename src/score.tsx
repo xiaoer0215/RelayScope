@@ -1,9 +1,9 @@
 import {tr,localizedBankLabel} from "./i18n"
 import {DrawingPanel,ToolReport,UsageReport} from "./usage-report"
-import {auditFindings,injectionNote,toolConclusion,outputLimitWarning,prefixMessage,problemName,scoreLabel,tokenizerNote} from "./report-findings"
-import {ChartNoAxesColumn,ChevronDown,ChevronRight,ExternalLink,ListChecks,ArrowRight,CheckCircle2,CircleHelp,ShieldAlert,TriangleAlert,FlaskConical,Clock3,Hash,Layers3} from "lucide-react"
+import {ClaudeEvidenceReport} from "./claude-evidence"
+import {auditFindings,coverageNote,injectionNote,toolConclusion,outputLimitWarning,prefixMessage,problemName,scoreLabel,tokenizerNote} from "./report-findings"
+import {ChartNoAxesColumn,ChevronDown,ChevronRight,ListChecks,ArrowRight,CheckCircle2,CircleHelp,ShieldAlert,TriangleAlert,FlaskConical,Clock3,Hash,Layers3} from "lucide-react"
 import {sectionNames,channelCalculation,injectionBand} from "./chanshui-score"
-import {chanshuiRules} from "./chanshui-family"
 import {timestamp} from "./api"
 import {models,protocols} from "./data"
 import {verdicts,version,type CheckBrief,type CheckResult,type Verdict} from "./verification"
@@ -39,7 +39,6 @@ export function Rating({report}:{report:CheckBrief}){
 }
 function ChannelFormula({calculation}:{calculation:NonNullable<ReturnType<typeof channelCalculation>>}){
   const {items,totalWeight}=calculation
-  const source="https://github.com/kiss-kedaya/chanshui/blob/"+chanshuiRules+"/internal/"
   return <details className="channel-formula">
     <summary>{tr("查看计分过程")}<ChevronDown size={14} aria-hidden="true"/></summary>
     <table>
@@ -53,10 +52,6 @@ function ChannelFormula({calculation}:{calculation:NonNullable<ReturnType<typeof
     </table>
     <p>{tr("先按权重分配 100 分，余下分数依小数余数从大到小补齐。各项按原始得分比例折算，取整数后相加。")}</p>
     <p>{tr("本站采用掺水的数值判定和渠道计分规则。不同部署的厂商专项检查可能不同，请对照报告中的实际计分项。")}</p>
-    <nav>
-      <a href={source+"api/run.go#L2621"} rel="noopener noreferrer" target="_blank">{tr("数值指纹")}<ExternalLink size={12}/></a>
-      <a href={source+"integrity/total.go#L63"} rel="noopener noreferrer" target="_blank">{tr("渠道得分")}<ExternalLink size={12}/></a>
-    </nav>
   </details>
 }
 export function ScoreBreakdown({report}:{report:CheckResult}){
@@ -97,7 +92,12 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
   const losses=calculation?.items.filter(item=>item.points<item.max)??[]
   const extra=e.injection?.state==="measured"?e.injection.tokens:undefined
   const band=extra!==undefined&&Number.isSafeInteger(extra)&&extra>=0?injectionBand(extra):undefined
-  const allFull=observationsOnly&&scored.length>0&&scored.every(item=>item.points===item.max)&&scored.reduce((sum,item)=>sum+item.points,0)===100
+  const allFull=observationsOnly&&!d.skippedSections?.length&&scored.length>0&&scored.every(item=>item.points===item.max)&&scored.reduce((sum,item)=>sum+item.points,0)===100
+  const coverage=coverageNote(d)
+  const scoringNote=e.kind==="quick"?"本次只评估协议和客观任务，未执行身份对照。"
+    :!d.skippedSections?"按适用项目分配 100 分，未完成的计分项得 0 分。"
+    :d.score===null?"没有可计分的证据，本次不出分。"
+    :"只在有有效证据的项目间分配 100 分，明确未通过的项目仍会扣分。"
   const partial=e.usage&&(e.usage.completeRequests??e.usage.reportedRequests)<e.usage.totalRequests
   const rejected=shortage?.samples.find(s=>!s.usable&&s.error)
   return <div className="verification-result">
@@ -131,13 +131,17 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
               {!closest.claimed&&<div><dt>{tr(e.numeric!.usedSamples<e.numeric!.minimumSamples?"初步候选":"最接近的型号")}</dt><dd><bdi>{closest.label}</bdi><em>{weight(closest.weight)}</em></dd></div>}
               {second&&!second.claimed&&<div><dt>{tr("第二候选")}</dt><dd><bdi>{second.label}</bdi><em>{weight(second.weight)}</em></dd></div>}
             </dl>}
-            {identity&&e.numeric&&e.numeric.usedSamples>=3&&<p className="evidence-count">{tr("有效样本")} {e.numeric.usedSamples} / {e.numeric.samples.length} · {tr("库内相对权重")}</p>}
+            {identity&&e.numeric&&e.numeric.usedSamples>=3&&<p className="evidence-count">
+              {tr("有效样本")} <bdi dir="ltr">{e.numeric.usedSamples} / {e.numeric.adaptive?.limit??e.numeric.samples.length}</bdi>
+              {e.numeric.adaptive&&<> · {tr("采样请求")} <bdi dir="ltr">{e.numeric.samples.length} / {e.numeric.adaptive.limit}</bdi></>} · {tr("库内相对权重")}
+            </p>}
             {typeof d.confidence==="number"&&d.confidence>=0&&d.confidence<=1&&<p className="evidence-count">{tr("判定置信度")} <bdi>{weight(d.confidence)}</bdi></p>}
             {shortage&&<button type="button" className="inspect-samples" onClick={()=>inspectDetails("numeric-samples")} aria-controls="numeric-samples">
               <ListChecks size={14}/>{rejected?tr("样本 {{index}}",{index:rejected.index})+" · "+problemName(rejected):tr("查看采样质量")}<ChevronRight size={14}/>
             </button>}
           </div>
         </div>
+        {coverage&&<p className="channel-full-note">{coverage} {d.skippedSections?.map(name=>tr(name)).join(" · ")}</p>}
         {allFull&&<p className="channel-full-note">{tr("掺水规则中，本次 {{count}} 个计分项均得满分。候选权重用于判断型号，不代表真品概率。",{count:scored.length})}</p>}
         {findings.length>0&&<div className="finding-group">{observationsOnly&&<h3><CircleHelp size={14}/>{tr("观察项 · 不扣分，不据此判假")}</h3>}<ul className="audit-findings">{findings.map(finding=><li key={finding}>{finding}
           {finding===tr(outputLimitWarning)&&<button type="button" aria-controls="request-details" onClick={()=>inspectDetails("request-details",true)}>{tr("查看明细")}<ChevronRight size={13}/></button>}
@@ -171,7 +175,7 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
           <span>{tr("按有效计分项折算，四舍五入。证据不足时最高 {{cap}} 分。",{cap:provisional.cap})}</span>
           {e.numeric?.claimedReferences.length&&!d.items.some(row=>row.name==="数值指纹")?<span>{tr(e.numeric.state==="insufficient"?"候选区分不足，指纹项暂停计分。":"指纹证据存在分歧，该项未计入总分。")}</span>:null}
           {d.items.some(row=>row.name==="数值指纹")&&<span>{tr("数值指纹得分按目标权重和有效样本达标比例计算。")}</span>}
-        </div>:d.method==="chanshui"?<p className="report-caption">{tr(e.kind==="quick"?"本次只评估协议和客观任务，未执行身份对照。":"按适用项目分配 100 分，未完成的计分项得 0 分。")}</p>:<p className="report-caption">{tr("按本次冻结的方案权重计算。冲突和复核条件可能限制最终得分。")}
+        </div>:d.method==="chanshui"?<p className="report-caption">{tr(scoringNote)}</p>:<p className="report-caption">{tr("按本次冻结的方案权重计算。冲突和复核条件可能限制最终得分。")}
           {e.numeric?.claimedReferences.length&&report.verdict==="review"&&!d.items.some(row=>row.name==="数值指纹")?tr("指纹证据存在分歧，该项未计入总分。"):null}</p>}
         {retained&&closest?<div className="score-explanation" data-uncertain="true">
           <p>{tr("首选型号权重 {{weight}}，未达到 99.9% 的替换判定线，指纹项保留 {{points}} 分。渠道满分也无法确认所测型号。",{weight:weight(closest.weight),points:fpPart.points})}</p>
@@ -195,10 +199,10 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
     </div>
     {(e.vision||e.cache||e.web||e.channelChecks?.length)&&<section className="lab-block token-report audit-usage">
       <header><h2>{tr("渠道检测明细")}</h2></header>
-      {e.vision&&<p><strong>{tr(e.vision.strict?"识图能力":"识图连通")}</strong> · {tr(e.vision.recognized?"已识别":"未识别")}
-        {e.vision.deviation!==undefined&&<> · {tr("收盘价总和误差 {{count}}",{count:e.vision.deviation})}</>} · {e.vision.score} / 100</p>}
-      {e.web&&<p><strong>{tr("联网检测")}</strong> · {tr(e.web.passed?"已收到搜索事件和来源":"未取得完整搜索证据")}</p>}
-      {e.cache&&<p><strong>{tr("缓存读写")}</strong> · {tr(e.cache.passed?"末轮缓存命中":"未核实缓存命中")}</p>}
+      {e.vision&&<p><strong>{tr(e.vision.strict?"识图能力":"识图连通")}</strong> · {d.skippedSections&&e.vision.error?tr("未完成"):<>
+        {tr(e.vision.recognized?"已识别":"未识别")}{e.vision.deviation!==undefined&&<> · {tr("收盘价总和误差 {{count}}",{count:e.vision.deviation})}</>} · {e.vision.score} / 100</>}</p>}
+      {e.web&&<p><strong>{tr("联网检测")}</strong> · {tr(d.skippedSections&&!e.web.known?"未完成":e.web.passed?"已收到搜索事件和来源":"未取得完整搜索证据")}</p>}
+      {e.cache&&<p><strong>{tr("缓存读写")}</strong> · {tr(d.skippedSections&&!e.cache.known?"未完成":e.cache.passed?"末轮缓存命中":"未核实缓存命中")}</p>}
       {e.conversation&&<p><strong>{tr("多轮对话与缓存")}</strong> · {tr(e.conversation.known?e.conversation.passed?"首轮信息复述正确":"首轮信息复述不符":"未完成")}</p>}
       {e.channelChecks?.map(check=><section className="vendor-observations" key={check.key}>
         <h3>{tr(sectionNames[check.key])}<bdi dir="ltr">{check.passed} / {check.total}</bdi></h3>
@@ -209,12 +213,19 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
     {e.injection&&<section className="lab-block token-report audit-usage">
       <header><h2>{tr("注入大小")}</h2><span>{tr("{{count}} 次请求",{count:e.injection.requests})}</span></header>
       <p>{injectionNote(e.injection)}</p>
-      {e.injection.state==="failed"&&<p className="lab-help">{tr("采样失败，本项得 0 分。无法据此判断是否存在额外输入。")}</p>}
+      {e.injection.hi&&<div className="usage-control">
+        <strong>{tr(e.injection.hi.source==="suite"?"自定义短请求基线 · hi 输入 {{count}} Token":"掺水短请求基线 · hi 输入 {{count}} Token",{count:e.injection.hi.reference})}</strong>
+        <span>{e.injection.hi.measured!==undefined&&tr("实测 {{count}} Token",{count:e.injection.hi.measured})}</span>
+        <p>{tr(e.injection.hi.state==="aligned"?"用量与短请求基线一致，无法据此确认具体型号。":
+          e.injection.hi.state==="higher"?"输入高于基线，请核对网关附加内容和缓存用量。":"短请求证据不足，未参与评分。")}</p>
+      </div>}
+      {e.injection.state==="failed"&&<p className="lab-help">{tr(d.skippedSections?"采样未完成，本项未计分。":"采样失败，本项得 0 分。无法据此判断是否存在额外输入。")}</p>}
       {e.injection.state==="measured"&&<p className="lab-help">{e.injection.method==="cache"&&e.injection.nominal!==undefined&&e.injection.threshold!==undefined?
         tr("缓存基准 {{nominal}} Token，首次命中时输入 {{threshold}} Token。该差值用于估算，网关的缓存规则可能影响结果。",{nominal:e.injection.nominal,threshold:e.injection.threshold}):
         tr(e.injection.method==="cache"?"按缓存阈值与输入用量估算。":"按长短请求的输入差值估算。")}</p>}
     </section>}
     {e.toolCheck&&<ToolReport value={e.toolCheck}/>}
+    {e.claude&&<ClaudeEvidenceReport value={e.claude}/>}
     {e.pelican&&<DrawingPanel drawing={e.pelican}/>}
     {e.numeric&&<FingerprintReport value={e.numeric}/>}
     {e.behavior&&<BehaviorReport value={e.behavior}/>}

@@ -11,7 +11,7 @@ import {installAccess,memberAccess,resolveAccess} from "./access.ts"
 import {z} from "zod"
 
 declare module "fastify" {
-  interface Session {operator?:string,viewerId?:string,supplierId?:string,memberId?:string,memberEpoch?:number,socialSignedAt?:number}
+  interface Session {operator?:string,viewerId?:string,supplierId?:string,memberId?:string,memberEpoch?:number,memberSignedAt?:number,socialSignedAt?:number}
 }
 export const digest=(s:string)=>createHash("sha256").update(s).digest("hex")
 export const matchText=(a:string,b:string)=>timingSafeEqual(Buffer.from(digest(a)),Buffer.from(digest(b)))
@@ -20,6 +20,7 @@ export async function openMemberSession(req:FastifyRequest,member:{member_id:str
   await req.session.regenerate(["operator"])
   req.session.memberId=member.member_id
   req.session.memberEpoch=Number(member.epoch)
+  req.session.memberSignedAt=Date.now()
   req.session.viewerId=member.viewer_id
   return {ok:true}
 }
@@ -116,7 +117,7 @@ export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.Pro
     const data=loginInput.parse(req.body)
     authorize(req,data.code)
     await createOwner(db,data.login,data.password)
-    await req.session.regenerate(["viewerId","memberId","memberEpoch"])
+    await req.session.regenerate(["viewerId","memberId","memberEpoch","memberSignedAt","socialSignedAt"])
     req.session.operator=data.login
     return state(req,reply)
   })
@@ -129,7 +130,7 @@ export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.Pro
     const actual=(await derive(input.password,salt)).toString("hex")
     const granted=member&&await memberAccess(db,member.member_id)
     if(!matchText(hash,actual)||!row||!owner&&!granted)throw new AppError(401,"账号或密码不匹配")
-    await req.session.regenerate(["viewerId","memberId","memberEpoch"])
+    await req.session.regenerate(["viewerId","memberId","memberEpoch","memberSignedAt","socialSignedAt"])
     if(owner)req.session.operator=row.login_name
     else if(granted){req.session.operatorMember=member.member_id;req.session.operatorEpoch=granted.epoch;req.session.operatorGrant=granted.grant}
     return state(req,reply)
@@ -139,7 +140,7 @@ export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.Pro
     const granted=memberId&&memberEpoch!==undefined&&await memberAccess(db,memberId,memberEpoch)
     if(!granted||!await initialized())throw new AppError(403,"此账号尚未开通管理权限。")
     if(!req.session.operator){
-      await req.session.regenerate(["viewerId","memberId","memberEpoch"])
+      await req.session.regenerate(["viewerId","memberId","memberEpoch","memberSignedAt","socialSignedAt"])
       req.session.operatorMember=memberId
       req.session.operatorEpoch=granted.epoch
       req.session.operatorGrant=granted.grant
@@ -148,7 +149,7 @@ export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.Pro
   })
   app.post("/api/v1/session/logout",{onRequest:app.csrfProtection},async(req,reply)=>{
     // Remove only operator privileges. The member and their private reports have an independent lifecycle.
-    await req.session.regenerate(["viewerId","memberId","memberEpoch"])
+    await req.session.regenerate(["viewerId","memberId","memberEpoch","memberSignedAt","socialSignedAt"])
     return {...await state(req,reply),ok:true}
   })
 }

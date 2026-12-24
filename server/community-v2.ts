@@ -52,16 +52,21 @@ export async function ensureMemberCards(db:Database){
   })
 }
 
-export async function recordLowRating(tx:Executor,member:string,review:string,time:number){
+export async function lowRatingStats(tx:Executor,member:string,legacy=false){
+  // Schema 20 predates review_conflicts. Schema 39 revisits those authors.
+  const filter=legacy?"":" AND NOT EXISTS (SELECT 1 FROM review_conflicts p WHERE p.review_id=r.review_id)"
+  const [count]=await tx.rows("SELECT COUNT(*) AS n FROM low_ratings r WHERE r.member_id=?"+filter,[member])
+  const total=Number(count.n)
+  const latest=await tx.rows("SELECT r.stars FROM service_reviews r WHERE r.member_id=? AND r.stage='approved'"+filter+" ORDER BY r.updated_at DESC,r.review_id DESC",[member])
+  const end=latest.findIndex(r=>Number(r.stars)>=3)
+  return {total,streak:end<0?latest.length:end}
+}
+export async function recordLowRating(tx:Executor,member:string,review:string,time:number,legacy=false){
   const [prior]=await tx.rows("SELECT review_id FROM low_ratings WHERE review_id=?",[review])
   if(prior)return
   await tx.run("INSERT INTO low_ratings(review_id,member_id,created_at) VALUES(?,?,?)",[review,member,time])
-  const [count]=await tx.rows("SELECT COUNT(*) AS n FROM low_ratings WHERE member_id=?",[member])
-  const total=Number(count.n)
+  const {total,streak}=await lowRatingStats(tx,member,legacy)
   if(total<10)return
-  const latest=await tx.rows("SELECT stars FROM service_reviews WHERE member_id=? ORDER BY updated_at DESC,review_id DESC",[member])
-  const end=latest.findIndex(r=>Number(r.stars)>=3)
-  const streak=end<0?latest.length:end
   const [flag]=await tx.rows("SELECT flag_id FROM risk_flags WHERE member_id=?",[member])
   if(!flag)await tx.run("INSERT INTO risk_flags(flag_id,member_id,total_count,streak_count,stage,updated_at,note) VALUES(?,?,?,?,'open',?,'')",[randomUUID(),member,total,streak,time])
   else await tx.run("UPDATE risk_flags SET total_count=?,streak_count=?,updated_at=?,stage='open',note='' WHERE member_id=?",[total,streak,time,member])
@@ -94,7 +99,7 @@ export async function migrateProfiles(db:Database,suffix:string){
       await tx.run("INSERT INTO review_weights(review_id,action_name,changed_at) VALUES(?,'excluded',?)",[row.review_id,Date.now()])
     }
     const reviews=await tx.rows<{member_id:string,review_id:string,updated_at:number}>("SELECT r.member_id,r.review_id,r.updated_at FROM service_reviews r JOIN members m ON m.member_id=r.member_id WHERE r.stars<3 AND r.stage='approved' AND m.handle NOT LIKE '演示·%' ORDER BY r.updated_at")
-    for(const row of reviews)await recordLowRating(tx,row.member_id,row.review_id,row.updated_at)
+    for(const row of reviews)await recordLowRating(tx,row.member_id,row.review_id,row.updated_at,true)
     await tx.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[20,Date.now()])
   })
 }

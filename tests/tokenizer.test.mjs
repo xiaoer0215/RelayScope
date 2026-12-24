@@ -38,7 +38,7 @@ test("快速验真并发上限为四，分项超时不终止其他检查，用�
   assert.equal(count,7)
   assert.equal(e.partial,undefined)
   assert.equal(e.injection.issue,"timeout")
-  assert.equal(e.toolCheck.state,"unavailable")
+  assert.equal(e.toolCheck.state,"invalid")
   assert.equal(e.usage.outputTokens,15)
   assert.equal(e.calls.find(c=>c.stage==="injection").status,"failed")
   assert.equal(e.requestCount,count)

@@ -45,14 +45,15 @@ export async function measurePosterior(bank:TokenizerBank,model:string,setting:s
     if(readings.some(r=>!r))break
   }
   const start=rows[0]?.tokens
-  if(start===undefined||rows.filter(row=>row.probe).length<2)return insufficient
+  const answered=rows.filter(row=>row.probe).length
+  if(start===undefined||answered<2)return insufficient
   const top=step.Top
   const custom=setting&&setting!=="auto"&&setting!=="observe"?setting:undefined
   const expected=custom??(setting==="observe"?undefined:step.Claim?.expected?.join(" / ")||undefined)
   const measured={...meta,expected,compared:top.compared,matched:top.matched,kind:step.Kind,confidence:step.Confidence,
     unknown:step.Unknown,probability:!setting||setting==="auto"?step.Claim?.probability:undefined}
-  // Chanshui internal/tokenizer/probe.go only softens an inconsistency on
-  // baseline drift. It retains a positive match and its measured probability.
+  // Negative deltas can expose moving input even when the opening and closing
+  // controls match. Soften contradictions, retaining positive matches.
   const end=rows.at(-1)?.probe===""?rows.at(-1)!.tokens:undefined
   const baselineDrift=end!==undefined&&end!==start
   const variableInput=baselineDrift||rows.some(r=>r.probe&&r.tokens<start-5)
@@ -60,7 +61,7 @@ export async function measurePosterior(bank:TokenizerBank,model:string,setting:s
     top:step.Kind==="unknown"?undefined:top.id,label:step.Kind==="unknown"?undefined:top.series}
   let status=custom?(step.Kind!=="exact"||step.Confidence<.9?"uncertain":top.id===custom?"consistent":"inconsistent"):
     setting==="observe"?undefined:step.Claim?.status
-  if(status==="inconsistent"&&(baselineDrift||end===undefined))status="uncertain"
+  if(status==="inconsistent"&&(variableInput||end===undefined||answered<4||step.Kind==="unknown"&&step.Unknown<.5))status="uncertain"
   if(status==="consistent")return {...result,state:"match",reason:"输入用量差值与预期分词器相符。"}
   if(status==="inconsistent")return {...result,state:"review",reason:"输入用量差值与预期分词器不同，请复核网关处理方式。"}
   if(status==="uncertain"&&variableInput)return {...result,state:"ambiguous",reason:"输入用量波动，暂时无法确认分词器是否一致。"}

@@ -17,6 +17,11 @@ import {Crumbs} from "./shared"
 export function DetectedProfile({data,catalog=models}:{data:Detection,catalog?:Model[]}){
   const hasGroups=!!(data.groups.length||data.accountRead?.groups||data.accountRead?.unlinked?.length)
   const showEmpty=!hasGroups&&!data.unmatched.length&&data.platform!=="未识别"
+  const missingModels=data.accountRead?.unlinked?.some(g=>!g.models.length)
+  const modelSource=data.accountRead?.modelSource
+  // Some upstream deployments return a review placeholder as a public group.
+  // It is not a usable route and should never be presented as a detected group.
+  const detectedGroups=data.groups.filter(group=>!/^待核对$|^未命名分组$/.test(group.name.trim()))
   return <section className="detected-profile">
     <header>{data.logoId?<img width="32" height="32" src={"/api/v1/logo/"+data.logoId} alt={tr("识别到的站标")}/>:<Globe2 size={25}/>}
       <div><b>{data.name}</b><p>{data.domain}</p></div><span>{tr(data.platform)}</span></header>
@@ -24,20 +29,27 @@ export function DetectedProfile({data,catalog=models}:{data:Detection,catalog?:M
     {!!data.paymentMethods?.length&&<p>{tr("支付方式")} · {data.paymentMethods.map(m=>methodText[m]).join(" / ")}</p>}
     {data.rechargeRatio!==undefined&&<p>{tr("充值比例")} <bdi dir="ltr">1 : {data.rechargeRatio}</bdi> · {tr("官网公开配置")}</p>}
     {data.accountRead&&<p className="account-detect-result"><ShieldCheck size={15}/>{tr("账号分组")} · {tr("共 {{count}} 个分组，{{rates}} 个有倍率。",{count:data.accountRead.groups,rates:data.accountRead.rates})}</p>}
-    {data.groups.map(g=><div key={g.id}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong><small>{tr(protocols[g.protocol].title)}</small>
+    {detectedGroups.map(g=><div key={g.id}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong><small>{tr(protocols[g.protocol].title)}</small>
       <p>{g.modelIds.map(id=>catalog.find(m=>m.id===id)?.name??id).join("、")}</p></div>)}
-    {data.accountRead?.unlinked?.map((g,i)=><div key={"unlinked"+i}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong><small>{tr("待核对")}</small>
-      <p>{g.models.length?g.models.join("、"):tr("账号未返回该分组的可用型号。")}</p></div>)}
-    {data.unmatched.length>0&&<p>{tr("待核对的型号 ·")} {data.unmatched.join("、")}</p>}
+    {missingModels&&<p>{tr(modelSource==="disabled"?"站方未开放模型广场，分组名称与倍率已读取，型号列表暂不可获取。":
+      modelSource==="denied"?"站方未允许该账号读取模型广场，已保留读取到的分组和倍率。":
+      modelSource==="unavailable"?"模型广场暂未返回可用数据，已保留读取到的分组和倍率。":
+      "分组名称与倍率已读取，站方未返回的型号列表保留为空。")}</p>}
+    {data.accountRead?.unlinked?.map((g,i)=><div key={"unlinked"+i}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong>
+      <small>{tr(!g.models.length?"分组已读取":g.reason==="protocol-unavailable"?"协议未提供":"型号未关联")}</small>
+      {!!g.models.length&&<p>{g.models.join("、")}{g.reason==="protocol-unavailable"&&<> · {tr("该分组未声明调用协议，暂未建立可调用路由。")}</>}</p>}</div>)}
+    {data.unmatched.length>0&&<p>{tr("尚未收录的型号")} · {data.unmatched.join("、")}</p>}
     {!!data.announcements?.length&&<details className="mt-3 text-xs"><summary className="cursor-pointer">{tr("公告")} · {data.announcements.length}</summary>
       {data.announcements.map((announcement,i)=><p key={i}>{announcement}</p>)}</details>}
-    {data.info.filter(info=>info!=="未读取到可关联的公开分组，提交后由管理人员核对。"&&(data.platform!=="未识别"||!info.includes("自研"))).map((info,i)=><p key={i}>{tr(info)}</p>)}
+    {data.info.filter(info=>info!=="未读取到可关联的公开分组，提交后由管理人员核对。"&&
+      !(missingModels&&modelSource&&["站方未开放模型广场。","站方要求登录后查看模型广场，未读取非公开内容。"].includes(info))&&
+      (data.platform!=="未识别"||!info.includes("自研"))).map((info,i)=><p key={i}>{tr(info)}</p>)}
     {showEmpty&&<p>{tr("没有读取到可公开展示的完整分组。你仍可提交，由平台核对后发布。")}</p>}
   </section>
 }
 export function Submit(){
   const {account}=useCommunity()
-  const {send,busy,fail}=useMemberAction("toast")
+  const {send,busy,fail}=useMemberAction()
   const [commerce,setCommerce]=useState(emptyCommerce)
   const [site,change]=useState("")
   const [detected,setProfile]=useState<Detection>()
@@ -213,6 +225,7 @@ export function Submit(){
             </div>
             <label>{tr("推荐留言（选填）")}<textarea name="message" maxLength={1000} rows={3} placeholder={tr("补充推荐理由或需要核对的信息。请勿填写密码、令牌等敏感内容。")}/></label>
             <p className="note-text">{tr("提交后由平台核对公开资料和分组。提交收录不会自动获得站点管理权限，站长可在登录后另行开通站长中心并验证域名。")}</p>
+            <Link className="read-link" to="account-rules?section=submission">{tr("社区守则")}<ArrowRight size={14}/></Link>
           </>}
           {fallback&&<aside className="submit-fallback"><p>{tr("未能读取")} {fallback}{tr("。你可以重试，或先提交网站名称和介绍。")}</p>
             <Button type="button" variant="outline" disabled={busy} onClick={()=>{

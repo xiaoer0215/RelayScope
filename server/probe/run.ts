@@ -6,7 +6,7 @@ import {attachSuite} from "../suites.ts"
 import {singleUseClient,ProbeFailure,type Ask} from "./transport.ts"
 import {defaultNumericPlan,detectorsFor,extensionLimit,recoveryLimit,requestCounts,type DetectorId,type DetectorResult} from "../../src/detection.ts"
 import {evaluate,type Evidence,type ProtocolEvidence,type Suite,type TaskOutcome} from "../../src/verification.ts"
-import {attributeNumeric,parseNumbers,samplingRound,type NumericInput} from "../fingerprint/math.ts"
+import {attributeNumeric,parseNumericReply,samplingRound,type NumericInput} from "../fingerprint/math.ts"
 import {measuredTokens,nextTokenizerProbe,tokenizerEvidence} from "../fingerprint/tokenizer.ts"
 import {measurePosterior,supportsPosterior} from "../fingerprint/posterior.ts"
 import {chanshui} from "../fingerprint/chanshui.ts"
@@ -159,7 +159,8 @@ export async function runSuite(suite:Suite,model:Model,protocol:Protocol,ask:Ask
         if(check)vendor={id:"vendor",label:sectionNames[check.key],status:check.passed===check.total?"passed":"warning",
           startedAt:at,finishedAt:Date.now(),completed:check.passed,total:check.total}
       }
-      if(response.text&&!response.invalid)validReplies++
+      const answered=!!response.text?.trim()&&!response.invalid&&response.ended!==false&&response.complete
+      if(answered)validReplies++
       if(id!=="tokenizer"){
         observedProtocol.received++
         if(response.sse)observedProtocol.sse++
@@ -170,7 +171,7 @@ export async function runSuite(suite:Suite,model:Model,protocol:Protocol,ask:Ask
         if(response.model)observedProtocol.identified++
         if(response.usageOK)observedProtocol.usage++
         if(response.invalid)observedProtocol.invalid++
-        if(!response.invalid&&response.text){
+        if(answered){
           const reported=response.model
           const matched=!response.modelChanged&&!!reported&&[model.alias,...suite.aliases??[]].some(alias=>
             reported===alias||compatibleNames(alias,reported))
@@ -194,7 +195,7 @@ export async function runSuite(suite:Suite,model:Model,protocol:Protocol,ask:Ask
       if(context.signal?.aborted)throw new AppError(408,"检测已取消或超时")
       if(first||cause instanceof ProbeFailure&&cause.stopsRun)throw cause
     }finally{
-      const status=!response&&context.signal?.aborted?"incomplete":!response||response.invalid?"failed":response.complete?"complete":"incomplete"
+      const status=!response&&context.signal?.aborted?"incomplete":!response||response.invalid?"failed":response.complete&&response.ended!==false?"complete":"incomplete"
       call.status=status;call.usage=response?.usage??failedUsage
       if(status==="complete"&&id==="ability"&&prompt.length>0&&Buffer.byteLength(prompt)<=256){
         const tokens=measuredTokens(protocol,response?.usage)
@@ -215,8 +216,8 @@ export async function runSuite(suite:Suite,model:Model,protocol:Protocol,ask:Ask
       }
       emit()
     }
-    if(first&&(!response?.text||response.invalid))throw new AppError(502,"未收到有效文本，不能据此判断模型身份")
-    if(response?.invalid){response=undefined;error="上游请求未完成"}
+    if(first&&(!response?.text?.trim()||response.invalid||response.ended===false||!response.complete))throw new AppError(502,"未收到有效文本，不能据此判断模型身份")
+    if(response&&(response.invalid||response.ended===false||!response.complete&&id!=="tokenizer")){response=undefined;error="上游请求未完成"}
     return {response,error,httpStatus,durationMs:Math.max(1,Date.now()-at)}
   }
   const limit=context.personal?(context.concurrent?.concurrency??4):1
@@ -297,7 +298,7 @@ export async function runSuite(suite:Suite,model:Model,protocol:Protocol,ask:Ask
           await runBatch(batch,async({position,supplemental,extended})=>{
             const challenge=samples[position]
             const result=await schedule(()=>execute(challenge.prompt,"numeric",{maxOutputTokens}))
-            numericInputs[position]={numbers:result.response?parseNumbers(result.response.text):[],requested:challenge.count,durationMs:result.durationMs,elapsedMs:result.response?.elapsedMs,
+            numericInputs[position]={...parseNumericReply(result.response?.text??""),requested:challenge.count,durationMs:result.durationMs,elapsedMs:result.response?.elapsedMs,
               supplemental:supplemental||undefined,extended:extended||undefined,httpStatus:result.httpStatus,
               error:result.error||result.response?.invalid?"request":undefined}
           })

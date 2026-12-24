@@ -30,7 +30,12 @@ export async function configuration(tx:Executor){
   const old=config.weights
   const availability=old.verification===undefined?initialConfig.weights.availability:old.availability
   const weights={availability,verification:100-availability,coverage:old.coverage??initialConfig.weights.coverage,minChecks:old.minChecks??initialConfig.weights.minChecks}
-  const branding={...initialConfig.branding,...config.branding}
+  // Keep retired settings out of both the public catalog and the strict editor payload.
+  const branding={...initialConfig.branding}
+  for(const key of Object.keys(branding) as (keyof typeof branding)[]){
+    const value=config.branding?.[key]
+    if(value!==undefined)Object.assign(branding,{[key]:value})
+  }
   if(branding.defaultTarget!=="web")branding.defaultTarget="api"
   const settings={lines:[{...initialConfig.lines[0],id:source.id}],weights,branding}
   return {revision:Number(row.revision),mode:row.mode_name,settings}

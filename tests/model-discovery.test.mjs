@@ -91,6 +91,8 @@ test("检测协议尊重完整地址和网关声明，无声明时按型号识�
   assert.deepEqual(selectProtocol(base+"/chat/completions","claude-opus-5-5","claude",["anthropic"]),{protocol:"openai",source:"address"})
   assert.deepEqual(selectProtocol("https://api.anthropic.com/v1","claude-sonnet-4-5"),{protocol:"anthropic",source:"address"})
   assert.deepEqual(selectProtocol(base,"custom",undefined,[],"responses"),{protocol:"responses",source:"group"})
+  assert.equal(selectProtocol(base,"gpt-6.3-astra","openai",["responses","openai"],"openai").protocol,"openai")
+  assert.equal(selectProtocol(base,"gpt-6.3-astra","openai",["responses"],"openai").protocol,"responses")
 })
 
 test("令牌模型按原协议读取，支持游标、网关字符串列表和自定义路径，过滤不可验真的标识",async t=>{

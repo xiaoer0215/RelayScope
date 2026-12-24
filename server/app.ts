@@ -70,17 +70,18 @@ function frontend(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
 }
 
 function catalogRoutes(app:FastifyInstance,db:Database){
+  const version="catalog-v15"
   let cached:{key:string,respond:ReturnType<typeof content>}|undefined
   const pending=new Map<string,Promise<NonNullable<typeof cached>>>()
   app.get("/api/v1/catalog",async(req,reply)=>{
     const {mode,revision}=await configuration(db)
-    const key='"'+["catalog-v13",mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
+    const key='"'+[version,mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
     reply.header("ETag",key).header("Cache-Control","private, no-cache")
     if(req.headers["if-none-match"]===key)return reply.code(304).send()
     if(cached?.key!==key){
       let building=pending.get(key)
       if(!building){
-        building=db.transaction(publicSnapshot).then(snapshot=>({key:'"'+["catalog-v13",snapshot.mode,snapshot.revision,snapshot.mode==="demo"?0:snapshot.end-28800000].join("-")+'"',respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")})).finally(()=>pending.delete(key))
+        building=db.transaction(publicSnapshot).then(snapshot=>({key:'"'+[version,snapshot.mode,snapshot.revision,snapshot.mode==="demo"?0:snapshot.end-28800000].join("-")+'"',respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")})).finally(()=>pending.delete(key))
         pending.set(key,building)
       }
       cached=await building

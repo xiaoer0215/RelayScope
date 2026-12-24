@@ -1,0 +1,91 @@
+/* Site owners can change visibility without changing any probe grant. */
+.visibility-bulk,.probe-toolbar,.probe-record-actions,.review-lookup-controls{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px
+}
+.visibility-bulk{margin-block:0 12px}
+.visibility-bulk small{margin-inline-start:auto}
+.visibility-row>div label>span{min-width:0}
+.visibility-row>div label small,.visibility-options :is(bdi,code){overflow-wrap:anywhere}
+.visibility-options footer{flex-wrap:wrap}
+.visibility-options [hidden]{display:none}
+.merchant-probe,.probe-record,.review-lookup{min-width:0;overflow-wrap:anywhere}
+.merchant-probe :is(select,input,code),.review-lookup :is(input,code){min-width:0;max-width:100%}
+.merchant-probe button,.review-lookup button{max-width:100%;min-height:32px;height:auto;white-space:normal;line-height:1.4;padding-block:6px}
+.merchant-probe button svg,.review-lookup button svg{flex:none}
+.merchant-probe{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);--inset:20px}
+.merchant-probe .member-panel{margin:0;min-width:0}
+.probe-owner-bar{display:flex;align-items:flex-end;flex-wrap:wrap;gap:10px;margin:16px var(--inset)}
+.probe-owner-bar>label{flex:1 1 260px;min-width:0;display:grid;gap:6px;font-size:13px;font-weight:600}
+.probe-owner-bar>label>*,.probe-owner-bar select,.probe-new label>*{min-width:0;max-width:100%}
+.probe-owner-bar>button{flex-shrink:1;min-height:35px}
+.probe-owner-bar>button>span{font-variant-numeric:tabular-nums;font-size:12px;color:var(--soft)}
+.merchant-probe .visibility-options{margin:0 var(--inset) 16px}
+.probe-new{border-top:1px solid var(--line);padding-top:15px}
+.probe-new fieldset{display:grid;gap:12px;min-width:0;border:0;padding:0;margin:0}
+.probe-destination,.probe-record-detail>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:12px;line-height:1.6;color:var(--soft)}
+.probe-destination code{white-space:normal;color:var(--text)}
+.merchant-probe .member-form footer{justify-content:flex-end;flex-wrap:wrap}
+.merchant-probe .member-check{align-items:flex-start}
+.merchant-probe .member-check input{flex:none;margin-top:3px}
+.probe-toolbar{margin:14px var(--inset);justify-content:space-between}
+.probe-toolbar>div{display:flex;align-items:stretch;background:#f1f4f8;padding:3px;border-radius:.3rem;gap:3px}
+.probe-toolbar button{font-weight:500;color:#526179;font-size:13px;padding-inline:11px;border-radius:.3rem;min-height:30px}
+.probe-toolbar button[aria-pressed=true]{color:#1b334f;background:#fff;box-shadow:0 1px 3px #182c471c}
+.probe-toolbar button span{font-variant-numeric:tabular-nums;font-size:12px;margin-inline-start:4px}
+.probe-toolbar label{position:relative;flex:1 1 200px;max-width:330px;min-width:0}
+.probe-toolbar label svg{position:absolute;inset-inline-start:10px;top:50%;transform:translateY(-50%);color:var(--soft)}
+.probe-toolbar label input{padding-inline-start:32px;font-size:13px}
+.probe-section{margin:12px var(--inset)}
+.probe-section h3{display:flex;align-items:center;gap:7px;background:#f5f7fa;color:#2c455e;border-radius:.3rem;font-size:13px;padding:8px 12px}
+.probe-section h3 small{font-weight:500;color:var(--soft)}
+.probe-record{padding:12px;border-bottom:1px solid #edf0f3}
+.probe-record:last-child{border-bottom:0}
+.probe-record-line{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) auto;align-items:center;gap:10px 20px}
+.probe-record-model,.probe-record-summary{min-width:0;display:grid;gap:3px;font-size:13px;line-height:1.55}
+.probe-record-model strong{font-size:14px}
+.probe-record small,.probe-record-detail,.probe-record-detail>div{font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
+.probe-record-summary span{color:#146448}
+.probe-record-summary span[data-state=failed],.probe-record-actions .probe-revoke{color:#af341c}
+.probe-record-summary span[data-state=off]{color:var(--soft)}
+.probe-record .probe-advice{font-size:12px;margin:8px 0 0;line-height:1.65}
+.probe-record-detail{margin-top:6px}
+.probe-record-detail summary{display:flex;align-items:center;gap:5px;width:fit-content;max-width:100%;cursor:pointer;line-height:1.6}
+.probe-record-detail summary::-webkit-details-marker{display:none}
+.probe-record-detail[open] summary svg{transform:rotate(180deg)}
+.probe-record-detail>div{padding:8px 0}
+.probe-record-detail [data-slot=button]{min-height:30px}
+.probe-rotate{margin-block:12px;padding:13px;background:#f8fafc;border:1px solid var(--line);min-width:0;border-radius:.3rem}
+.probe-more{display:flex;margin:10px auto 18px}
+.review-lookup{border:1px solid var(--line);border-radius:.3rem;padding:12px;background:#f8fafc;font-size:13px}
+.review-lookup summary{cursor:pointer;color:#254f84;font-size:13px;font-weight:600}
+.review-lookup fieldset{margin-top:12px;display:grid;min-width:0;border:0;padding:0;gap:12px}
+.review-lookup .review-credentials{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+.review-lookup .review-credentials label{display:grid;gap:6px;min-width:0}
+.review-lookup label:has(input[type=checkbox]){align-items:flex-start;font-size:13px;gap:8px}
+.review-lookup input[type=checkbox]{flex:none;margin-top:3px}
+.review-lookup .detected-profile,.review-lookup>.review-lookup-controls,.review-notices{margin-top:12px}
+.review-lookup-controls>span{font-size:12px;color:var(--soft)}
+.review-notices ol{max-height:300px;overflow:auto;padding:0 6px;list-style:none}
+.review-notices li{padding:6px 0;border-bottom:1px solid var(--line)}
+.review-notices time{font-size:12px;color:var(--soft)}
+@media(max-width:1040px){
+  .probe-record-line{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .probe-record-actions{grid-column:1/-1}
+}
+@media(max-width:640px){
+  .merchant-probe{--inset:14px}
+  .probe-owner-bar>label{flex-basis:100%}
+  .probe-owner-bar>button{flex:1 1 110px;font-size:13px}
+  .probe-toolbar label{max-width:none}
+  .probe-record{padding:12px 3px}
+  .probe-record-line{grid-template-columns:minmax(0,1fr);gap:7px}
+  .probe-record-summary{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+  .probe-record-detail summary{min-height:32px}
+  .probe-record-actions button,.merchant-probe .member-form footer button{flex:1 1 auto;min-height:36px}
+  .probe-record-actions{gap:4px}
+  .probe-toolbar>div{width:100%}
+  .probe-toolbar button{flex:1 1 auto;padding-inline:6px}
+  .merchant-probe .visibility-options{margin-inline:8px}
+  .visibility-bulk button{flex:1 1 100px;white-space:normal;height:auto;min-height:34px;max-width:100%}
+  .merchant-probe .member-form .panel-pair{grid-template-columns:minmax(0,1fr)}
+}

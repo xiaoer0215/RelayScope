@@ -17,7 +17,7 @@ export type NumericEvidence={
   replay?:import("./chanshui-replay.ts").ReplayCode[],familyCovered?:boolean,variantConflict?:boolean,cross?:CrossEvidence
   adaptive?:{base:number,limit:number,recovery:number},stability?:number,familyWeight?:number,agreementMode?:"leave-one-out"
   method:"robust-numeric-v1"|"chanshui",winningFamily?:string,lowConfidence?:boolean,bankId:string,bankLabel:string,source:string,sourceCommit:string,
-  referenceSamples?:number,referenceNumbers?:number,
+  referenceSamples?:number,referenceNumbers?:number,localReferences?:string[],
   checksum:string,modelCount:number,minimumSamples:number,usedSamples:number,minimumWeight:number,minimumAgreement:number,minimumMargin:number,
   state:"match"|"mismatch"|"suspicious"|"insufficient"|"unmapped",claimedReferences:string[],
   candidates:NumericCandidate[],samples:NumericSample[],targetWeight:number,topWeight:number,
@@ -42,18 +42,25 @@ export type TokenizerEvidence={
   expected?:string,top?:string,label?:string,state:"match"|"review"|"observed"|"ambiguous"|"insufficient"|"drift",reason:string
 }
 
-export type FingerprintReference={id:string,label:string,family:string,familyName:string,aliases:string[],samples:number}
+export type FingerprintReference={id:string,label:string,family:string,familyName:string,aliases:string[],samples:number,local?:true}
 export type FingerprintBankSummary={
   id:string,label:string,checksum:string,createdAt:number,modelCount:number,source:string,sourceCommit:string,notice:string
+  changes?:{added:string[],missing:string[]}
 }
 export type ReferenceLibrary={
   label:string,source:string,sourceCommit:string,
-  references:(Pick<FingerprintReference,"id"|"label"|"family"|"familyName">&{samples?:number,numbers:number})[]
+  references:(Pick<FingerprintReference,"id"|"label"|"family"|"familyName"|"local">&{samples?:number,numbers:number,aliases?:string[]})[]
 }
 export type FingerprintIndex={revision:number,activeId:string,tokenizerClasses?:{id:string,label:string}[],banks:FingerprintBankSummary[],references:FingerprintReference[]}
 
 
 export const referenceName=canonicalModel
+export function referenceDisplayName(ref:{id:string,label:string},catalog:readonly {alias:string,name:string}[]){
+  if(ref.label!==ref.id)return ref.label
+  const id=canonicalModel(ref.id)
+  const matches=catalog.filter(model=>canonicalModel(model.alias)===id)
+  return matches.length===1?matches[0].name:ref.label
+}
 export function referenceMatches(reference:{id:string,aliases?:string[]},aliases:string[]){
   return [reference.id,...reference.aliases??[]].some(candidate=>aliases.some(alias=>compatibleNames(alias,candidate)))
 }

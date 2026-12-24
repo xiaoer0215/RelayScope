@@ -6,6 +6,7 @@ import {channelCalculation,composeScore,fingerprintDecision,injectionScore,secti
 import {numericChallenges} from "../src/chanshui-prompts.ts"
 import {compatibleNames,modelFamily,strictVision,numericOutputLimit,resolveModelPlan} from "../src/chanshui-family.ts"
 import {checkInjection} from "../server/probe/injection.ts"
+import {claudeHiReference} from "../src/chanshui-claude.ts"
 import {nativeCheck,cacheResult,runChannel} from "../server/probe/channel.ts"
 import {chartChallenge,gradeChart} from "../server/probe/vision.ts"
 import {ProbeFailure} from "../server/probe/transport.ts"
@@ -157,10 +158,42 @@ test("候选权重仅影响指纹归因，分数无固定封顶，确认阈值�
   assert.equal(evaluateNow().items.some(x=>x.key==="injection"),false)
   assert.equal(evaluateNow().score,100)
   e.injection={state:"failed"}
-  assert.equal(evaluateNow().items.find(x=>x.key==="injection").points,0)
-  assert.ok(evaluateNow().score<100)
+  assert.deepEqual(evaluateNow().skippedSections,["注入大小"])
+  assert.equal(evaluateNow().score,100)
+  assert.ok(evaluateNow().evidenceCoverage<100)
   e.injection={state:"measured",tokens:70}
   assert.equal(evaluateNow().items.find(x=>x.key==="injection").rawPoints,8)
+})
+test("RS-ID 3.4 按证据分配权重，传输中断和真实失败分别处理",()=>{
+  const e={...base("responses"),numeric:{claimedReferences:["gpt-6"],usedSamples:2,topWeight:1,
+    candidates:[{id:"gpt-6",family:"gpt",claimed:true,weight:1}],reason:"有效样本不足"},
+    toolCheck:{state:"incomplete",requests:2},web:{known:false,passed:false,requests:1},
+    vision:{recognized:false,strict:true,score:0,error:"request"},injection:{state:"failed",issue:"timeout"}}
+  const assess=()=>evaluate(e,{alias:e.requested},e.protocol)
+  const missing=assess()
+  assert.equal(missing.score,null)
+  assert.equal(missing.evidenceCoverage,0)
+  assert.equal(missing.verdict,"insufficient")
+  assert.deepEqual(missing.items,[])
+  assert.deepEqual(missing.skippedSections,["数值指纹","注入大小","工具调用","识图能力","联网检测"])
+  e.toolCheck.state="unavailable"
+  e.numeric.usedSamples=3
+  const valid=assess()
+  assert.equal(valid.score,100)
+  assert.equal(valid.evidenceCoverage,44)
+  assert.equal(valid.verdict,"consistent")
+  assert.deepEqual(channelCalculation(valid).items.map(row=>row.key),["fingerprint"])
+  e.toolCheck.state="invalid"
+  assert.equal(assess().score,78)
+  e.toolCheck.state="passed"
+  e.injection={state:"measured",tokens:4226}
+  const actual=assess()
+  assert.equal(actual.score,86)
+  assert.deepEqual(actual.items.map(row=>[row.key,row.points,row.max]),[["fingerprint",61,61],["injection",8,22],["tools",17,17]])
+  e.numeric.replay=["fp_cyclic_wrap","fp_block_rotation_replay"]
+  e.injection={state:"failed",issue:"usage"}
+  assert.equal(assess().verdict,"review")
+  assert.deepEqual(assess().items.map(row=>[row.key,row.points]),[["fingerprint",0],["tools",22]])
 })
 test("规范型号和协议判断保留路由、日期及特殊版本映射",()=>{
   for(const [a,b] of [["[route]vendor/claude-opus-4-6-20261001-thinking","claude-opus-4.6"],
@@ -212,6 +245,9 @@ test("型号归因独立于缓存与返回标识，家族权重不能替代具�
   n.candidates[0]={id:alias,claimed:true,family:"gpt",weight:.97}
   n.topWeight=.97
   assert.equal(assess().verdict,"consistent")
+  assert.equal(assess().score,100)
+  assert.deepEqual(assess().skippedSections,["缓存读写"])
+  e.cache.known=true
   assert.ok(assess().score<100)
   e.returned=""
   assert.equal(assess().verdict,"consistent")
@@ -229,6 +265,57 @@ test("339216d6 不将正常快速回复的短共享前缀误判回放，保留�
   repeated[1].numbers=[...repeated[0].numbers]
   assert.ok(replaySignals(repeated).includes("fp_static_replay"))
 })
+test("掺水 Claude 5.6 短请求按协议与精确版本计量，证据不足时不误报",async()=>{
+  for(const id of ["claude-opus-5-6","anthropic/claude-sonnet-5.6","[custom]claude-sonnet-5-6-20261201","claude-opus-5-6:thinking"])
+    assert.equal(claudeHiReference(id)?.tokens,10)
+  for(const id of ["claude-opus-5","claude-opus-5-5","claude-opus-5-60","claude-opus-5-7","myclaude-sonnet-5-6","gpt-5.6"])
+    assert.equal(claudeHiReference(id),undefined)
+  for(const [usage,state,measured] of [
+    [{inputTokens:10},"aligned",10],[{inputTokens:8},"inconclusive",8],
+    [{inputTokens:5,cacheReadTokens:5},"inconclusive",10],
+    [{inputTokens:9,cacheReadTokens:5,cacheWriteTokens:20},"higher",34],
+    [{outputTokens:1},"inconclusive",undefined]
+  ]){
+    const e=base("anthropic"),requests=[]
+    const alias="claude-opus-5.6"
+    await checkInjection(async(prompt,options)=>{
+      requests.push(prompt)
+      if(prompt==="hi"){
+        const request=requestFor("anthropic",alias,prompt,"mock",false,options)
+        assert.deepEqual(request.body.messages,[{role:"user",content:"hi"}])
+        assert.equal(request.body.max_tokens,8)
+        assert.equal(request.body.system,undefined)
+        return {complete:true,usage}
+      }
+      const total=Math.round(options.system.length/4),write=total>=512?total:0
+      return {complete:true,usage:{inputTokens:total-write,cacheWriteTokens:write,outputTokens:1}}
+    },alias,signal,e,progress)
+    assert.equal(requests.filter(p=>p==="hi").length,1)
+    assert.equal(e.injection.hi.model,"claude-opus-5-6")
+    assert.equal(e.injection.hi.reference,10)
+    assert.equal(e.injection.hi.state,state)
+    assert.equal(e.injection.hi.measured,measured)
+    assert.equal(e.injection.tokens,0)
+    assert.equal(e.injection.requests,requests.length)
+    assert.equal(e.usage.totalRequests,requests.length)
+    assert.ok(requests.length<=16)
+  }
+})
+
+test("方案可覆盖或停用 Claude 短请求基线，停用后不额外发出 hi",async()=>{
+  const alias="claude-sonnet-5-6"
+  for(const reference of [null,{model:alias,source:"suite",tokens:13}]){
+    const e=base("anthropic"),prompts=[]
+    await checkInjection(async(prompt,options)=>{
+      prompts.push(prompt)
+      if(prompt==="hi")return {complete:true,usage:{inputTokens:13}}
+      const total=Math.round(options.system.length/4),write=total>=512?total:0
+      return {complete:true,usage:{inputTokens:total-write,cacheWriteTokens:write,outputTokens:1}}
+    },alias,signal,e,progress,undefined,reference)
+    assert.equal(prompts.filter(p=>p==="hi").length,reference?1:0)
+    assert.deepEqual(e.injection.hi,reference?{model:alias,reference:13,source:"suite",state:"aligned",measured:13}:undefined)
+  }
+})
 test("注入拟合、阈值、异常、请求预算和中止均保留准确用量",async()=>{
   const e=base("openai")
   const completed=await checkInjection(async msg=>({complete:true,usage:{inputTokens:120+(msg.length+1)/2,outputTokens:1}}),"qwen",signal,e,progress)
@@ -243,10 +330,12 @@ test("注入拟合、阈值、异常、请求预算和中止均保留准确用�
   const step=await checkInjection(async()=>({complete:true,usage:{outputTokens:12}}),"qwen",signal,noUsage,progress)
   assert.equal(noUsage.injection.state,"failed")
   assert.equal(noUsage.injection.issue,"usage")
-  assert.equal(step.detectors.at(-1).status,"failed")
+  assert.equal(step.detectors.at(-1).status,"insufficient")
   assert.equal(step.detectors.at(-1).summary,"接口缺少输入用量，无法估算。")
   const failure=evaluate(noUsage,{alias:noUsage.requested},noUsage.protocol)
-  assert.deepEqual(failure.items.map(row=>[row.key,row.known,row.points]),[["injection",true,0]])
+  assert.equal(failure.score,null)
+  assert.deepEqual(failure.items,[])
+  assert.deepEqual(failure.skippedSections,["注入大小"])
   assert.equal(noUsage.requestCount,4)
   const claude=base("anthropic")
   await checkInjection(async(prompt,options)=>{

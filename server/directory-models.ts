@@ -3,6 +3,7 @@ import type {GroupRecord,ServiceRecord} from "../src/contracts.ts"
 import type {Detection} from "../src/community.ts"
 import type {Executor} from "./database.ts"
 import {group} from "./validation.ts"
+import {planRoutes} from "./group-visibility.ts"
 import {discoveredGroupId,type PublicDeclaration} from "./directory-identifiers.ts"
 
 type Snapshot={domain:string,approved_models:string,unlinked:string|null,checked_at:number|null}
@@ -93,6 +94,6 @@ export async function ownerModelLists(tx:Executor,site:ServiceRecord){
   return {
     revision:site.revision,checkedAt:snapshot?.checked_at??undefined,
     declarations:snapshot?.unlinked?(JSON.parse(snapshot.unlinked) as PublicDeclaration[]).map(({name,aliases})=>({name,aliases})):[],
-    groups:site.groups.map(g=>({id:g.id,name:g.name,hidden:!!g.hidden,count:g.modelIds.length,protocol:g.protocol,modelIds:g.modelIds}))
+    groups:planRoutes(site.groups,true).map(g=>({id:g.id,planId:g.planId,name:g.name,ratio:g.ratio,hidden:!!g.hidden,count:g.modelIds.length,protocol:g.protocol,modelIds:g.modelIds}))
   }
 }

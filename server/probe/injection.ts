@@ -3,6 +3,7 @@
 import {randomBytes,randomUUID} from "node:crypto"
 import {setTimeout as delay} from "node:timers/promises"
 import {injectionBudget,type InjectionMeasurement} from "../../src/chanshui-score.ts"
+import {claudeUsageReference,type ClaudeUsageReference,type ClaudeHiCheck} from "../../src/chanshui-claude.ts"
 import type {VerificationProgress,DetectorProgress} from "../../src/endpoint.ts"
 import type {ChannelEvidence} from "./parallel-channel.ts"
 import {measuredTokens,summarizeCalls,type CallUsage} from "../../src/usage.ts"
@@ -38,7 +39,7 @@ function thresholdEstimate(rows:Point[],nominal:number,threshold:number,atFloor:
   if(hidden<(claude?8:24))hidden=0
   if(atFloor&&threshold<200&&read>nominal)hidden=Math.max(hidden,read-threshold)
   const {slope,intercept}=fit(lo,hi)
-  const visible=slope>0&&slope<=1.2&&intercept>0?intercept:
+  const visible=slope>0&&slope<=1.2?Math.max(0,intercept):
     Math.max(0,Math.min(...ordered.map(row=>row.total-Math.round(row.bytes*(claude?.27:.25))-20)))
   if((visible>=200||atFloor&&lo.total>=nominal&&visible>=50)&&visible>hidden)
     return {state:"measured",method:"visible",tokens:visible,threshold,nominal}
@@ -127,7 +128,7 @@ async function gptMeasure(alias:string,send:Measure,signal:AbortSignal):Promise<
   return thresholdEstimate([...rows.values()],1024,high.total,lo===0,false,high.read)
 }
 
-export async function checkInjection(ask:Ask,alias:string,signal:AbortSignal,e:ChannelEvidence,last:VerificationProgress,progress?:(p:VerificationProgress)=>void){
+export async function checkInjection(ask:Ask,alias:string,signal:AbortSignal,e:ChannelEvidence,last:VerificationProgress,progress?:(p:VerificationProgress)=>void,usageReference?:ClaudeUsageReference|null){
   const protocol=e.protocol,maximum=injectionBudget(alias,protocol),calls:CallUsage[]=[]
   const stage:DetectorProgress={id:"injection",label:"注入大小",status:"running",completed:0,total:maximum,startedAt:Date.now()}
   const emit=(finished=false)=>{
@@ -149,10 +150,11 @@ export async function checkInjection(ask:Ask,alias:string,signal:AbortSignal,e:C
       throw error
     })
     call.usage=response.usage
-    call.status=response.invalid?"failed":response.complete?"complete":"incomplete"
+    call.status=response.invalid?"failed":response.complete&&response.ended!==false?"complete":"incomplete"
     stage.completed=calls.length
     const total=measuredTokens(protocol,response.usage)
-    if(response.invalid||!total||!response.usage)throw new ProbeFailure(502,"未取得输入用量")
+    if(response.invalid||response.ended===false)throw new ProbeFailure(502,"上游请求未完成")
+    if(!total||!response.usage)throw new ProbeFailure(502,"未取得输入用量")
     valid++
     return {bytes,total,read:response.usage.cacheReadTokens??0,write:response.usage.cacheWriteTokens??0,input:response.usage.inputTokens??0}
   }
@@ -167,10 +169,27 @@ export async function checkInjection(ask:Ask,alias:string,signal:AbortSignal,e:C
     if(error.stopsRun)throw error
     result={state:"failed",method:maximum===2?"linear":"cache",issue:error.code==="timeout"?"timeout":error.message==="未取得输入用量"?"usage":"request"}
   }
+  // Use only a spare request within the existing Claude injection budget. A
+  // failed optional control must not replace the main measurement or its score.
+  const reference=protocol==="anthropic"?(usageReference===undefined?claudeUsageReference(alias):usageReference):undefined
+  if(reference&&calls.length<maximum&&result.state!=="failed"){
+    const hi:ClaudeHiCheck={model:reference.model,reference:reference.tokens,source:reference.source,
+      ...(reference.revision?{revision:reference.revision}:{}),state:"inconclusive"}
+    try{
+      const point=await send("hi",{maxOutputTokens:8},2)
+      hi.measured=point.total
+      if(point.total>reference.tokens)hi.state="higher"
+      else if(point.total===reference.tokens&&!point.read&&!point.write)hi.state="aligned"
+    }catch(error){
+      if(signal.aborted)throw new AppError(408,"检测已取消或超时")
+      if(!(error instanceof ProbeFailure)||error.stopsRun)throw error
+    }
+    result.hi=hi
+  }
   const finish=Date.now()
   stage.finishedAt=finish
   stage.completed=stage.total=calls.length
-  stage.status=result.state==="unstable"?"insufficient":result.state==="failed"?"failed":(result.tokens??0)<50?"passed":"warning"
+  stage.status=result.state!=="measured"?"insufficient":(result.tokens??0)<50?"passed":"warning"
   if(result.state==="measured")stage.extraTokens=result.tokens
   if(result.state==="unstable")stage.summary="用量波动较大，无法可靠估算，本项不计分。"
   if(result.state==="failed")stage.summary=result.issue==="timeout"?"请求超时，无法估算额外输入。":result.issue==="usage"?"接口缺少输入用量，无法估算。":"上游请求未完成"

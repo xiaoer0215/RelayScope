@@ -9,12 +9,12 @@ import {mappedReferences,numericCoverage} from "../../src/fingerprint-types.ts"
 import type {NumericPlan} from "../../src/detection.ts"
 import type {NumericEvidence,NumericSample,SamplingRound} from "../../src/fingerprint-types.ts"
 import type {FingerprintBank,NumericBank} from "./schema.ts"
-export {parseNumbers,numberCounts,hellingerFeature,orderedFeature,scoreNumbers,softmax,distributionSimilarity} from "../../src/chanshui-numeric.ts"
+export {parseNumbers,parseNumericReply,numberCounts,hellingerFeature,orderedFeature,scoreNumbers,softmax,distributionSimilarity} from "../../src/chanshui-numeric.ts"
 
 export function resolveReferences(bank:NumericBank,aliases:string[]){
   return mappedReferences(bank.models,aliases)
 }
-export type NumericInput={numbers:number[],requested:number,durationMs:number,elapsedMs?:number,error?:NumericSample["error"],httpStatus?:number,supplemental?:boolean,extended?:boolean}
+export type NumericInput={numbers:number[],bodyNumbers?:number[],requested:number,durationMs:number,elapsedMs?:number,error?:NumericSample["error"],httpStatus?:number,supplemental?:boolean,extended?:boolean}
 
 // The live request scheduler and the offline holdout replay must use the same
 // unrounded leader weight. The final verdict has a separate threshold.

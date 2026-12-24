@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {createHmac} from "node:crypto"
+import {createCipheriv,createHmac,randomBytes,randomUUID} from "node:crypto"
 import {EventEmitter} from "node:events"
 import {syncBuiltinESMExports} from "node:module"
 import dns from "node:dns/promises"
@@ -293,7 +293,7 @@ test("收录与站长认证独立，站长可评价，关联账号不可重复�
 })
 
 test("用户收款未配置时拒绝伪到账，商家预算、加密卡密和真实试用均按限额核算",async t=>{
-  const {app,db}=await instance(t,"demo","benefits")
+  const {app,db,env}=await instance(t,"demo","benefits")
   let dnsProof=""
   t.mock.method(dns,"resolveTxt",async()=>[[dnsProof]])
   syncBuiltinESMExports()
@@ -326,15 +326,34 @@ test("用户收款未配置时拒绝伪到账，商家预算、加密卡密和�
   assert.equal((await wallet(seller)).points,110)
   const common={service,total:2,title:"限量测试",details:"每位账号限用一次",consent:true}
   const approve=async offer=>ops("ops/offer-review",{id:offer.id,approved:true,note:"通过"})
-  await seller("account/offers",{...common,kind:"credit",amount:501},409)
-  const credit=await seller("account/offers",{...common,kind:"credit",amount:350})
+  // v39 reserved a wallet balance. Existing offers still redeem and refund after the upgrade.
+  const sellerId=(await wallet(seller)).id
+  const legacyCredit=async amount=>{
+    const id=randomUUID(),now=Date.now()
+    await db.transaction(async tx=>{
+      await ledger(tx,sellerId,"预留赠送额度",0,-amount*common.total,"fund-"+id)
+      await tx.run("INSERT INTO offers(offer_id,member_id,service_id,kind,title,details,total,remaining,stage,created_at,updated_at,scope,ciphertext,note) VALUES(?,?,?,'credit',?,?,?,?,'pending',?,?,?,NULL,'')",
+        [id,sellerId,service,common.title,common.details,common.total,common.total,now,now,JSON.stringify({amount})])
+    })
+    return {id}
+  }
+  await seller("account/offers",{...common,kind:"credit",amount:350},400)
+  const credit=await legacyCredit(350)
   const voucher=await seller("account/offers",{...common,kind:"voucher",cards:["VOUCHER-A","VOUCHER-B"]})
   const targetGroup=site.groups[0]
   const targetModel=(await seller("catalog")).models.find(m=>m.id===targetGroup.modelIds[0])
   const token=random()
   const calls=mockTrialProvider(t,token,targetModel.alias)
-  await seller("account/offers",{...common,kind:"trial",model:targetModel.id,group:targetGroup.id},400)
-  const trial=await seller("account/offers",{...common,kind:"trial",model:targetModel.id,group:targetGroup.id,token})
+  await seller("account/offers",{...common,kind:"trial",model:targetModel.id,group:targetGroup.id,calls:1},400)
+  // Existing single-use trials have no pass or call limit in the encrypted v39 scope.
+  const trial={id:randomUUID()}
+  const scope=JSON.stringify({base:site.access,group:targetGroup.id,model:targetModel.id,alias:targetModel.alias,protocol:targetGroup.protocol})
+  const iv=randomBytes(12)
+  const cipher=createCipheriv("aes-256-gcm",Buffer.from(env.OFFER_KEY,"hex"),iv)
+  cipher.setAAD(Buffer.from("trial/"+trial.id+"/"+sellerId+"/"+scope))
+  const ciphertext=Buffer.concat([cipher.update(token),cipher.final()])
+  await db.run("INSERT INTO offers(offer_id,member_id,service_id,kind,title,details,total,remaining,stage,created_at,updated_at,scope,ciphertext,note) VALUES(?,?,?,'trial',?,?,?,?,'pending',?,?,?,?,'')",
+    [trial.id,sellerId,service,common.title,common.details,common.total,common.total,Date.now(),Date.now(),scope,Buffer.concat([iv,cipher.getAuthTag(),ciphertext]).toString("base64url")])
   assert.equal((await wallet(seller)).credit,200)
   assert.deepEqual(await user("offers?service="+service),[])
   await user("account/redeem",credit,409)
@@ -354,10 +373,11 @@ test("用户收款未配置时拒绝伪到账，商家预算、加密卡密和�
   await stranger("account/voucher",voucher,404)
   assert.ok(!JSON.stringify(await ops("ops/dashboard")).includes(code))
   const ask={...trial,prompt:"给出一条建议",confirmed:true}
+  await user("account/redeem",trial,400)
   assert.equal((await user("account/trial",ask)).text,"live trial result")
   assert.equal(calls.length,1)
   await user("account/trial",ask,409)
-  const pending=await seller("account/offers",{...common,kind:"credit",amount:125})
+  const pending=await legacyCredit(125)
   assert.equal((await wallet(seller)).credit,300)
   await ops("ops/offer-review",{...pending,approved:false,note:"退回修改"})
   const activityMessages=(await seller("account")).messages.filter(m=>m.section==="publish")

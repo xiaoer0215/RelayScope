@@ -1,9 +1,9 @@
-import {providers,groupMatcher,listingMatches,type Provider,type Group,type Model,type Query} from "./data.ts"
+import {providers,groupMatcher,listingMatches,sitePath,type Provider,type Group,type Model,type Query} from "./data.ts"
 import {activeLine} from "./config.ts"
 import {checkFor} from "./verification.ts"
 import {rankings,siteTieBreak,wilson} from "./ranking.ts"
 import type {DirectoryStats} from "./community.ts"
-import {totalsFor,lastApiRecord,latestFor,type Sample,type Target,type Status} from "./health.ts"
+import {totalsFor,lastApiRecord,latestFor,type Sample,type Target,type Status,type Period} from "./health.ts"
 
 type RouteMatch={p:Provider,group:Group,model:Model}
 export type SiteMatch=(RouteMatch|{p:Provider,group:undefined,model:undefined})&{placement?:"ad"|"pin"}
@@ -39,7 +39,7 @@ export function catalogResults(query:CatalogQuery,source=providers,stats:Directo
       continue
     }
     const featured=ranked.get(p.id)
-    const primary=featured?.group&&featured.model&&options.find(({group,models})=>group===featured.group&&featured.model&&models.includes(featured.model))
+    const primary=featured?.group&&featured.model&&options.find(({group,models})=>group.id===featured.group?.id&&featured.model&&models.includes(featured.model))
     const row={p,group:primary?.group??options[0].group,model:primary&&featured?.model?featured.model:options[0].models[0]}
     if(query.health&&latestFor(p,row.group,query.target,row.model).status!==query.health)continue
     matches.push(row)
@@ -107,7 +107,7 @@ export function catalogResults(query:CatalogQuery,source=providers,stats:Directo
 }
 export type ReportRow=RouteMatch&{record:Sample}
 export function* reportResults(query:Query&{health:Status|""},source=providers):Generator<ReportRow>{
-  const matchesFor=groupMatcher(query)
+  const matchesFor=groupMatcher(query,true)
   for(const p of source){
     for(const {group,models} of matchesFor(p)){
       for(const model of models){
@@ -119,6 +119,14 @@ export function* reportResults(query:Query&{health:Status|""},source=providers):
 }
 export function reportPath({p,group,model}:RouteMatch){
   return "report/"+p.id+"?group="+group.id+"&probe="+model.id
+}
+export function monitorPath(p:Provider,g:Group|undefined,target:Target,period:Period="day",bucket=-1,model:Model|undefined=g?.models[0]){
+  if(!g)return "site/"+p.id+"?target=web&period="+period+"&section=checks"+(bucket>=0?"&hour="+bucket:"")
+  // A sample belongs to the exact route measured, even when today's
+  // configuration guide recommends a different protocol for that model.
+  const path=target==="api"&&bucket>=0&&model?
+    "site/"+p.id+"?group="+g.id+"&probe="+model.id:sitePath(p,g,model)
+  return path+"&target="+target+"&period="+period+(bucket>=0?"&section=checks&hour="+bucket:"")
 }
 
 export const pageSizes = [20,50,100]

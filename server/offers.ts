@@ -1,6 +1,6 @@
 import {publicGroupIndex} from "./group-visibility.ts"
 import {createCipheriv,createDecipheriv,createHmac,randomBytes,randomUUID} from "node:crypto"
-import type {FastifyInstance} from "fastify"
+import type {FastifyInstance,FastifyReply} from "fastify"
 import {z} from "zod"
 import {operator,rate} from "./auth.ts"
 import {secret,type Database,type Executor} from "./database.ts"
@@ -14,31 +14,34 @@ import {safeContent} from "./text.ts"
 import type {Offer} from "../src/community.ts"
 import type {Protocol} from "../src/data.ts"
 
-const common={service:serviceId,title:label(60),details:label(280)}
 const inventory=z.number().int().min(1).max(100)
+const common={service:serviceId,title:label(60),details:label(280),total:inventory,consent:z.literal(true)}
+const cards=z.array(z.string().trim().min(4).max(180).regex(/^[a-zA-Z0-9_.:-]+$/)).max(100).optional()
 const offerInput=z.discriminatedUnion("kind",[
-  z.object({...common,kind:z.literal("trial"),total:inventory,group:shortId,model:shortId,token:ephemeralToken.optional(),consent:z.literal(true)}).strict(),
-  z.object({...common,kind:z.literal("voucher"),total:inventory,cards:z.array(z.string().trim().min(4).max(180).regex(/^[a-zA-Z0-9_.:-]+$/)).max(100).optional(),consent:z.literal(true)}).strict(),
-  z.object({...common,kind:z.literal("credit"),total:inventory,amount:z.number().int().min(1).max(10000),consent:z.literal(true)}).strict()
+  z.object({...common,kind:z.literal("trial"),group:shortId,model:shortId,token:ephemeralToken.optional(),
+    calls:z.number().int().min(1).max(1000),expiresAt:z.number().int().min(1).max(253402300799999).optional()}).strict(),
+  z.object({...common,kind:z.literal("voucher"),cards}).strict(),
+  z.object({...common,kind:z.literal("credit"),cards,amount:z.number().int().min(1).max(10000)}).strict()
 ])
 const action=z.object({id:z.uuid()}).strict()
 const decision=action.extend({approved:z.boolean(),note:z.string().trim().max(220)}).strict()
 type OfferRow={offer_id:string,service_id:string,member_id:string,kind:Offer["kind"],title:string,details:string,total:number,remaining:number,stage:Offer["stage"],created_at:number,scope:string,note:string,ciphertext:string|null}
-type Scope={base?:string,group?:string,model?:string,alias?:string,protocol?:Protocol,amount?:number}
+type Scope={base?:string,group?:string,model?:string,alias?:string,protocol?:Protocol,amount?:number,delivery?:"voucher",calls?:number,expiresAt?:number}
 const columns="f.offer_id,f.service_id,f.member_id,f.kind,f.title,f.details,f.total,f.remaining,f.stage,f.created_at,f.scope,f.note"
-function present(row:OfferRow,privateView=false):Offer{
-  const {amount,group,model}=JSON.parse(row.scope) as Scope
+function present(row:OfferRow&{calls_left?:number|null},privateView=false):Offer{
+  const {amount,group,model,delivery,calls,expiresAt}=JSON.parse(row.scope) as Scope
   return {id:row.offer_id,service:row.service_id,kind:row.kind,title:row.title,details:row.details,total:row.total,
-    remaining:row.remaining,createdAt:row.created_at,stage:row.stage,group,model,amount,note:privateView?row.note:undefined}
+    remaining:row.remaining,createdAt:row.created_at,stage:row.stage,group,model,amount,delivery,calls,expiresAt,
+    callsLeft:row.calls_left??undefined,note:privateView?row.note:undefined}
 }
 export async function listOffers(tx:Executor,scope:"ops"|"public"|"mine"|"usage",id?:string,service?:string){
   if(scope==="usage"){
-    const rows=await tx.rows<OfferRow>("SELECT "+columns+" FROM offers f JOIN offer_usage u ON u.offer_id=f.offer_id WHERE u.member_id=? AND u.stage='done' ORDER BY u.used_at DESC LIMIT 100",[id!])
+    const rows=await tx.rows<OfferRow>("SELECT "+columns+",p.calls_left FROM offers f JOIN offer_usage u ON u.offer_id=f.offer_id LEFT JOIN trial_passes p ON p.offer_id=u.offer_id AND p.member_id=u.member_id WHERE u.member_id=? AND u.stage='done' ORDER BY u.used_at DESC LIMIT 100",[id!])
     return rows.map(row=>({...present(row),used:true}))
   }
   if(scope==="public"){
-    const rows=await tx.rows<OfferRow&{used:string|null}>("SELECT "+columns+",u.stage AS used FROM offers f JOIN services s ON f.service_id=s.service_id JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain AND f.member_id=o.member_id JOIN members m ON m.member_id=o.member_id LEFT JOIN offer_usage u ON f.offer_id=u.offer_id AND u.member_id=? WHERE s.active=1 AND m.enabled=1 AND m.handle NOT LIKE '演示·%' AND f.stage='approved' AND (f.remaining>0 OR u.stage='done')"+(service?" AND f.service_id=?":"")+" ORDER BY f.created_at DESC LIMIT 500",[id??"",...(service?[service]:[])])
-    const offers=rows.map(row=>({...present(row),used:!!row.used}))
+    const rows=await tx.rows<OfferRow&{used:string|null}>("SELECT "+columns+",u.stage AS used,p.calls_left FROM offers f JOIN services s ON f.service_id=s.service_id JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain AND f.member_id=o.member_id JOIN members m ON m.member_id=o.member_id LEFT JOIN offer_usage u ON f.offer_id=u.offer_id AND u.member_id=? LEFT JOIN trial_passes p ON p.offer_id=u.offer_id AND p.member_id=u.member_id WHERE s.active=1 AND m.enabled=1 AND m.handle NOT LIKE '演示·%' AND f.stage='approved' AND (f.remaining>0 OR u.stage='done')"+(service?" AND f.service_id=?":"")+" ORDER BY f.created_at DESC LIMIT 500",[id??"",...(service?[service]:[])])
+    const offers=rows.map(row=>({...present(row),used:!!row.used})).filter(o=>!o.expiresAt||o.expiresAt>Date.now())
     if(!offers.some(item=>item.group))return offers
     const visible=await publicGroupIndex(tx,service)
     return offers.filter(o=>!o.group||visible(o.service,o.group,o.model))
@@ -70,15 +73,22 @@ function decrypt(value:string,binding:string,env:NodeJS.ProcessEnv){
   }finally{key.fill(0)}
 }
 const active=new Map<string,Set<AbortController>>()
+function tokenHash(token:string,env:NodeJS.ProcessEnv){
+  const key=vaultKey(env)
+  try{return createHmac("sha256",key).update(token).digest("hex")}
+  finally{key.fill(0)}
+}
 async function endOffer(tx:Executor,row:OfferRow,stage:"rejected"|"revoked",note:string){
   const change=await tx.run("UPDATE offers SET stage=?,note=?,updated_at=?,ciphertext=NULL WHERE offer_id=? AND stage=? AND remaining=?",[stage,note,Date.now(),row.offer_id,row.stage,row.remaining])
   if(!change)throw new AppError(409,"发布记录已更新，请重新确认")
-  if(row.kind==="credit"&&row.remaining>0){
-    const amount=Number((JSON.parse(row.scope) as Scope).amount)*row.remaining
+  const scope=JSON.parse(row.scope) as Scope
+  if(row.kind==="credit"&&!scope.delivery&&row.remaining>0){
+    const amount=Number(scope.amount)*row.remaining
     if(!await tx.run("UPDATE members SET credit=credit+? WHERE member_id=? AND credit<=?",[amount,row.member_id,1000000000-amount]))throw new AppError(409,"账户余额上限，无法退回")
     await tx.run("INSERT INTO member_ledger(entry_id,member_id,event_name,points,credit,created_at) VALUES(?,?,?,0,?,?)",["refund-"+row.offer_id,row.member_id,"退回未领取额度",amount,Date.now()])
   }
   for(const controller of active.get(row.offer_id)??[])controller.abort()
+  if(scope.calls)await tx.run("UPDATE trial_passes SET ciphertext=NULL WHERE offer_id=?",[row.offer_id])
   await tx.run("UPDATE voucher_inventory SET ciphertext=NULL WHERE offer_id=? AND recipient IS NULL",[row.offer_id])
 }
 
@@ -90,7 +100,7 @@ export async function revokeOffers(tx:Executor,column:"member_id"|"service_id",i
   }
 }
 async function getOffer(tx:Executor,id:string){
-  const [row]=await tx.rows<OfferRow>("SELECT * FROM offers WHERE offer_id=?",[id])
+  const [row]=await tx.rows<OfferRow>("SELECT * FROM offers WHERE offer_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[id])
   if(!row)throw new AppError(404,"未找到发布记录")
   return row
 }
@@ -100,7 +110,7 @@ async function reserve(tx:Executor,offer:OfferRow,user:string){
   const ok=await tx.run("UPDATE offers SET remaining=remaining-1 WHERE offer_id=? AND stage='approved' AND remaining>0",[offer.offer_id])
   if(!ok)throw new AppError(409,"尚未上架或名额已用完")
   if((await tx.rows("SELECT 1 FROM offer_usage WHERE offer_id=? AND member_id=?",[offer.offer_id,user])).length)throw new AppError(409,"每位用户仅可参与一次")
-  await tx.run("INSERT INTO offer_usage(offer_id,member_id,used_at,stage) VALUES(?,?,?,?)",[offer.offer_id,user,Date.now(),offer.kind==="trial"?"running":"done"])
+  await tx.run("INSERT INTO offer_usage(offer_id,member_id,used_at,stage) VALUES(?,?,?,?)",[offer.offer_id,user,Date.now(),offer.kind==="trial"&&!JSON.parse(offer.scope).calls?"running":"done"])
 }
 async function ensureTarget(tx:Executor,service:string,group:string,model:string,env:NodeJS.ProcessEnv){
   const [provider]=await getServices(tx,false,service)
@@ -109,6 +119,76 @@ async function ensureTarget(tx:Executor,service:string,group:string,model:string
   if(!provider||!current||!item)throw new AppError(409,"接口配置已变化")
   if(!allowedOrigins(env).includes(new URL(provider.access).origin))throw new AppError(409,"目标接口未在平台授权范围中")
   return {base:provider.access,group,model,alias:item.alias,protocol:current.protocol}
+}
+
+async function trialTarget(tx:Executor,offer:OfferRow,env:NodeJS.ProcessEnv){
+  const scope=JSON.parse(offer.scope) as Scope
+  if(!offer.ciphertext||!scope.group||!scope.model||scope.expiresAt&&scope.expiresAt<=Date.now())throw new AppError(409,"试用已截止")
+  const current=await ensureTarget(tx,offer.service_id,scope.group,scope.model,env)
+  if(JSON.stringify({...current,calls:scope.calls,expiresAt:scope.expiresAt})!==offer.scope)throw new AppError(409,"接口已变化，请商家重新授权")
+  return {...current,calls:scope.calls,expiresAt:scope.expiresAt}
+}
+
+type Pass={offer_id:string,member_id:string,ciphertext:string|null,calls_left:number}
+async function runTrial(db:Database,env:NodeJS.ProcessEnv,reply:FastifyReply,prompt:string,
+  source:{id:string,member:string}|{hash:string}){
+  const {offer,member,scope}=await db.transaction(async tx=>{
+    const pass="hash" in source?(await tx.rows<Pass>("SELECT offer_id,member_id FROM trial_passes WHERE pass_hash=?",[source.hash]))[0]:undefined
+    if("hash" in source&&!pass)throw new AppError(401,"试用令牌无效")
+    const member="member" in source?source.member:pass!.member_id
+    const offer=await getOffer(tx,"id" in source?source.id:pass!.offer_id)
+    if(offer.kind!=="trial"||offer.stage!=="approved")throw new AppError(409,"试用已截止")
+    const scope=await trialTarget(tx,offer,env)
+    if(scope.calls){
+      await requireOwner(tx,offer.member_id,offer.service_id)
+      const ok=await tx.run("UPDATE trial_passes SET calls_left=calls_left-1 WHERE offer_id=? AND member_id=? AND calls_left>0 AND ciphertext IS NOT NULL AND EXISTS (SELECT 1 FROM members WHERE member_id=? AND enabled=1)",[offer.offer_id,member,member])
+      if(!ok)throw new AppError(409,"请先领取试用令牌或检查剩余次数。")
+    }else await reserve(tx,offer,member)
+    return {offer,member,scope}
+  })
+  const id=offer.offer_id,controller=new AbortController()
+  if(!active.has(id))active.set(id,new Set())
+  active.get(id)!.add(controller)
+  const stop=()=>controller.abort()
+  reply.raw.once("close",stop)
+  let key:Buffer|undefined
+  try{
+    const timeout=Math.min(28000,(scope.expiresAt??Infinity)-Date.now())
+    if(timeout<=0||!offer.ciphertext)throw new AppError(409,"试用已截止")
+    key=decrypt(offer.ciphertext,"trial/"+id+"/"+offer.member_id+"/"+offer.scope,env)
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(timeout)])
+    const client=await singleUseClient(scope.base,scope.alias,scope.protocol,key.toString(),signal)
+    const output=await client(prompt)
+    if(!output.text.trim()||output.text.includes(key.toString())||output.invalid||!output.ended)throw new AppError(502,"上游未返回有效回复")
+    const text=output.text.slice(0,3000)
+    return await db.transaction(async tx=>{
+      const current=await getOffer(tx,id)
+      if(signal.aborted||current.stage!=="approved"||current.scope!==offer.scope||scope.expiresAt&&scope.expiresAt<=Date.now())throw new AppError(409,"试用已中止")
+      if(scope.calls){
+        const [pass]=await tx.rows<Pass>("SELECT calls_left FROM trial_passes WHERE offer_id=? AND member_id=?",[id,member])
+        return {text,callsLeft:pass.calls_left}
+      }
+      const ok=await tx.run("UPDATE offer_usage SET stage='done' WHERE offer_id=? AND member_id=? AND stage='running'",[id,member])
+      if(!ok)throw new AppError(409,"试用已中止")
+      await tx.run("UPDATE offers SET ciphertext=NULL WHERE offer_id=? AND remaining=0 AND NOT EXISTS(SELECT 1 FROM offer_usage WHERE offer_id=? AND stage='running')",[id,id])
+      return {text}
+    })
+  }catch{
+    await db.transaction(async tx=>{
+      if(scope.calls){
+        await tx.run("UPDATE trial_passes SET calls_left=calls_left+1 WHERE offer_id=? AND member_id=? AND calls_left<?",[id,member,scope.calls])
+        return
+      }
+      const changed=await tx.run("DELETE FROM offer_usage WHERE offer_id=? AND member_id=? AND stage='running'",[id,member])
+      if(changed)await tx.run("UPDATE offers SET remaining=remaining+1 WHERE offer_id=?",[id])
+    })
+    throw new AppError(502,"本次试用未完成，请稍后再试")
+  }finally{
+    key?.fill(0)
+    reply.raw.off("close",stop)
+    active.get(id)?.delete(controller)
+    if(!active.get(id)?.size)active.delete(id)
+  }
 }
 
 export function registerOffers(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
@@ -133,23 +213,20 @@ export function registerOffers(app:FastifyInstance,db:Database,env:NodeJS.Proces
         let scope:Scope={},cipher:string|null=null
         if(input.kind==="trial"){
           if(!input.token||title.includes(input.token)||details.includes(input.token))throw new AppError(400,"需要独立的专用试用令牌，不能出现在展示内容中")
-          scope=await ensureTarget(tx,service,input.group,input.model,env)
+          if(input.expiresAt&&input.expiresAt<=now)throw new AppError(400,"截止时间必须晚于当前时间。")
+          scope={...await ensureTarget(tx,service,input.group,input.model,env),calls:input.calls,expiresAt:input.expiresAt}
           cipher=encrypt(input.token,"trial/"+id+"/"+member+"/"+JSON.stringify(scope),env)
         }
-        if(input.kind==="credit"){
-          scope={amount:input.amount}
-          await ledger(tx,member,"预留赠送额度",0,-input.amount*total,"fund-"+id)
-        }
+        // Keep pre-v40 balance offers redeemable, but issue all new credit as vouchers.
+        if(input.kind==="credit")scope={amount:input.amount,delivery:"voucher"}
+        if(input.kind!=="trial"&&(!input.cards||input.cards.length!==total||new Set(input.cards).size!==total))throw new AppError(400,"请按数量填写互不重复的兑换码")
         await tx.run("INSERT INTO offers(offer_id,member_id,service_id,kind,title,details,total,remaining,stage,created_at,updated_at,scope,ciphertext,note) VALUES(?,?,?,?,?,?,?,?,'pending',?,?,?,?,'')",
           [id,member,service,kind,title,details,total,total,now,now,JSON.stringify(scope),cipher])
-        if(input.kind==="voucher"){
-          if(!input.cards||input.cards.length!==total||new Set(input.cards).size!==total)throw new AppError(400,"请按数量填写互不重复的兑换码")
+        if(input.kind!=="trial"&&input.cards){
           for(let i=0;i<total;i++){
             const cid=randomUUID(),code=input.cards[i]
-            if(title.includes(code)||details.includes(code)||/^sk-/i.test(code))throw new AppError(400,"请检查卡密内容，不能使用 API Key 或展示在介绍中")
-            const key=vaultKey(env)
-            const hash=createHmac("sha256",key).update(code).digest("hex")
-            key.fill(0)
+            if(title.includes(code)||details.includes(code)||/^(?:sk-|rs_trial_)/i.test(code))throw new AppError(400,"请检查卡密内容，不能使用 API Key 或展示在介绍中")
+            const hash=tokenHash(code,env)
             const encrypted=encrypt(code,"voucher/"+id+"/"+cid,env)
             await tx.run("INSERT INTO voucher_inventory(card_id,offer_id,secret_hash,ciphertext) VALUES(?,?,?,?)",[cid,id,hash,encrypted])
           }
@@ -159,7 +236,7 @@ export function registerOffers(app:FastifyInstance,db:Database,env:NodeJS.Proces
       })
     }finally{
       if(input.kind==="trial")delete input.token
-      if(input.kind==="voucher")delete input.cards
+      else delete input.cards
     }
   })
   app.post("/api/v1/ops/offer-review",guard,async req=>{
@@ -172,6 +249,7 @@ export function registerOffers(app:FastifyInstance,db:Database,env:NodeJS.Proces
       else if(!data.approved)await endOffer(tx,row,"rejected",data.note)
       else{
         await requireOwner(tx,row.member_id,row.service_id)
+        if(row.kind==="trial")await trialTarget(tx,row,env)
         const ok=await tx.run("UPDATE offers SET stage='approved',note=?,updated_at=? WHERE offer_id=? AND stage='pending'",[data.note,Date.now(),row.offer_id])
         if(!ok)throw new AppError(409,"该记录已处理")
       }
@@ -197,10 +275,18 @@ export function registerOffers(app:FastifyInstance,db:Database,env:NodeJS.Proces
     return db.transaction(async tx=>{
       const {member_id:member}=await requireMember(tx,req)
       const offer=await getOffer(tx,id)
-      if(offer.kind==="trial")throw new AppError(400,"请使用在线试用入口")
+      const scope=JSON.parse(offer.scope) as Scope
+      if(offer.kind==="trial"&&!scope.calls)throw new AppError(400,"请使用在线试用入口")
       await reserve(tx,offer,member)
-      if(offer.kind==="credit"){
-        const amount=Number(JSON.parse(offer.scope).amount)
+      if(scope.calls){
+        await trialTarget(tx,offer,env)
+        const token="rs_trial_"+randomBytes(32).toString("base64url")
+        await tx.run("INSERT INTO trial_passes(offer_id,member_id,pass_hash,ciphertext,calls_left) VALUES(?,?,?,?,?)",
+          [id,member,tokenHash(token,env),encrypt(token,"pass/"+id+"/"+member,env),scope.calls])
+        return {received:true,callsLeft:scope.calls}
+      }
+      if(offer.kind==="credit"&&!scope.delivery){
+        const amount=Number(scope.amount)
         await ledger(tx,member,"领取商家赠送额度",0,amount)
         return {amount}
       }
@@ -219,46 +305,29 @@ export function registerOffers(app:FastifyInstance,db:Database,env:NodeJS.Proces
     const clear=decrypt(String(card.ciphertext),"voucher/"+id+"/"+card.card_id,env)
     try{return {code:clear.toString()}}finally{clear.fill(0)}
   })
-  app.post("/api/v1/account/trial",{...guard,config:rate(4),bodyLimit:6000},async(req,reply)=>{
-    const {id,prompt}=action.extend({prompt:label(600),confirmed:z.literal(true)}).strict().parse(req.body)
-    const {offer,member}=await db.transaction(async tx=>{
+  app.post("/api/v1/account/trial-token",guard,async req=>{
+    const {id}=action.parse(req.body)
+    return db.transaction(async tx=>{
       const {member_id:member}=await requireMember(tx,req)
       const offer=await getOffer(tx,id)
-      if(offer.kind!=="trial")throw new AppError(400,"此活动不支持在线试用")
-      const scope=JSON.parse(offer.scope)
-      const current=await ensureTarget(tx,offer.service_id,scope.group,scope.model,env)
-      if(JSON.stringify(current)!==offer.scope)throw new AppError(409,"接口已变化，请商家重新授权")
-      await reserve(tx,offer,member)
-      return {offer,member}
+      const [pass]=await tx.rows<Pass>("SELECT ciphertext,calls_left FROM trial_passes WHERE offer_id=? AND member_id=?",[id,member])
+      if(!pass)throw new AppError(404,"试用令牌无效")
+      if(offer.stage!=="approved"||!pass.ciphertext||pass.calls_left<=0)throw new AppError(409,"试用已截止")
+      await requireOwner(tx,offer.member_id,offer.service_id)
+      await trialTarget(tx,offer,env)
+      const clear=decrypt(pass.ciphertext,"pass/"+id+"/"+member,env)
+      try{return {token:clear.toString(),callsLeft:pass.calls_left}}finally{clear.fill(0)}
     })
-    const controller=new AbortController()
-    if(!active.has(id))active.set(id,new Set())
-    active.get(id)!.add(controller)
-    const stop=()=>controller.abort()
-    reply.raw.once("close",stop)
-    let key:Buffer|undefined
-    try{
-      const scope=JSON.parse(offer.scope)
-      if(!offer.ciphertext)throw new AppError(503,"试用授权已失效，请联系商家")
-      key=decrypt(offer.ciphertext,"trial/"+id+"/"+offer.member_id+"/"+offer.scope,env)
-      const client=await singleUseClient(scope.base,scope.alias,scope.protocol,key.toString(),AbortSignal.any([controller.signal,AbortSignal.timeout(28000)]))
-      const output=await client(prompt)
-      if(!output.text||output.text.includes(key.toString())||!output.ended)throw new AppError(502,"上游未返回有效回复")
-      const text=output.text.slice(0,3000)
-      const ok=await db.run("UPDATE offer_usage SET stage='done' WHERE offer_id=? AND member_id=? AND stage='running' AND EXISTS (SELECT 1 FROM offers WHERE offer_id=? AND stage='approved')",[id,member,id])
-      if(!ok||controller.signal.aborted)throw new AppError(409,"试用已中止")
-      await db.run("UPDATE offers SET ciphertext=NULL WHERE offer_id=? AND remaining=0 AND NOT EXISTS(SELECT 1 FROM offer_usage WHERE offer_id=? AND stage='running')",[id,id])
-      return {text}
-    }catch{
-      await db.transaction(async tx=>{
-        const changed=await tx.run("DELETE FROM offer_usage WHERE offer_id=? AND member_id=? AND stage='running'",[id,member])
-        if(changed)await tx.run("UPDATE offers SET remaining=remaining+1 WHERE offer_id=?",[id])
-      })
-      throw new AppError(502,"本次试用未完成，请稍后再试")
-    }finally{
-      key?.fill(0);reply.raw.off("close",stop)
-      active.get(id)?.delete(controller)
-      if(!active.get(id)?.size)active.delete(id)
-    }
+  })
+  app.post("/api/v1/account/trial",{...guard,config:rate(4),bodyLimit:6000},async(req,reply)=>{
+    const {id,prompt}=action.extend({prompt:label(600),confirmed:z.literal(true)}).strict().parse(req.body)
+    const {member_id:member}=await requireMember(db,req)
+    return runTrial(db,env,reply,prompt,{id,member})
+  })
+  app.post("/api/v1/trial",{config:rate(4),bodyLimit:6000},async(req,reply)=>{
+    const token=/^Bearer (rs_trial_[a-zA-Z0-9_-]{43})$/.exec(req.headers.authorization??"")?.[1]
+    if(!token)throw new AppError(401,"试用令牌无效")
+    const {prompt}=z.object({prompt:label(600)}).strict().parse(req.body)
+    return runTrial(db,env,reply,prompt,{hash:tokenHash(token,env)})
   })
 }

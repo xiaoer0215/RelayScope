@@ -35,13 +35,16 @@ export function FingerprintReport({value:n}:{value:NumericEvidence}){
   return <section className="lab-block numeric-report">
     <header><div><h2><Fingerprint size={18}/>{tr("数值行为识别")}</h2><p>{tr(n.reason)}</p></div><span>{localizedBankLabel(n.bankLabel)}</span></header>
     <div className="reference-metrics">
-      <div><span>{tr("本次有效样本")}</span><b>{n.usedSamples}<small> / {n.samples.length}</small></b></div>
+      <div><span>{tr("本次有效样本")}</span><b dir="ltr">{n.usedSamples}<small> / {n.adaptive?.limit??n.samples.length}</small></b>
+        {n.adaptive&&<small>{tr("采样请求")} <bdi dir="ltr">{n.samples.length} / {n.adaptive.limit}</bdi></small>}
+      </div>
       <div><span>{tr("目标参考权重")}</span><b>{n.claimedReferences.length&&n.usedSamples>0?weight(n.targetWeight):"—"}</b></div>
       <div><span>{tr(n.method==="chanshui"?"家族匹配权重":"跨样本一致率")}</span><b>{n.method==="chanshui"?n.usedSamples&&n.familyWeight!==undefined?weight(n.familyWeight):"—":gates.agreement.value===null?"—":weight(n.agreement)}</b></div>
       <div><span>{tr("目标参考样本")}</span><b>{n.referenceSamples?.toLocaleString(language)??"—"}</b>
         {n.referenceNumbers!==undefined&&<small>{tr("{{count}} 个有效数值",{count:n.referenceNumbers.toLocaleString(language)})}</small>}
       </div>
     </div>
+    {!!n.localReferences?.length&&<p className="lab-help">{tr("自采参考")} · <bdi>{n.localReferences.join(" / ")}</bdi></p>}
     {!!n.replay?.length&&<p className="lab-help">{n.replay.map(code=>tr(replayLabels[code])).join(" · ")}</p>}
     {n.adaptive&&<p className="lab-help">{tr("计划 {{min}}–{{max}} 组，扩采 {{more}} 组，补采 {{extra}} 组。",{min:n.adaptive.base,max:n.adaptive.limit,more:n.samples.filter(x=>x.extended).length,extra:n.samples.filter(x=>x.supplemental).length})}
       {n.method==="chanshui"&&n.adaptive.limit>n.adaptive.base&&tr("首选权重未达到提前结束门槛时可扩采，补采用于替换无效回复。两者都受本次请求上限约束。")}
@@ -86,7 +89,7 @@ export function FingerprintReport({value:n}:{value:NumericEvidence}){
     </div>
     </div>
     {cross&&<div className="cross-evidence">
-      <header><h3>{tr("第二次指纹核对")} · Dubias</h3><a className="read-link" target="_blank" rel="noreferrer" href={"https://github.com/Ikaleio/dubias/tree/"+cross.version}>{cross.version.slice(0,8)}</a></header>
+      <header><h3>{tr("第二次指纹核对")} · Dubias</h3><code>{cross.version.slice(0,8)}</code></header>
       <div><b>{tr(crossLabel[cross.state])}</b>{cross.winner&&<><span>{tr("最接近的型号")} <bdi>{cross.winner}</bdi></span>
         <span>{tr(cross.blocks?"分批平均权重":"库内相对权重")} <bdi>{weight(cross.weight!)}</bdi></span>
         {cross.blocks&&<span>{tr("首选一致批次")} <bdi>{cross.concordant} / {cross.blocks}</bdi></span>}
@@ -105,6 +108,6 @@ export function FingerprintReport({value:n}:{value:NumericEvidence}){
     <div className="reference-source">
       {navigation?<Link to={library}>{tr("查看当前样本库")}</Link>:
         <a href={publicPath(library,language)} target="_blank" rel="noopener noreferrer">{tr("查看当前样本库")}</a>}
-      <span>{tr("库内参考型号")} {n.modelCount}</span><a href={n.source} target="_blank" rel="noreferrer noopener">{tr("参考来源")}</a><code>{n.sourceCommit.slice(0,12)}</code><span>{tr("本报告使用固定基线快照")}</span></div>
+      <span>{tr("库内参考型号")} {n.modelCount}</span><code>{n.sourceCommit.slice(0,12)}</code><span>{tr("本报告使用固定基线快照")}</span></div>
   </section>
 }

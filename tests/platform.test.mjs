@@ -4,9 +4,12 @@ import {syncBuiltinESMExports} from "node:module"
 import {EventEmitter} from "node:events"
 import dns from "node:dns/promises"
 import https from "node:https"
+import {randomUUID} from "node:crypto"
+import {digest,freshId} from "../server/auth.ts"
+import {migrate} from "../server/schema.ts"
 import {createApp} from "../server/app.ts"
 import {slotOf,intervalMs,initialize} from "../server/repository.ts"
-import {unseal} from "../server/probe/consent.ts"
+import {lookupGrant,seal,unseal} from "../server/probe/consent.ts"
 import {executeGrant} from "../server/probe/worker.ts"
 import {defaultSuite} from "../server/suites.ts"
 import {models} from "../src/data.ts"
@@ -16,6 +19,20 @@ const comparisonChannel={vision:true,web:false,cache:true,tools:true,native:true
 const selected={...scope,destination:"https://api.cloudpier.example",suiteNumber:1,acknowledged:true}
 import {random,instance,browser,login,admin,editable,member} from "./support.mjs"
 const application={name:"QA 平台",domain:"lab.example",summary:"测试核对接口与调用结果"}
+// An older installation could already have an active supplier grant and an
+// unused invitation. Only the former must survive the self-service upgrade.
+async function legacySupplier(db,env,scope,token,suiteEnabled){
+ const id=randomUUID(),now=Date.now(),revokeCode=freshId()
+ const [site]=await db.rows("SELECT profile FROM services WHERE service_id=?",[scope.service])
+ const base=JSON.parse(site.profile).access
+ await db.run("INSERT INTO supplier_consent(grant_id,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,agreed_at,next_run,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+   [id,now,scope.service,scope.group,scope.model,scope.line,base,"openai","gpt-5.2",now,now,now,"已授权，等待采样"])
+ await db.run("INSERT INTO grant_access(grant_id,revoke_hash,suite_enabled,next_suite) VALUES(?,?,?,?)",[id,digest(revokeCode),+suiteEnabled,suiteEnabled?now:null])
+ await db.run("INSERT INTO probe_schedule(grant_id,source_name,repeat_suite,has_website) VALUES(?,?,0,0)",[id,"supplier"])
+ const grant=await lookupGrant(db,"s.grant_id=?",[id])
+ await db.run("UPDATE supplier_consent SET ciphertext=? WHERE grant_id=?",[seal(token,grant,env),id])
+ return {id,grant,revokeCode}
+}
 async function enroll(ops,visitor){
   await visitor("detect",{domain:application.domain})
   await visitor("account/register",{handle:"QaSubmitter",password:random()})
@@ -73,6 +90,10 @@ test("账号辅助识别只临时读取 New API 分组，密码和登录会话�
    if(options.path==="/")payload="<!doctype html><title>Private Groups API</title>"
    else if(options.path==="/api/v1/settings/public")payload={data:{}}
    else if(options.path==="/api/status")payload={data:{system_name:"Private Groups API",system_notice:"服务公告仍公开"}}
+   else if(options.path==="/api/notice"){
+    assert.equal(options.headers.Authorization,undefined)
+    payload={success:true,data:"审核重读的公开公告"}
+   }
     else if(options.path==="/api/pricing"){
      const pricing={usable_group:{basic:"日常接入"},user_group_display_names:{basic:"基础组"},group_ratio:{basic:1},data:[{model_name:"gpt-5.2",enable_groups:["basic"],supported_endpoint_types:["openai"]}]}
      payload=options.headers.Authorization?{success:true,data:pricing}:pricing
@@ -121,6 +142,27 @@ test("账号辅助识别只临时读取 New API 分组，密码和登录会话�
  assert.equal(saved.ratio,0.4)
  assert.ok(!JSON.stringify(saved).includes(profile.previewId))
  await visitor("applications",application,409)
+ const ops=await admin(app)
+ const reread={id,domain:profile.domain,source:"temporary",username,password,authorized:true}
+ await visitor("ops/review/preview",reread,401)
+ await ops("ops/review/preview",{...reread,authorized:false},400)
+ await ops("ops/review/preview",{...reread,domain:"other.example"},409)
+ const preview=await ops("ops/review/preview",reread)
+ assert.equal(preview.groups.find(group=>group.name==="专属组").ratio,0.65)
+ assert.match(preview.announcements.join(" "),/审核重读的公开公告/)
+ assert.ok(!JSON.stringify(preview).includes(password))
+ assert.deepEqual(JSON.parse((await db.rows("SELECT profile FROM applications WHERE application_id=?",[id]))[0].profile),saved)
+ const review={id,approved:true,note:"已核对",previewId:preview.previewId,groups:[{...preview.groups[0],ratio:0.123}]}
+ await ops("applications",{domain:profile.domain,previewId:preview.previewId},409)
+ const otherOps=(await browser(app)).request
+ await otherOps("session/login",login)
+ await otherOps("ops/review",review,409)
+ await ops("ops/review",{...review,previewId:profile.previewId},409)
+ const approved=await ops("ops/review",review)
+ assert.equal(approved.service.groups[0].ratio,0.123)
+ assert.equal(approved.service.groups.length,1)
+ assert.deepEqual(await db.rows("SELECT * FROM operator_accounts"),[])
+ await ops("ops/review/preview",reread,409)
  for(const table of ["members","applications","audit_events","sessions","services","service_groups"]){
   const rows=await db.rows("SELECT * FROM "+table)
   assert.equal(JSON.stringify(rows).includes(password),false,table+" contains the upstream password")
@@ -128,7 +170,7 @@ test("账号辅助识别只临时读取 New API 分组，密码和登录会话�
  }
 })
 test("Sub2API 登录后读取可见分组倍率并关联模型广场，临时会话不落库",async t=>{
- const {app,db}=await instance(t,"live","sub2api-private-groups")
+ const {app,db}=await instance(t,"live","sub2api-private-groups",{PROBE_OPERATOR_TARGETS:"1"})
  const username="private-user@example.test"
  const password="another-password-used-once"
  const temporaryToken="sub2api-temporary-session"
@@ -146,6 +188,10 @@ test("Sub2API 登录后读取可见分组倍率并关联模型广场，临时会
    if(options.path==="/")payload="<!doctype html><title>Sub Private</title>"
    else if(options.path==="/api/v1/settings/public")payload={data:{site_name:"Sub Private",model_plaza_enabled:true,model_plaza_require_auth:true}}
    else if(options.path==="/api/status")payload={data:{system_name:"Sub Private",system_notice:"平台服务公告"}}
+   else if(options.path==="/api/v1/announcements"){
+    assert.equal(options.headers.Authorization,undefined)
+    payload={data:{items:[{title:"审核公告",content:"正式发布",published_at:"2026-12-10T14:20:00Z"}]}}
+   }
    else if(options.path==="/api/v1/auth/login"){
     assert.deepEqual(JSON.parse(body),{email:username,password})
     payload={success:true,data:{access_token:temporaryToken}}
@@ -179,13 +225,22 @@ test("Sub2API 登录后读取可见分组倍率并关联模型广场，临时会
  assert.deepEqual(profile.groups.map(group=>[group.name,group.ratio,group.modelIds]),[["Developer",0.72,["gpt"]],["Private",0.065,["mini"]]])
  assert.ok(profile.announcements.some(item=>item.includes("平台服务公告")))
  assert.equal(profile.accountRead.rates,3)
- assert.deepEqual(profile.accountRead.unlinked,[{name:"Pending",ratio:0.06,models:["qa-unknown"]}])
+ assert.deepEqual(profile.accountRead.unlinked,[{name:"Pending",ratio:0.06,models:["qa-unknown"],reason:"protocol-unavailable"}])
  assert.ok(!profile.info.some(item=>item.includes("未读取到可关联的公开分组")))
  assert.ok(!profile.info.some(item=>item.includes("未读取非公开内容")))
- const {id}=await visitor("applications",{domain:profile.domain,previewId:profile.previewId})
+ const {id}=await visitor("applications",{domain:profile.domain,previewId:profile.previewId,dedicated:{authorized:true,username,password}})
  const saved=JSON.parse((await db.rows("SELECT profile FROM applications WHERE application_id=?",[id]))[0].profile)
  assert.deepEqual(saved.detected.groups,profile.groups)
  assert.equal(saved.ratio,0.72)
+ const ops=await admin(app)
+ const preview=await ops("ops/review/preview",{domain:profile.domain,id,source:"managed"})
+ assert.match(JSON.stringify(preview.archive),/审核公告/)
+ assert.ok(!JSON.stringify(preview).includes(password))
+ const approved=await ops("ops/review",{id,approved:true,note:"核对",previewId:preview.previewId})
+ assert.equal(approved.service.groups[1].ratio,0.065)
+ const [cached]=await db.rows("SELECT notices FROM directory_metadata WHERE service_id=?",[approved.service.id])
+ assert.match(cached.notices,/审核公告/)
+ assert.match(cached.notices,/publishedAt/)
  assert.ok(!JSON.stringify(profile).includes(password))
  assert.ok(!JSON.stringify(profile).includes(temporaryToken))
  for(const table of ["members","applications","audit_events","sessions","services","service_groups"]){
@@ -195,7 +250,7 @@ test("Sub2API 登录后读取可见分组倍率并关联模型广场，临时会
  }
 })
 test("演示库的会话、审核、并发版本、验真隐私、方案发布和授权撤销",async t=>{
- const {app,db}=await instance(t,"demo")
+ const {app,db,env}=await instance(t,"demo")
  await assert.rejects(initialize(db,"live"),/切换演示/)
  const ops=await admin(app)
  const {request:visitor}=await browser(app)
@@ -276,15 +331,19 @@ test("演示库的会话、审核、并发版本、验真隐私、方案发布�
  await visitor("verification?service=cloudpier&group=g1&model=gpt&line=main",undefined,409)
  await ops("ops/suites",{...version,number:3,enabled:true})
 
-  const authorizedScope={...scope}
-  const invite=await ops("ops/invites",authorizedScope)
- const preview=await other("supplier/preview",{code:invite.code})
- assert.equal(preview.grant.id,invite.id)
- const grant={id:invite.id,code:invite.code,confirmed:true,suiteEnabled:true}
- await other("supplier/accept",{...grant,confirmed:false},400)
-  await other("supplier/accept",grant,400)
-  const confirmation=await other("supplier/accept",{...grant,token:probeToken})
-  await other("supplier/accept",{...grant,token:probeToken},404)
+ const confirmation=await legacySupplier(db,env,scope,probeToken,true)
+ const {grant}=confirmation
+ const pending=randomUUID(),code=freshId(),now=Date.now()
+ await db.run("INSERT INTO supplier_consent(grant_id,invite_hash,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+   [pending,digest(code),now+60000,scope.service,scope.group,"mini",scope.line,selected.destination,"openai","gpt-5-mini",now,"等待供应商确认"])
+ await db.run("DELETE FROM schema_log WHERE version_num>=38")
+ await migrate(db)
+ const [stopped]=await db.rows("SELECT revoked_at,invite_hash FROM supplier_consent WHERE grant_id=?",[pending])
+ assert.ok(stopped.revoked_at)
+ assert.equal(stopped.invite_hash,null)
+ await ops("ops/invites",scope,410)
+ await other("supplier/preview",{code},410)
+ await other("supplier/accept",{id:pending,code,confirmed:true,suiteEnabled:false,token:probeToken},410)
  const result=await ops("ops/run",{id:grant.id})
   const scheduled=await visitor("verification/"+result.check)
   assert.equal(providerCalls.length-beforeScheduled,scheduled.evidence.calls.length+1)
@@ -432,16 +491,15 @@ test("正式模式使用内存协议替身，普通令牌不落库，授权内�
  assert.equal(snapshot.measurements.find(m=>m.group).sample.status,"down")
  assert.equal(snapshot.measurements.find(m=>!m.group).sample.status,"normal")
 
- const invite=await ops("ops/invites",current)
- const preview=await supplier("supplier/preview",{code:invite.code})
- const auth=await supplier("supplier/accept",{id:invite.id,code:invite.code,confirmed:true,suiteEnabled:false,token:value})
+ const invite=await legacySupplier(db,env,current,value,false)
+ const {grant}=invite
  const [row]=await db.rows("SELECT ciphertext FROM supplier_consent WHERE grant_id=?",[invite.id])
  assert.ok(row.ciphertext&&!row.ciphertext.includes(value))
  assert.ok(!JSON.stringify(await ops("ops/dashboard")).includes(row.ciphertext))
- assert.equal(unseal(row.ciphertext,preview.grant,env).toString()===value,true)
- assert.throws(()=>unseal(row.ciphertext,{...preview.grant,group:"g2"},env))
- assert.throws(()=>unseal(row.ciphertext,{...preview.grant,suiteEnabled:true},env))
- assert.throws(()=>unseal(row.ciphertext,preview.grant,{...env,SUPPLIER_KEY:random()}))
+ assert.equal(unseal(row.ciphertext,grant,env).toString()===value,true)
+ assert.throws(()=>unseal(row.ciphertext,{...grant,group:"g2"},env))
+ assert.throws(()=>unseal(row.ciphertext,{...grant,suiteEnabled:true},env))
+ assert.throws(()=>unseal(row.ciphertext,grant,{...env,SUPPLIER_KEY:random()}))
  const result=await executeGrant(db,env,invite.id)
  assert.equal(result.check,null)
  assert.equal(calls.length,beforeGrant+1)
@@ -449,7 +507,7 @@ test("正式模式使用内存协议替身，普通令牌不落库，授权内�
  const [old]=await db.rows("SELECT ciphertext,revoked_at FROM supplier_consent WHERE grant_id=?",[invite.id])
  assert.equal(old.ciphertext,null)
  assert.ok(old.revoked_at)
- await supplier("supplier/revoke",{code:auth.revokeCode},404)
+ await supplier("supplier/revoke",{code:invite.revokeCode},404)
  await ops("ops/run",{id:invite.id},404)
  assert.equal(calls.length,beforeGrant+1)
 })

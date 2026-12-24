@@ -32,7 +32,7 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
   const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(600000)])
   running.set(id,controller)
   let decrypted:Buffer|undefined
-  let claimed=false
+  let claimedRevision:number|undefined
   try{
     const {grant,route,encrypted,runSuite,transport,planned}=await db.transaction(async tx=>{
       const {hours}=await getPolicy(tx,true)
@@ -43,7 +43,7 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
       if(!matchesTarget(grant,route)||!allowedRoute(route,transport))throw new AppError(403,"授权目标已变化或采样未开放")
       const first=grant.firstRun??start
       const next=nextTick(first,start,hours)
-      const changed=await tx.run("UPDATE supplier_consent SET next_run=?,summary=? WHERE grant_id=? AND revoked_at IS NULL AND next_run<=?",[next,"检测中",id,start])
+      const changed=await tx.run("UPDATE supplier_consent SET next_run=?,summary=? WHERE grant_id=? AND revoked_at IS NULL AND next_run<=? AND token_revision=?",[next,"检测中",id,start,grant.tokenRevision])
       if(!changed)throw new AppError(409,"本轮已执行，每 "+hours+" 小时最多一次")
       await tx.run("UPDATE probe_schedule SET first_run=COALESCE(first_run,?),last_run=? WHERE grant_id=?",[start,start,id])
       const [row]=await tx.rows("SELECT ciphertext FROM supplier_consent WHERE grant_id=?",[id])
@@ -52,7 +52,7 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
       const planned=next-hours*3600000
       return {grant,route,runSuite,transport,encrypted:row.ciphertext,planned}
     })
-    claimed=true
+    claimedRevision=grant.tokenRevision
     if(!encrypted)throw new AppError(503,"未找到加密托管令牌，请重新授权")
     decrypted=unseal(String(encrypted),grant,env)
     const scope={service:grant.service,model:grant.model,group:grant.group,line:grant.line}
@@ -80,7 +80,7 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
     const summary=(result.nonempty?"API 正常返回":"API 异常 · "+failure)+webSummary+suiteSummary
     return await db.transaction(async tx=>{
       if(controller.signal.aborted)throw new AppError(409,"授权已撤回")
-      const ok=await tx.run("UPDATE supplier_consent SET summary=? WHERE grant_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM probe_schedule p WHERE p.grant_id=? AND p.last_run=?)",[summary,id,id,start])
+      const ok=await tx.run("UPDATE supplier_consent SET summary=? WHERE grant_id=? AND revoked_at IS NULL AND token_revision=? AND EXISTS (SELECT 1 FROM probe_schedule p WHERE p.grant_id=? AND p.last_run=?)",[summary,id,grant.tokenRevision,id,start])
       if(!ok)throw new AppError(409,"授权已撤回或过期")
       await writeSample(tx,{...measurement,code:result.reason??measurement.code})
       if(website)await writeSample(tx,{target:"web",line:scope.line,service:scope.service,time,...website})
@@ -93,9 +93,9 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
       return {summary,check}
     })
   }catch(error){
-    if(claimed){
+    if(claimedRevision!==undefined){
       const reason=error instanceof AppError?error.message:"未完成，请核对接入地址和托管配置"
-      await db.run("UPDATE supplier_consent SET summary=? WHERE grant_id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM probe_schedule p WHERE p.grant_id=? AND p.last_run=?)",[reason.slice(0,230),id,id,start])
+      await db.run("UPDATE supplier_consent SET summary=? WHERE grant_id=? AND revoked_at IS NULL AND token_revision=? AND EXISTS (SELECT 1 FROM probe_schedule p WHERE p.grant_id=? AND p.last_run=?)",[reason.slice(0,230),id,claimedRevision,id,start])
     }
     if(error instanceof AppError)throw error
     throw new AppError(502,"检测未完成，请核对接入地址和托管配置")

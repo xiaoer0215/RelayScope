@@ -7,11 +7,33 @@ export type Language=keyof typeof languages
 export const defaultLanguage:Language="zh-CN"
 export const isLanguage=(lang:string):lang is Language=>Object.hasOwn(languages,lang)
 export const rulePages={
-  rules:"规则",about:"评测方法",heat:"热度规则",positions:"排名与广告",feedback:"评价与申诉",certification:"收录与认证",terms:"用户协议",privacy:"隐私政策"
+  rules:"规则目录",terms:"用户协议",privacy:"隐私政策","account-rules":"社区守则",
+  "owner-terms":"站长协议","verification-rules":"检测须知","offer-rules":"福利条款",
+  positions:"展示口径",about:"评测方法"
 } as const
+export const ruleSections={
+  submission:"account-rules",reviews:"account-rules",profile:"owner-terms",certification:"owner-terms",
+  probe:"verification-rules",heat:"positions",prices:"positions",identity:"about"
+} as const satisfies Record<string,keyof typeof rulePages>
+export type RuleSection=keyof typeof ruleSections
+export function ruleLink(section:RuleSection){
+  return ruleSections[section]+"?section="+section
+}
+export const ruleAliases={
+  "submission-rules":ruleLink("submission"),feedback:ruleLink("reviews"),
+  "site-rules":ruleLink("profile"),certification:ruleLink("certification"),
+  "probe-rules":ruleLink("probe"),heat:ruleLink("heat"),"price-rules":ruleLink("prices")
+} as const
+export function ruleRedirect(path:string){
+  return Object.hasOwn(ruleAliases,path)?ruleAliases[path as keyof typeof ruleAliases]:undefined
+}
+export function ruleSection(page:string,section:string){
+  const key=section as RuleSection
+  return Object.hasOwn(ruleSections,key)&&ruleSections[key]===page?key:""
+}
 export const publicPages={
   home:"首页",providers:"服务商库",models:"模型库",ranking:"排行榜",verify:"模型验真",status:"可用性",
-  reports:"检测报告",announcements:"公告",offers:"免费福利",guide:"接入指南",...rulePages,submit:"提交收录"
+  reports:"检测报告",announcements:"公告",offers:"免费福利",tools:"工具导航",guide:"接入指南",...rulePages,submit:"提交收录"
 }
 export type SiteAddress={id:string,domain:string}
 export const privatePages={

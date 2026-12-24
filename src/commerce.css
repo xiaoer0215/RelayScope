@@ -180,8 +180,6 @@
 .manual-modes [data-slot=button]{background:#fff;box-shadow:none;border:1px solid #dfe6ef;height:34px;color:#394a61;font-size:13px;font-weight:500;border-radius:.3rem;padding-inline:13px}
 .manual-modes [data-slot=button]:hover{background:#f6f8fb}
 .manual-modes [data-slot=button][aria-pressed=true]{background:#fff3ec;border-color:#f3b497;color:var(--hot);font-weight:570}
-.manual-toolbar .prompt-language{margin-inline-end:auto}
-.manual-toolbar .prompt-language select{width:145px}
 .manual-answer h2{gap:7px}
 .manual-answer h2 svg,.identity-gates svg{flex-shrink:0}
 .manual-output[data-decision=unclear] .manual-answer h2{color:#98530a}
@@ -212,7 +210,7 @@
  .quote-prices>div:first-child{border:0;padding:0}
  .quote-prices>div>div{display:grid;gap:3px}
  .quote-prices>div>div>bdi{font-size:17px}
- .quote-select select,.manual-toolbar .prompt-language select{width:100%}
+ .quote-select select{width:100%}
  .manual-modes{gap:5px}
  .manual-modes [data-slot=button]{padding-inline:9px;gap:4px;min-width:0;height:auto;min-height:34px;font-size:12px;white-space:normal}
  .manual-modes [data-slot=button] svg{width:14px;height:14px}

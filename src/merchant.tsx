@@ -1,96 +1,29 @@
 import {Flame} from "lucide-react"
 import {SiteHeatLog} from "./site-heat-log"
 import {ownershipBadge} from "./ownership-badge"
-import {grantSummary,grantAdvice,monitorPoint} from "./grant-summary"
+import {GroupVisibility} from "./owner-groups"
+import {ProbeWorkspace} from "./merchant-probe"
 import {ContactFields} from "./contact-ui"
 import {CommerceFields,CommerceSummary} from "./commerce-ui"
 import {emptyCommerce} from "./commerce"
 import {tr} from "./i18n"
 import {useState} from "react"
-import {ArrowRight,Globe2,ShieldCheck,Settings2,Gift,Layers3,Search,ChevronDown} from "lucide-react"
-import {byId,models,providers,protocols,ratioText,type Provider,type Protocol} from "./data"
+import {ArrowRight,Globe2,ShieldCheck,Settings2,Gift,Layers3} from "lucide-react"
+import {byId,providers,ratioText,type Provider} from "./data"
 import {Link,useApp} from "./state"
-import {activeLine,mode} from "./config"
+import {mode} from "./config"
 import {proofHosts,siteLogoUrl} from "./ownership-host"
 import {bootCatalog,timestamp} from "./api"
-import type {GrantInfo} from "./contracts"
-import {stageNames,type AccountData,type Claim,type DeclaredModels} from "./community"
-import {useResource} from "./verify"
+import {stageNames,type AccountData,type Claim} from "./community"
 import {SiteMark} from "./visuals"
 import {Official} from "./community-context"
-import {EmptyList,MemberBlock,ProbeAdvice,stringField,useMemberAction} from "./member-forms"
+import {EmptyList,MemberBlock,stringField,useMemberAction} from "./member-forms"
 import {merchantDomain} from "./merchant-profile"
 import {ProviderPicker} from "./provider-picker"
 import {Button} from "./ui/button"
 import {NativeSelect} from "./ui/native-select"
 import {CopyButton} from "./shared"
 import {Input} from "./ui/input"
-
-type GroupOptions={revision:number,checkedAt?:number,declarations?:DeclaredModels[],groups:{id:string,name:string,count:number,modelIds?:string[],protocol:Protocol,hidden:boolean}[]}
-function GroupVisibility({site,close}:{site:Provider,close:(revision?:number)=>void}){
-  const {item,error}=useResource<GroupOptions>("account/site-groups?service="+site.id)
-  const {send,busy,fail}=useMemberAction()
-  const [selected,change]=useState<string[]>()
-  const [query,search]=useState("")
-  const [expanded,expand]=useState<string>("")
-  if(error)return <div className="visibility-options"><p role="alert">{error}</p><Button onClick={()=>close()}>{tr("关闭")}</Button></div>
-  if(!item)return <p role="status">{tr("正在加载分组…")}</p>
-  const hidden=selected??item.groups.filter(g=>g.hidden).map(g=>g.id)
-  const keyword=query.trim().toLowerCase()
-  const match=(value:string)=>value.toLowerCase().includes(keyword)
-  const catalog=new Map(models.map(model=>[model.id,model]))
-  const groups=item.groups.map(g=>{
-    const entries=g.modelIds?.map(id=>catalog.get(id)??{id,name:id,alias:id})??site.groups.find(row=>row.id===g.id)?.models??[]
-    return {...g,entries}
-  })
-  const total=new Set(groups.flatMap(g=>g.entries.map(m=>m.id))).size
-  const results=groups.filter(g=>match(g.name)||match(protocols[g.protocol].name)||g.entries.some(m=>match(m.alias)||match(m.name)))
-  const other=(item.declarations??[]).filter(g=>match(g.name)||g.aliases.some(match))
-  return <form className="visibility-options" onSubmit={async e=>{
-    e.preventDefault()
-    const saved=await send<{revision:number}>("account/site-groups",{service:site.id,revision:item.revision,hidden},tr("已更新分组展示"),false)
-    if(!saved)return
-    close(saved.revision)
-    try{await bootCatalog()}catch{fail(tr("刷新后查看最新资料"))}
-  }}>
-    <header><b>{tr("对外展示的分组")}</b><span>{item.groups.length-hidden.length} / {item.groups.length} {tr("个分组")}{total>0&&<> · {total} {tr("款模型")}</>}</span></header>
-    <p>{tr("取消勾选后，公开页面将隐藏该分组，已有探测配置和历史记录会保留。")}</p>
-    <div className="visibility-filter">
-      <div><Search size={15} aria-hidden="true"/><Input type="search" placeholder={tr("搜索分组或模型")} aria-label={tr("搜索分组或模型")} value={query}
-        onKeyDown={e=>{if(e.key==="Enter")e.preventDefault()}} onChange={e=>search(e.target.value)}/></div>
-      {item.checkedAt&&<small>{tr("上次同步")} <bdi>{timestamp(item.checkedAt)}</bdi></small>}
-    </div>
-    <fieldset disabled={busy} aria-label={tr("分组与型号")}>
-      {results.map(g=>{
-        const open=expanded===g.id
-        const region="group-"+site.id+"-"+g.id
-        return <div key={g.id} className="visibility-row" data-expanded={open}>
-          <div>
-            <label>
-              <input type="checkbox" checked={!hidden.includes(g.id)} onChange={e=>change(e.target.checked?hidden.filter(id=>id!==g.id):[...hidden,g.id])}/>
-              <span><bdi>{g.name}</bdi><small>{protocols[g.protocol].name}</small></span>
-            </label>
-            {g.entries.length?<button type="button" aria-expanded={open} aria-controls={region} title={tr(open?"收起型号":"查看型号")}
-              aria-label={g.name+" · "+tr(open?"收起型号":"查看型号")} onClick={()=>expand(open?"":g.id)}>
-              {g.count} {tr("款模型")}<ChevronDown size={14}/></button>:<small>{g.count} {tr("款模型")}</small>}
-          </div>
-          <ul hidden={!open} id={region}>
-            {open&&g.entries.map(m=><li key={m.id} data-match={!!keyword&&(match(m.name)||match(m.alias))}><bdi>{m.name}</bdi>{m.name!==m.alias&&<code dir="ltr">{m.alias}</code>}</li>)}
-          </ul>
-        </div>
-      })}
-      {other.length>0&&<div className="declared-models">
-        <b>{tr("官网声明")}</b><small>{tr("以下型号尚未关联平台目录，暂不参与探测。")}</small>
-        {other.map(g=><div key={g.name}><strong><bdi>{g.name}</bdi> · {g.aliases.length} {tr("款模型")}</strong><ul>
-          {g.aliases.map(alias=><li key={alias} data-match={!!keyword&&match(alias)}><code dir="ltr">{alias}</code></li>)}
-        </ul></div>)}
-      </div>}
-      {!results.length&&!other.length&&<p role="status">{tr(keyword?"没有匹配的分组或模型":"尚未公布分组及倍率。")}</p>}
-    </fieldset>
-    <footer><Button variant="outline" type="button" disabled={busy} onClick={()=>close()}>{tr("取消")}</Button>
-      <Button disabled={busy||!selected} type="submit">{tr("保存")}</Button></footer>
-  </form>
-}
 
 function SiteBrand({site}:{site:Provider}){
   const [editing,edit]=useState(false)
@@ -116,6 +49,7 @@ function SiteBrand({site}:{site:Provider}){
         <Button type="button" size="sm" variant="outline" aria-expanded={groups} disabled={busy||editing} onClick={()=>manage(!groups)}><Layers3/>{tr("分组展示")}</Button>
         <Button type="button" size="sm" variant="outline" aria-expanded={heat} aria-controls={"heat-"+current.id} onClick={()=>showHeat(!heat)}><Flame/>{tr("热度明细")}</Button>
         <Link className="read-link" to={"account/publish?group="+current.id}><Gift size={15}/>{tr("发布福利")}</Link>
+        <Link className="read-link" to="owner-terms">{tr("站长协议")}<ArrowRight size={14}/></Link>
       </div>
     </header>
     {groups&&<GroupVisibility site={current} close={revision=>{if(revision)update({...current,profileRevision:revision});manage(false)}}/>}
@@ -186,7 +120,7 @@ function ProofForm({row}:{row:Claim}){
 
 export function ClaimPage({data}:{data:AccountData}){
   const {r,go}=useApp()
-  const {send,busy,alert}=useMemberAction()
+  const {send,busy}=useMemberAction()
   const options=providers.filter(p=>!p.verifiedOwner&&!data.owned.includes(p.id)&&(!p.simulated||mode==="demo"))
   const main=data.business.mainDomain
   const recent=data.listings.find(row=>row.service&&options.some(p=>p.id===row.service))?.service
@@ -214,8 +148,8 @@ export function ClaimPage({data}:{data:AccountData}){
           <><div className="claim-step waiting"><h3><span>2</span>{tr("添加验证凭据")}</h3><p>{tr("通过 DNS TXT、网站文件或网页徽章验证域名归属。提交收录不会授予管理权限。")}</p></div>
           <div className="claim-step waiting"><h3><span>3</span>{tr("验证网站归属")}</h3></div></>}
       </div>:<EmptyList>{r.group?<>{tr("该站点已入驻或当前不可认领。")}<Link className="read-link" to="account/merchant">{tr("选择其他站点")}</Link></>:tr("没有可申请的网站")}</EmptyList>}
-      {alert}
     </MemberBlock>
+    <Link className="read-link panel-actions" to="owner-terms">{tr("站长协议")}<ArrowRight size={14}/></Link>
     {claims.some(row=>row!==pending)&&<MemberBlock title={tr("认证进度")}>
       {claims.filter(row=>row!==pending).map(row=><div className="member-item" key={row.id}>
         <header><b>{row.domain}</b><time>{timestamp(row.createdAt)}</time><span>{tr(stageNames[row.stage])}</span></header>
@@ -248,50 +182,9 @@ export function ClaimFirst(){
   </MemberBlock>
 }
 export function MerchantProbe({data}:{data:AccountData}){
-  const {provider,group,picker,target}=useOwnedTarget(data)
-  const {alert,busy,send}=useMemberAction()
-  const [version,update]=useState(0)
-  const {item,error}=useResource<GrantInfo[]>("account/grants?v="+version)
-  const options=useResource<string[]>("account/probe-options?v="+version)
+  const {provider,picker}=useOwnedTarget(data)
   if(!provider)return <ClaimFirst/>
-  return <>
-    <MemberBlock title={tr("主动探测授权")} note={tr("指定一个分组与型号。按平台全局频率采样，最多每小时一次，可另行允许自动验真，实际调用可能消耗站点余额。")}>
-      {!group?<div className="member-form">{picker}<p>{tr("站点的接口协议和可用分组确认后即可授权探测。")}</p></div>:<form key={provider.id+"/"+group.id+"/"+provider.access} className="member-form" autoComplete="off" onSubmit={async e=>{
-        e.preventDefault()
-        const form=e.currentTarget
-        const fields=new FormData(form)
-        const token=form.elements.namedItem("token") as HTMLInputElement|null
-        if(token)token.value=""
-        const result=await send("account/grants",{service:provider.id,group:group.id,model:stringField(fields,"model"),line:activeLine,destination:provider.access,website:fields.has("website")?provider.domain:undefined,token:stringField(fields,"token"),suiteEnabled:fields.has("suite"),repeatSuite:fields.has("suite"),confirmed:fields.has("confirm")},tr("授权已保存"))
-        fields.delete("token")
-        if(result){form.reset();update(n=>n+1)}
-      }}>
-        {picker}{target}
-        <p>{tr("授权目标")} <code>{provider.access}</code> · <bdi>{monitorPoint(activeLine)}</bdi></p>
-        <ProbeAdvice/>
-        <label>{tr("专用探测令牌")}<Input name="token" type="password" required maxLength={4096} autoComplete="new-password"/></label>
-        {options.item?.includes(provider.domain)&&<label className="member-check"><input type="checkbox" name="website"/>{tr("允许采样时访问官网 https://")}{provider.domain}{tr("/，不携带令牌")}</label>}
-        {options.error&&<p className="member-error">{options.error}</p>}
-        <label className="member-check"><input type="checkbox" name="suite"/>{tr("同时允许每次采样时执行该型号的验真方案，每次最多 63 个请求")}</label>
-        <label className="member-check"><input type="checkbox" name="confirm" required/>{tr("我有权授权此站，明确同意托管专用令牌并公开探测结果，知晓可随时撤销。")}</label>
-        {alert}<footer><a href="/supplier" className="read-link">{tr("使用平台邀请")}</a><Button type="submit" disabled={busy}>{tr("确认授权")}</Button></footer>
-      </form>}
-    </MemberBlock>
-    <MemberBlock title={tr("授权记录")}>
-      {error&&<p role="alert">{error}</p>}
-      {item&&!item.length&&<EmptyList>{tr("暂无授权记录")}</EmptyList>}
-      {item?.map(row=><div className="member-item" key={row.id}>
-        <header><b>{byId(row.service)?.name} · {byId(row.service)?.groups.find(g=>g.id===row.group)?.name} · {models.find(m=>m.id===row.model)?.name}</b>
-        <span>{row.revokedAt?tr("已撤销"):row.consentedAt?tr("授权中"):tr("待确认")}</span><time>{timestamp(row.createdAt)}</time>
-        {!row.revokedAt&&row.consentedAt&&row.source==="merchant"&&<Button size="sm" disabled={busy} variant="outline" onClick={()=>{
-          if(confirm(tr("调用该授权模型一次生成鹈鹕骑行图，按上游实际用量计费，结果公开展示。")))void send("account/pelican",{id:row.id,confirmed:true},tr("已生成并展示"),false)
-        }}>{tr("生成鹈鹕")}</Button>}
-        {!row.revokedAt&&<Button size="sm" disabled={busy} variant="outline" onClick={async()=>{
-          if(confirm(tr("立即停止探测并清除托管内容？"))&&await send("account/revoke-grant",{id:row.id},tr("授权已撤销")))update(n=>n+1)
-        }}>{tr("撤销授权")}</Button>}</header><p>{grantSummary(row.summary)}{row.website?tr(" · 官网 ")+row.website:""}</p>
-        {!row.revokedAt&&grantAdvice(row.summary)&&<p className="probe-advice">{grantAdvice(row.summary)}</p>}
-        {!row.revokedAt&&<small><bdi>{monitorPoint(row.line)}</bdi> · {row.lastRun&&<>{tr("上次")} {timestamp(row.lastRun)} · </>}{row.nextRun&&<>{tr("下次 ")}{timestamp(row.nextRun)} · </>}UTC+8{row.suiteEnabled?row.repeatSuite?tr(" · 自动验真"):tr(" · 每日最多验真一次"):""}</small>}
-      </div>)}
-    </MemberBlock>
+  return <><ProbeWorkspace key={provider.id} provider={provider} picker={picker}/>
+    <Link className="read-link panel-actions" to="verification-rules?section=probe">{tr("检测须知")}<ArrowRight size={14}/></Link>
   </>
 }

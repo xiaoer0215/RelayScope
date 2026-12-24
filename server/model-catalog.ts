@@ -3,7 +3,7 @@ import {getModels,recordChange} from "./repository.ts"
 import {defaultSuite,getSuites} from "./suites.ts"
 import {modelInput} from "./validation.ts"
 
-// Public text model identifiers checked 2026-12-18. Sources and limitations in README.
+// Public text model identifiers. Claude 5.6 checked against models.dev on 2026-12-22.
 // Each release has its own suite. Never infer identity baselines from a model name.
 const families:[string,string,string,string,[string,string,string][]][]=[
   ["openai","GPT","OpenAI","通用对话",[
@@ -33,6 +33,8 @@ const families:[string,string,string,string,[string,string,string][]][]=[
   ["claude","Claude","Anthropic","编程与推理",[
     ["sonnet-46","claude-sonnet-4-6","Claude Sonnet 4.6"],
     ["opus-46","claude-opus-4-6","Claude Opus 4.6"],
+    ["claude-opus-5-6","claude-opus-5-6","Claude Opus 5.6"],
+    ["claude-sonnet-5-6","claude-sonnet-5-6","Claude Sonnet 5.6"],
     ["claude-fable-5-2","claude-fable-5-2","Claude Fable 5.2"],
     ["claude-mythos-5-2","claude-mythos-5-2","Claude Mythos 5.2"],
     ["claude-haiku-5-5","claude-haiku-5-5","Claude Haiku 5.5"],
@@ -132,11 +134,12 @@ export async function installCatalogModels(db:Database){
     let count=0
     for(const [brand,family,vendor,type,items] of families){
       for(const [id,alias,name] of items){
-        if(ids.has(id)||aliases.has(alias.toLowerCase()))continue
-        const model=modelInput.parse({id,alias,name,brand,family,vendor,type})
         const alternate=brand==="claude"?alias.replace(/(\d)-(\d)$/,"$1.$2"):alias.toLowerCase()
+        // An operator may have registered the dotted Claude ID before it shipped.
+        if(ids.has(id)||aliases.has(alias.toLowerCase())||aliases.has(alternate.toLowerCase()))continue
+        const model=modelInput.parse({id,alias,name,brand,family,vendor,type})
         const suite=defaultSuite(model)
-        if(alternate!==alias&&!aliases.has(alternate.toLowerCase()))suite.aliases=[alternate]
+        if(alternate!==alias)suite.aliases=[alternate]
         await tx.run("INSERT INTO catalog_models(model_id,position_num,profile) VALUES(?,?,?)",[id,known.length+count,JSON.stringify(model)])
         await tx.run("INSERT INTO verification_suites(model_id,version_num,created_at,profile) VALUES(?,?,?,?)",[id,1,Date.now(),JSON.stringify(suite)])
         count++
@@ -145,7 +148,7 @@ export async function installCatalogModels(db:Database){
         aliases.add(alternate.toLowerCase())
       }
     }
-    if(count)await recordChange(tx,"系统","更新型号目录","2026-12-18","新增 "+count+" 个型号及独立验真方案",true)
+    if(count)await recordChange(tx,"系统","更新型号目录","2026-12-22","新增 "+count+" 个型号及独立验真方案",true)
     return count
   })
 }

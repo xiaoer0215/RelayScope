@@ -11,7 +11,13 @@ export function injectionNote(value:NonNullable<Evidence["injection"]>){
   if(value.issue==="timeout")return tr("请求超时，无法估算额外输入。")
   if(value.issue==="usage")return tr("接口缺少输入用量，无法估算。")
   if(value.issue==="request")return tr(value.state==="failed"?"上游请求未完成":"上游未完成请求，本项不计分。")
-  return tr(value.state==="unstable"?"用量波动较大，无法可靠估算，本项不计分。":"未取得完整的输入用量，本项计 0 分。")
+  return tr(value.state==="unstable"?"用量波动较大，无法可靠估算，本项不计分。":"未取得完整的输入用量。")
+}
+export function coverageNote(details:CheckResult["details"]){
+  if(details.method!=="chanshui"||!details.skippedSections)return ""
+  if(details.score===null)return tr("没有可计分的证据，本次不出分。")
+  if(!details.skippedSections.length)return ""
+  return tr("有效证据覆盖 {{coverage}}% 的权重，以下项目未计分。",{coverage:details.evidenceCoverage})
 }
 export function tokenizerNote(e:Evidence){
   const result=e.tokenizer
@@ -53,7 +59,7 @@ export function auditFindings(r:CheckResult){
     else if(n.cross&&n.cross.state!=="aligned")rows.push(tr("第二次指纹核对未达到判定要求，建议用新对话复测。"))
   }
   if(!e.injection&&(e.prefix?.state==="elevated"||e.prefix?.state==="varying"))rows.push(prefixMessage(e.prefix))
-  if(e.injection?.state==="failed")rows.push(tr("注入大小")+" · "+injectionNote(e.injection))
+  if(e.injection?.state==="failed"&&!r.details.skippedSections)rows.push(tr("注入大小")+" · "+injectionNote(e.injection))
   if(e.tokenizer?.state==="drift"||e.tokenizer?.state==="review")rows.push(tr(e.tokenizer.reason))
   for(const id of ["identity","protocol","stream","repeat","ability"]){
     const stage=e.detectors?.find(row=>row.id===id)

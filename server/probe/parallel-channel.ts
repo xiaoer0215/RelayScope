@@ -5,8 +5,9 @@ import {runChannel,type ChannelOutput} from "./channel.ts"
 import {channelOptions,injectionBudget,sectionNames} from "../../src/chanshui-score.ts"
 import {ProbeFailure,type Ask} from "./transport.ts"
 import type {requestSlots} from "./batch.ts"
+import type {ClaudeUsageReference} from "../../src/chanshui-claude.ts"
 
-export type ConcurrentChecks={alias:string,injection:boolean,tools:boolean,web?:boolean,vision?:boolean,cache?:boolean,conversation?:boolean,concurrency?:number}
+export type ConcurrentChecks={alias:string,injection:boolean,tools:boolean,web?:boolean,vision?:boolean,cache?:boolean,conversation?:boolean,concurrency?:number,usageReference?:ClaudeUsageReference|null}
 export type ChannelEvidence=ChannelOutput
 
 // Each check is sequential within its own lane. Only record a request once it
@@ -34,7 +35,8 @@ export function parallelChannel(plan:ConcurrentChecks,protocol:Protocol,ask:Ask,
         try{
           const reply=await ask(prompt,options)
           entry.usage=reply.usage
-          entry.status=reply.invalid?"failed":!reply.complete||key==="tools"&&!reply.ended?"incomplete":"complete"
+          const complete=reply.complete&&reply.ended!==false&&(key!=="cache"||!!reply.text?.trim())
+          entry.status=reply.invalid?"failed":complete?"complete":"incomplete"
           return reply
         }catch(error){
           if(error instanceof ProbeFailure){
@@ -55,7 +57,7 @@ export function parallelChannel(plan:ConcurrentChecks,protocol:Protocol,ask:Ask,
     }
     work.push(async()=>{
       const start:VerificationProgress={status:"running",percent:0,completed:0,total:0,requestCount:0,requestTotal:0,startedAt,protocol,detectors:[]}
-      const done=await runChannel(selected,send,plan.alias,signal,state,start,undefined,false,plan.conversation)
+      const done=await runChannel(selected,send,plan.alias,signal,state,start,undefined,false,plan.conversation,plan.usageReference)
       const result=done.detectors[0]
       Object.assign(row,{...result,startedAt:row.startedAt,total:row.completed})
       emit()

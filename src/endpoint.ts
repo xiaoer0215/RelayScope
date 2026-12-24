@@ -1,6 +1,7 @@
 import {bareModel,modelFamily} from "./chanshui-family.ts"
 import {siteHost} from "./ownership-host.ts"
-import {protocols,type Protocol} from "./data.ts"
+import {preferredProtocol,protocols,type Protocol} from "./data.ts"
+export {preferredProtocol} from "./data.ts"
 
 export function sameAccess(access:string,base:string,protocol:Protocol){
   const registered=baseAddress(access,protocol)
@@ -60,8 +61,10 @@ export function selectProtocol(address:string,alias:string,brand?:string,declare
   if(explicit)return {protocol:explicit,source:"address"}
   const family=brand==="anthropic"?"claude":brand==="google"?"gemini":brand&&brand!=="other"?brand:inferBrand(alias)
   const special=family==="openai"&&(/(?:^|[-.])codex(?:[-.]|$)|-pro(?:-|$)|^gpt-(?:[6-9]|\d{2})(?:[-.]|$)/.test(bareModel(alias))||group==="responses")
-  const native=special?"responses":preferredProtocol(family)
   const allowed=[...new Set(declared.filter(value=>Object.hasOwn(protocols,value)))]
+  // A published GPT Chat route can also be listed as Responses by the
+  // gateway. Keep the chosen route unless the token excludes it.
+  const native=special&&!(group==="openai"&&allowed.includes("openai"))?"responses":preferredProtocol(family)
   if(allowed.length){
     const protocol=allowed.includes(native)?native:group&&allowed.includes(group)?group:allowed[0]
     const fallback=protocol!=="openai"&&allowed.includes("openai")?"openai":undefined
@@ -85,9 +88,6 @@ export function requestDestination(base:string,protocol:Protocol,alias:string){
   return base+protocolPath(protocol,alias)
 }
 export const aliasPattern=/^(?:\[[A-Za-z0-9._-]{1,32}\]){0,3}[A-Za-z0-9][A-Za-z0-9._:-]*(?:\/[A-Za-z0-9][A-Za-z0-9._:-]*){0,2}$/
-export function preferredProtocol(brand?:string):Protocol{
-  return brand==="claude"?"anthropic":brand==="gemini"?"google":"openai"
-}
 export function inferBrand(id:string){
   const family=modelFamily(id)
   if(family==="gpt")return "openai"
@@ -95,7 +95,7 @@ export function inferBrand(id:string){
   return family||(/^(?:.*\/)?mistral/i.test(id)?"mistral":"other")
 }
 export type DetectorPlan={id:string,label:string,category:string,enabled:boolean,order:number,timeoutMs:number,requestBudget:number,passThreshold:number,warningThreshold:number}
-export type PublicPlan={taskEngine?:"chanshui"|"custom",channel?:import("./chanshui-score.ts").ChannelPlan,model:string,brand:string,vendor:string,name:string,alias:string,number:number,enabled:boolean,adapter:string,ready:boolean,taskCount:number,comparisonCount:number,aliases:string[],detectors:DetectorPlan[],tokenizerRequests?:number,fullRequests?:number,quickRequests?:number,numeric?:{behavior?:boolean,samples:number,minimumSamples:number,extensionBudget?:number,recoveryBudget?:number,referenceIds:string[],ready:boolean,bankId:string,bankLabel:string,modelCount:number}}
+export type PublicPlan={claudeChecks?:boolean,taskEngine?:"chanshui"|"custom",channel?:import("./chanshui-score.ts").ChannelPlan,usageReference?:import("./chanshui-claude.ts").ClaudeUsageReference|null,model:string,brand:string,vendor:string,name:string,alias:string,number:number,enabled:boolean,adapter:string,ready:boolean,taskCount:number,comparisonCount:number,aliases:string[],detectors:DetectorPlan[],tokenizerRequests?:number,fullRequests?:number,quickRequests?:number,numeric?:{behavior?:boolean,samples:number,minimumSamples:number,extensionBudget?:number,recoveryBudget?:number,referenceIds:string[],ready:boolean,bankId:string,bankLabel:string,modelCount:number}}
 export type TestKind="full"|"quick"
 export type PlanCatalog={
   optionsVersion?:number

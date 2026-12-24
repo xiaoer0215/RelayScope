@@ -88,6 +88,6 @@ export function Leaderboard(){
       description={tr("可切换榜单或时间范围。")}
       action={list.length?r.excluded?tr("查看已入榜"):tr("查看未入榜原因"):tr("返回服务商库")}
       reset={()=>list.length?patch({excluded:!r.excluded}):go("#/providers")}/>}
-    <p className="lab-help rank-caption"><ChartNoAxesColumn size={15}/><span>{tr("热度由独立访问、主动探测、公开验真与星级评价共同计算。")} <Link className="read-link" to="heat">{tr("热度规则")}</Link></span></p>
+    <p className="lab-help rank-caption"><ChartNoAxesColumn size={15}/><span>{tr("热度由独立访问、主动探测、公开验真与星级评价共同计算。")} <Link className="read-link" to="positions?section=heat">{tr("展示口径")}</Link></span></p>
   </section>
 }

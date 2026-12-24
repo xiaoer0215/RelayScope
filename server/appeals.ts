@@ -72,7 +72,8 @@ export function registerAppeals(app:FastifyInstance,db:Database){
       if(scope==="ops")operator(req)
       const merchant=scope==="account"?await requireMember(db,req):null
       const [row]=await db.rows<Appeal&{author:string,merchant:string,body:string,stars:number,issue:string,handling:string,usageLog:string}>(
-        "SELECT "+fields+",r.member_id AS author,c.member_id AS merchant,a.stars,a.body,a.issue,a.handling,a.usage_log AS usageLog"+sources+
+        "SELECT "+fields+",r.member_id AS author,c.member_id AS merchant,a.stars,a.body,a.issue,a.handling,a.usage_log AS usageLog,p.kind AS conflict"+sources+
+        " LEFT JOIN review_conflicts p ON p.review_id=r.review_id"+
         " WHERE a.appeal_id=?"+
         (merchant?" AND c.member_id=? AND c.stage='approved' AND EXISTS(SELECT 1 FROM service_owners o WHERE o.claim_id=c.claim_id)":""),
         merchant?[id,merchant.member_id]:[id])

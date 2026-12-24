@@ -9,9 +9,12 @@ import {admin,browser,instance,random} from "./support.mjs"
 import {manualModes,manualTasks,gradeManual} from "../src/manual-tasks.ts"
 import {models} from "../src/data.ts"
 import {evaluate} from "../src/verification.ts"
+import {selectTokenModel} from "../src/verification-plan.ts"
+import {modelReleaseDate} from "../src/model-releases.ts"
+import {installCatalogModels} from "../server/model-catalog.ts"
 import {completeHistoricalScores} from "../server/historical-scores.ts"
 import {makeEvidence} from "../server/fixtures.ts"
-import {saveService} from "../server/repository.ts"
+import {getModels,saveService} from "../server/repository.ts"
 import {removeExpiredReports} from "../server/probe/sharing.ts"
 import {inferProtocol,baseAddress,selectProtocol} from "../src/endpoint.ts"
 import {runSuite,ProbeFailure} from "../server/probe/run.ts"
@@ -60,7 +63,7 @@ const selected=models.find(m=>m.id==="gpt")
 const plan={...defaultSuite(selected),taskEngine:"custom",aliases:["qa-alias"],comparison,baseline:"qa-baseline"}
 const input={share:false,address:"https://uncatalogued.example/team-a/v1",alias:"qa-alias",suiteNumber:2,protocol:"openai",kind:"full",acknowledged:true}
 
-function simulate(t,value,raw,pause,overrideModel=()=>undefined,responseCode=()=>200){
+function simulate(t,value,raw,pause,overrideModel=()=>undefined,responseCode=()=>200,claudeUsage){
   const calls=[]
   t.mock.method(dns,"lookup",async()=>({address:"93.184.216.34",family:4}))
   syncBuiltinESMExports()
@@ -85,7 +88,7 @@ function simulate(t,value,raw,pause,overrideModel=()=>undefined,responseCode=()=
       const sequences={
         openai:[{model:returned,choices:[{delta:{content:text},finish_reason:"stop"}],usage:{completion_tokens:4}},"[DONE]"],
         responses:[{type:"response.created",response:{model:returned}},{type:"response.output_text.delta",delta:text},{type:"response.completed",response:{status:"completed",model:returned,usage:{output_tokens:4}}}],
-        anthropic:[{type:"message_start",message:{model:returned,type:"message"}},{type:"content_block_delta",delta:{type:"text_delta",text}},{type:"message_delta",delta:{stop_reason:"end_turn"},usage:{output_tokens:4}},{type:"message_stop"}],
+        anthropic:[{type:"message_start",message:{model:returned,type:"message",usage:protocol==="anthropic"?claudeUsage?.(json):undefined}},{type:"content_block_delta",delta:{type:"text_delta",text}},{type:"message_delta",delta:{stop_reason:"end_turn"},usage:{output_tokens:4}},{type:"message_stop"}],
         google:[{modelVersion:returned,candidates:[{content:{parts:[{text}]},finishReason:"STOP"}],usageMetadata:{candidatesTokenCount:4}}]
       }
       const respond=()=>{
@@ -113,6 +116,88 @@ function simulate(t,value,raw,pause,overrideModel=()=>undefined,responseCode=()=
   return calls
 }
 
+test("指定验真型号时保留网关原始 ID，跨版本、跨渠道或无匹配时不擅自改选",()=>{
+  const preferred="claude-opus-5-6",prefixed="anthropic/claude-opus-5.6",dotted="claude-opus-5.6"
+  const other=["gpt-6.3-astra","claude-sonnet-5-6","claude-opus-5-5","claude-opus-5-6-thinking","third-party/"+preferred]
+  assert.equal(selectTokenModel(other,""),other[0])
+  assert.equal(selectTokenModel(other,preferred),"")
+  assert.equal(selectTokenModel([...other,prefixed],preferred),prefixed)
+  assert.equal(selectTokenModel([...other,prefixed,dotted],preferred),"")
+  assert.equal(selectTokenModel([...other,prefixed,dotted,preferred],preferred),preferred)
+})
+
+test("Claude Opus 与 Sonnet 5.6 分别使用对应的 Dubias 专属参考、Claude 方案和上游请求标识",async t=>{
+  const {app,db}=await instance(t,"live","claude_56")
+  const {request}=await browser(app)
+  const token=random(),seen=[],controls=[]
+  const usage=body=>{
+    if(body.messages[0].content==="hi"){
+      controls.push([body.model,body.max_tokens,body.system])
+      return {input_tokens:10}
+    }
+    const length=Math.ceil((body.system?.[0].text.length??0)/4)
+    return length>=512?{input_tokens:10,cache_creation_input_tokens:length}:{input_tokens:10+length}
+  }
+  const calls=simulate(t,token,"OK",respond=>respond(),id=>{seen.push(id)},undefined,usage)
+  const {plans}=await request("verification/plans?withDefaults=1")
+  const models=await getModels(db)
+  for(const [line,price] of [["opus",4],["sonnet",2]]){
+    const alias="claude-"+line+"-5-6",dotted="claude-"+line+"-5.6"
+    const model=models.find(m=>m.alias===alias)
+    const plan=plans.find(p=>p.model===model.id)
+    assert.equal(modelReleaseDate(model),"2026-12-21")
+    assert.deepEqual([model.price.input,model.price.output,model.price.source],[price,price*5,"models.dev"])
+    assert.equal(plan.model,alias)
+    assert.equal(plan.adapter,"claude")
+    assert.ok(plan.enabled&&plan.aliases.includes(dotted))
+    assert.ok(plan.taskCount>0&&plan.tokenizerRequests>0&&plan.numeric.ready)
+    assert.deepEqual(plan.numeric.referenceIds,[dotted])
+    assert.equal(plan.ready,true)
+    assert.equal(plan.usageReference.tokens,10)
+    const routed=selectTokenModel(["claude-sonnet-4-5","anthropic/"+dotted],alias)
+    const {protocol}=selectProtocol(input.address,routed,plan.brand,["openai","anthropic"])
+    assert.equal(protocol,"anthropic")
+    const {id}=await request("verification/custom",{...input,alias:routed,token,protocol,suiteNumber:plan.number,expanded:true,
+      bankId:plan.numeric.bankId,requestLimit:plan.fullRequests+16,injection:true,preset:"standard"})
+    const report=await request("verification/"+id)
+    assert.equal(report.model,model.id)
+    assert.equal(report.evidence.requested,alias)
+    assert.deepEqual(report.evidence.numeric.claimedReferences,[dotted])
+    assert.equal(report.evidence.numeric.referenceSamples,36)
+    assert.equal(report.evidence.numeric.referenceNumbers,line==="opus"?10582:10439)
+    assert.equal(report.evidence.numeric.source,"https://github.com/Ikaleio/dubias")
+    assert.equal(report.evidence.iq.total,plan.taskCount)
+    const {injection}=report.evidence
+    assert.deepEqual(controls.splice(0),[[routed,8,undefined]])
+    assert.equal(injection.state,"measured")
+    assert.equal(injection.hi.model,alias)
+    assert.equal(injection.hi.state,"aligned")
+    assert.equal(injection.hi.measured,10)
+    assert.equal(injection.hi.reference,10)
+    assert.match(injection.hi.revision,/^[a-f0-9]{40}$/)
+    assert.equal(report.evidence.calls.filter(call=>call.stage==="injection").length,injection.requests)
+    assert.ok(injection.requests<=16&&calls.length<=plan.fullRequests+16)
+    assert.equal(JSON.stringify(report).includes(token),false)
+    assert.notEqual(report.verdict,"consistent")
+    assert.deepEqual([...new Set(seen.splice(0))],[routed])
+    assert.deepEqual([...new Set(calls.splice(0))],["anthropic"])
+  }
+})
+
+test("升级内置目录保留人工登记的 Claude 5.6 点号别名、方案和价格",async t=>{
+  const {app,db}=await instance(t,"live","claude_56_upgrade")
+  const ops=await admin(app)
+  await db.run("DELETE FROM verification_suites WHERE model_id=?",["claude-opus-5-6"])
+  await db.run("DELETE FROM catalog_models WHERE model_id=?",["claude-opus-5-6"])
+  const model={id:"custom-opus",brand:"claude",family:"Claude",vendor:"Anthropic",alias:"claude-opus-5.6",name:"Opus 5.6",type:"对话"}
+  await ops("ops/models",model)
+  const configured=await ops("ops/model-price",{model:model.id,revision:0,price:{input:7,output:21},releasedOn:"2026-12-20"})
+  const suite=await ops("ops/suites/"+model.id)
+  assert.equal(await installCatalogModels(db),0)
+  assert.deepEqual((await getModels(db)).filter(m=>m.alias===model.alias||m.alias==="claude-opus-5-6"),[configured])
+  assert.deepEqual(await ops("ops/suites/"+model.id),suite)
+})
+
 test("快速验真按已确认预算执行指纹、分词、工具和输入估算，标准方案保留能力题",async t=>{
   const {app}=await instance(t,"live","personal_presets")
   const {request}=await browser(app)
@@ -137,10 +222,11 @@ test("快速验真按已确认预算执行指纹、分词、工具和输入估�
   assert.deepEqual(e.taskOK,[])
   assert.equal(report.ability,null)
   assert.equal(e.detectors.find(t=>t.id==="ability").status,"skipped")
-  assert.equal(e.toolCheck.state,"unavailable")
+  assert.equal(e.toolCheck.state,"invalid")
   assert.equal(e.injection.issue,"usage")
   assert.equal(e.injection.state,"failed")
-  assert.equal(report.details.items.some(row=>row.name==="注入大小"&&row.points===0&&row.max>0),true)
+  assert.equal(report.details.items.some(row=>row.name==="注入大小"),false)
+  assert.ok(report.details.skippedSections.includes("注入大小"))
   assert.equal(e.tokenizer.compared,0)
   assert.equal(e.requestCount,7)
   assert.equal(e.requestTotal,e.requestCount)
@@ -294,8 +380,8 @@ test("路由变体使用目录方案，原始 ID 只发往指定接口，报告�
   const {aliases,...selected}=catalog.references.find(model=>model.id===suite.alias)
   const library=await request("verification/library")
   assert.deepEqual(selected,library.references.find(model=>model.id===suite.alias))
-  assert.equal(selected.samples,36)
-  assert.equal(selected.numbers,10581)
+  assert.equal(selected.samples,108)
+  assert.equal(selected.numbers,31747)
   assert.deepEqual(suite.numeric.referenceIds,[selected.id])
   assert.equal(catalog.fallback.numeric.samples,3)
   const familyOnly=catalog.plans.find(p=>p.alias==="gpt-5.2")
@@ -417,9 +503,10 @@ test("未收录地址的四协议验真、会话内进度和报告隔离，令�
     ids.push(id)
     assert.equal((await user(path)).status,"completed")
     const report=await user("verification/"+id)
-    assert.equal(report.score,0)
+    assert.equal(report.score,null)
     assert.equal(report.evidence.numeric.usedSamples,0)
-    assert.equal(report.details.items[0].key,"fingerprint")
+    assert.deepEqual(report.details.items,[])
+    assert.deepEqual(report.details.skippedSections,["数值指纹"])
     assert.equal(report.ability,100)
     assert.equal(report.private,true)
     assert.equal(report.published,false)
@@ -432,7 +519,7 @@ test("未收录地址的四协议验真、会话内进度和报告隔离，令�
     assert.deepEqual(report.evidence.reference,[])
     assert.equal(calls.filter(c=>c===protocol).length,30)
     await other("verification/"+id,undefined,404)
-    assert.equal((await ops("ops/checks/"+id)).score,0)
+    assert.equal((await ops("ops/checks/"+id)).score,null)
   }
   const custom=await user("verification/custom",{...input,alias:unknown,suiteNumber:1,token})
   const result=await user("verification/"+custom.id)
@@ -482,7 +569,7 @@ test("验真分享关联官方域名，支持撤销、永久保留及私密隔�
   assert.ok(report.evidence.durationMs>0)
   assert.equal(report.evidence.validReplies,12)
   assert.equal(report.verdict,"insufficient")
-  assert.equal(report.score,0)
+  assert.equal(report.score,null)
   assert.equal((await get())[0].score,report.score)
   assert.equal((await get())[0].scoreKind,"channel")
   assert.equal((await get())[0].kind,"full")
@@ -491,10 +578,7 @@ test("验真分享关联官方域名，支持撤销、永久保留及私密隔�
   assert.equal(report.service,site.id)
   assert.equal(report.expiresAt,undefined)
   assert.equal(report.permanent,true)
-  const seal=report.certificate
-  assert.match(seal.signature,/^[0-9a-f]{64}$/)
-  assert.equal((await reader("verification/"+id+"?verify="+seal.signature)).certificate.verified,true)
-  assert.equal((await reader("verification/"+id+"?verify="+("a".repeat(64)))).certificate.verified,false)
+  assert.equal(report.certificate,undefined)
   assert.equal((await owner("verification/"+id)).canUnshare,true)
   assert.deepEqual((await get()).map(r=>r.id),[id])
   assert.deepEqual((await reader("catalog")).checks,[])
@@ -510,6 +594,10 @@ test("验真分享关联官方域名，支持撤销、永久保留及私密隔�
   assert.equal((await owner("verification/"+hidden.id)).certificate,undefined)
   assert.deepEqual(await get(),[])
   const quick=await start(true,"quick")
+  const seal=(await reader("verification/"+quick.id)).certificate
+  assert.match(seal.signature,/^[0-9a-f]{64}$/)
+  assert.equal((await reader("verification/"+quick.id+"?verify="+seal.signature)).certificate.verified,true)
+  assert.equal((await reader("verification/"+quick.id+"?verify="+("a".repeat(64)))).certificate.verified,false)
   assert.equal((await owner("verification/"+quick.id)).evidence.taskOK.length,3)
   assert.equal((await get()).length,1)
   assert.equal((await get())[0].kind,"quick")
@@ -652,7 +740,7 @@ test("个人鹈鹕测试只增加一次绘图请求，公开可撤回，图像�
   assert.equal(calls.length,7)
   const unsupported=await owner("verification/custom",{...body,tools:true,requestLimit:5})
   const short=await guest("verification/"+unsupported.id)
-  assert.equal(short.evidence.toolCheck.state,"unavailable")
+  assert.equal(short.evidence.toolCheck.state,"invalid")
   assert.equal(short.evidence.requestCount,4)
   assert.equal(short.evidence.usage.totalRequests,4)
   assert.equal(short.score,plain.score)
@@ -729,13 +817,13 @@ test("历史补分可重复运行，保留已评分结果、原始证据和分�
   const historical={...evaluate(base,selected,"openai"),score:null,version:"RS-ID 2.0",provisional:undefined,
     items:[{name:"返回标识",points:5,max:5,note:""},{name:"响应协议",points:9.3,max:10,note:""},{name:"流式事件",points:14,max:15,note:""},{name:"约束任务",points:13.5,max:15,note:""},{name:"重复一致性",points:10,max:10,note:""}]}
   const evidence={...base,retest:[true,true],profile:{weights:{numeric:30}},numeric:{usedSamples:1,minimumSamples:3,targetWeight:0.0000017,claimedReferences:["opus"],reason:"有效样本不足"}}
-  for(const [id,score] of [["unscored",null],["frozen",73],["zero",0]]){
+  for(const [id,score] of [["unscored",null],["frozen",73],["zero",0],["abstained",null]]){
     const brief={id,service:site.id,model:selected.id,published:false,private:true,verdict:"insufficient",ability:90,score}
-    const details={...historical,score}
+    const details=id==="abstained"?evaluate({...base,engine:"chanshui",toolCheck:{state:"incomplete",requests:2}},selected,"openai"):{...historical,score}
     await db.run("INSERT INTO model_checks(run_id,service_id,group_id,model_id,line_id,tested_at,is_published,origin,evidence) VALUES(?,?,?,?,?,?,?,?,?)",
       [id,site.id,"g1",selected.id,"main",1,0,"user",JSON.stringify(evidence)])
     await db.run("INSERT INTO report_scores(run_id,suite_num,version_label,verdict,score,ability,assessment) VALUES(?,?,?,?,?,?,?)",
-      [id,1,historical.version,"insufficient",score,90,JSON.stringify(details)])
+      [id,1,details.version,"insufficient",score,90,JSON.stringify(details)])
     await db.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",
       [id,random(),selected.id,1,JSON.stringify(brief),JSON.stringify({...brief,details,evidence})])
   }

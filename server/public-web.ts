@@ -5,9 +5,11 @@ import type {ServiceRecord} from "../src/contracts.ts"
 import {defaultBranding} from "../src/config.ts"
 import {reportIdentity} from "../src/report-provider.ts"
 import {verdicts,type Verdict} from "../src/verification.ts"
-import {defaultLanguage,languages,pathParts,privatePages,publicPages,publicPath,redirectParams,siteRoute,type Language} from "../src/public-paths.ts"
+import {tools,toolsDescription} from "../src/tool-catalog.ts"
+import {defaultLanguage,languages,pathParts,privatePages,publicPages,publicPath,redirectParams,ruleRedirect,siteRoute,type Language} from "../src/public-paths.ts"
 import {rate} from "./auth.ts"
 import {configuration,getModels} from "./repository.ts"
+import {publicProfileText} from "./public-profile-text.ts"
 import type {Database,Executor} from "./database.ts"
 
 const escape=(text:string)=>text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;")
@@ -74,7 +76,7 @@ async function directory(db:Database){
   const sites=new Map<string,Site>()
   for(const {profile} of rows){
     const {id,name,domain,summary,updated,simulated}=JSON.parse(profile) as ServiceRecord
-    sites.set(id,{id,name,domain,summary,updated,simulated})
+    sites.set(id,{id,name,domain,summary:publicProfileText(summary),updated,simulated})
   }
   const models=new Map((await getModels(db)).map(model=>[model.id,model]))
   const listed=[...sites.values()].filter(site=>!site.simulated)
@@ -177,6 +179,8 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     }
     const redirect=(dest:string,query="")=>reply.redirect(publicPath(dest,lang)+query,301)
     if(legacyPages.has(path))return redirect(legacyPages.get(path)!,redirectParams(params,false))
+    const ruleTarget=ruleRedirect(path)
+    if(ruleTarget)return redirect(ruleTarget)
     const {revision,mode,settings:{branding:b,lines}}=await configuration(db)
     const {listed,models,sites}=await index(revision)
     const legacy=path.match(/^(?:site\/(\d+)(?:\.html)?|(?:site|claim|go)\.php)$/)
@@ -210,7 +214,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
         if(row?.id===id)publicReport=row
       }
     }
-    const pagePath=key==="about"&&params.get("section")==="heat"?"heat":path
+    const pagePath=key==="about"&&params.get("section")==="heat"?"positions":path
     const canonical=origin+publicPath(pagePath,lang)
     const canIndex=indexable&&(!isPrivate(key)||!!publicReport)&&!site?.simulated&&!(key==="verify"&&params.has("tab"))
     const local=(field:"description"|"subtitle"|"keywords")=>b[field]===defaultBranding[field]?translate(b[field]):b[field]
@@ -221,10 +225,10 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const day=tested?.toLocaleDateString(lang,{timeZone:"Asia/Shanghai",year:"numeric",month:"short",day:"numeric"})
     const result=publicReport&&Object.hasOwn(verdicts,publicReport.verdict)?translate(verdicts[publicReport.verdict]):undefined
     const name=publicReport?[identity?.name??translate("自定义接口"),target?.name??translate("自定义模型"),translate("公开验真报告"),day].join(" · "):
-      pagePath==="heat"?translate(publicPages.heat):site?site.name+" · "+site.domain:model?model.name:key==="home"?local("subtitle"):translate({...publicPages,...privatePages}[key as keyof typeof publicPages])
+      pagePath==="positions"?translate(publicPages.positions):site?site.name+" · "+site.domain:model?model.name:key==="home"?local("subtitle"):translate({...publicPages,...privatePages}[key as keyof typeof publicPages])
     const title=name+" · "+b.name
     const description=publicReport?tidy([name,result,identity?.domain!==identity?.name&&identity?.domain].filter(Boolean).join(" · ")):
-      site?tidy(site.name+" ("+site.domain+") · "+(site.summary||local("description"))):key==="home"?local("description"):tidy(name+" · "+local("description"))
+      key==="tools"?translate(toolsDescription):site?tidy(site.name+" ("+site.domain+") · "+(site.summary||local("description"))):key==="home"?local("description"):tidy(name+" · "+local("description"))
     const robots=canIndex?"index,follow":"noindex,nofollow"
     const reportMetadata=key==="check"&&req.headers.accept==="application/json"
     if(reportMetadata&&!publicReport)return reply.header("X-Robots-Tag",robots).type("application/json").send("null")
@@ -244,7 +248,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     if(canIndex){
       head.push('<link rel="canonical" href="'+escape(canonical)+'">','<meta property="og:url" content="'+escape(canonical)+'">')
       for(const code of [...localeCodes,"x-default"] as const)head.push('<link rel="alternate" hreflang="'+code+'" href="'+escape(origin+publicPath(pagePath,code==="x-default"?defaultLanguage:code))+'">')
-      const webpage={"@context":"https://schema.org","@type":publicReport?"Report":key==="home"?"WebSite":key==="providers"||key==="models"?"CollectionPage":"WebPage",name:key==="home"?b.name:name,url:canonical,description,inLanguage:lang,
+      const webpage={"@context":"https://schema.org","@type":publicReport?"Report":key==="home"?"WebSite":key==="providers"||key==="models"||key==="tools"?"CollectionPage":"WebPage",name:key==="home"?b.name:name,url:canonical,description,inLanguage:lang,
         ...(site?{about:{"@type":"Organization",name:site.name,url:"https://"+site.domain}}:{}),
         ...(tested?{headline:name,datePublished:tested.toISOString(),publisher:{"@type":"Organization",name:b.name,url:origin},
           about:[
@@ -257,6 +261,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const links=(dest:string,title:string)=>'<a href="'+escape(publicPath(dest,lang))+'">'+escape(title)+'</a>'
     const navigation=Object.entries(publicPages).map(([k,v])=>links(k==="home"?"":k,translate(v))).join(" · ")
     const children=key==="providers"||key==="home"?listed.slice(0,key==="home"?20:1000).map(item=>links(siteRoute(item),item.name)):key==="models"?[...models.values()].map(item=>links("model/"+item.id,item.name)):[]
+    if(key==="tools")for(const tool of tools)children.push('<a href="'+escape(tool.url)+'" rel="noreferrer">'+escape(translate(tool.name))+'</a>')
     if(linked)children.push(links(siteRoute(linked),linked.name))
     if(target)children.push(links("model/"+target.id,target.name))
     const crawl=canIndex?'<main class="wrap crawl-page"><nav>'+navigation+'</nav><h1>'+escape(name)+'</h1><p>'+escape(description)+'</p>'+children.map(anchor=>"<div>"+anchor+"</div>").join("")+"</main>":""

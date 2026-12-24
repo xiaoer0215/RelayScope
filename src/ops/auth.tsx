@@ -42,7 +42,7 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
       <div className="form-grid">
         <div className="full flex flex-wrap items-center gap-x-5 gap-y-1 rounded-md bg-slate-50 px-3 py-2.5">
           <Toggle name="emailRegistration" checked={value.emailRegistration??mail.enabled} label={tr("邮箱注册")}/>
-          <p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-slate-600">{tr("密码注册必须验证邮箱。关闭后暂停密码注册，已有账号仍可登录。")}</p>
+          <p className="min-w-0 flex-1 basis-64 text-xs leading-5 text-slate-600">{tr("开启后，注册须验证邮箱。关闭后，可直接用账号和密码注册。")}</p>
         </div>
         <label>{tr("SMTP 主机")}<Input name="host" dir="ltr" defaultValue={mail.host} maxLength={180} placeholder="smtp.example.com"/></label>
         <div className="grid min-w-0 grid-cols-2 gap-3 text-[13px] font-medium">

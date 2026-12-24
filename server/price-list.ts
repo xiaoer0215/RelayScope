@@ -1,9 +1,9 @@
 import type {Model} from "../src/data.ts"
 import type {ModelPrice} from "../src/commerce.ts"
 
-// 2026-12-19 text rates, USD per 1M tokens at short context, uncached input.
+// Text rates as of 2026-12-19 unless dated, USD per 1M tokens at short context, uncached input.
 // Source selection and archived model aliases are documented in docs/commerce.md.
-const standard=new Map<string,[number,number,ModelPrice["source"]]>([
+const standard=new Map<string,[number,number,ModelPrice["source"],string?]>([
   ["claude-sonnet-4-5",[3,15,"Anthropic"]],
   ["gpt-5.2",[1.75,14,"OpenAI"]],
   ["gemini-3-pro",[2,12,"models.dev"]],
@@ -41,6 +41,8 @@ const standard=new Map<string,[number,number,ModelPrice["source"]]>([
   ["claude-fable-5-2",[8,40,"Anthropic"]],
   ["claude-mythos-5-2",[8,40,"LiteLLM"]],
   ["claude-haiku-5-5",[0.1,0.5,"Anthropic"]],
+  ["claude-sonnet-5-6",[2,10,"models.dev","2026-12-22"]],
+  ["claude-opus-5-6",[4,20,"models.dev","2026-12-22"]],
   ["claude-sonnet-5-5",[2,10,"Anthropic"]],
   ["claude-opus-5-5",[4,20,"Anthropic"]],
   ["claude-fable-5-1",[10,50,"Anthropic"]],
@@ -113,8 +115,8 @@ export function withModelPrice(model:Model):Model{
   const entry=standard.get(alias)
   if(model.price===null)return {...model,officialPrice:undefined}
   if(!entry)return model
-  const [input,output,source]=entry
-  const published={input,output,source,asOf:"2026-12-19"}
+  const [input,output,source,asOf="2026-12-19"]=entry
+  const published={input,output,source,asOf}
   const sourceUrl=source==="xAI"?officialSources.xAI+"/"+alias:Object.hasOwn(officialSources,source)?officialSources[source as keyof typeof officialSources]:undefined
   const officialPrice=model.officialPrice??(sourceUrl?{...published,sourceUrl}:undefined)
   return {...model,price:model.price??published,officialPrice}

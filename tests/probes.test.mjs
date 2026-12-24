@@ -4,7 +4,7 @@ import {syncBuiltinESMExports} from "node:module"
 import {EventEmitter} from "node:events"
 import dns from "node:dns/promises"
 import https from "node:https"
-import {admin,browser,instance,random,editable} from "./support.mjs"
+import {admin,browser,instance,random,editable,member} from "./support.mjs"
 import {executeGrant} from "../server/probe/worker.ts"
 import {lookupGrant,unseal} from "../server/probe/consent.ts"
 import {websiteStatus} from "../server/probe/website.ts"
@@ -49,8 +49,13 @@ test("授权探测区分 HTTP 502 和连接失败，失败时不启动验真，�
 test("官网独立授权且不带密钥。API 和官网分别记录，域名变化或撤回后不能继续采样",async t=>{
   const {app,db,env}=await instance(t,"live","website",{WEB_PROBE_ORIGINS:"https://lab.example"})
   const ops=await admin(app)
-  const {request:supplier}=await browser(app)
+  const supplier=await member(app,"ProbeOwner")
+  const other=await member(app,"OtherOwner")
   const site=await ops("ops/service",service)
+  await supplier("account/merchant/open",{mainDomain:site.domain})
+  const claim=await supplier("account/claims",{service:site.id})
+  const proof=(await supplier("account")).claims[0].proof
+  t.mock.method(dns,"resolveTxt",async name=>name==="_relayscope.lab.example"?[[proof]]:[])
   const token=random()
   const requests=[]
   let status=200
@@ -83,16 +88,17 @@ test("官网独立授权且不带密钥。API 和官网分别记录，域名变�
     }
     return req
   })
-  const grant=await ops("ops/invites",scope)
-  const preview=await supplier("supplier/preview",{code:grant.code})
-  assert.equal(preview.website,service.domain)
-  const input={id:grant.id,code:grant.code,confirmed:true,suiteEnabled:false,token}
-  await supplier("supplier/accept",{...input,website:"other.example"},409)
+  await supplier("account/check-domain",{id:claim.id,method:"dns"})
+  assert.deepEqual(await supplier("account/probe-options"),[service.domain])
+  const input={...scope,destination:service.access,confirmed:true,suiteEnabled:false,token,website:service.domain}
+  await supplier("account/grants",{...input,website:"other.example"},409)
+  await supplier("account/grants",{...input,confirmed:false},400)
+  await supplier("account/grants",{...input,token:""},400)
+  await other("account/grants",input,403)
   assert.equal((await db.rows("SELECT * FROM website_probes")).length,0)
-  const {revokeCode}=await supplier("supplier/accept",{...input,website:service.domain})
-  const second=await ops("ops/invites",{...scope,model:"mini"})
-  assert.equal((await supplier("supplier/preview",{code:second.code})).website,null)
-  await supplier("supplier/accept",{...input,code:second.code,id:second.id,website:service.domain},409)
+  const grant=await supplier("account/grants",input)
+  assert.deepEqual(await supplier("account/probe-options"),[])
+  await supplier("account/grants",{...input,model:"mini"},409)
   const consent=await lookupGrant(db,"s.grant_id=?",[grant.id])
   const [row]=await db.rows("SELECT ciphertext FROM supplier_consent WHERE grant_id=?",[grant.id])
   assert.throws(()=>unseal(row.ciphertext,{...consent,website:null},env))
@@ -102,11 +108,42 @@ test("官网独立授权且不带密钥。API 和官网分别记录，域名变�
   const rows=await db.rows("SELECT group_id,payload FROM measurements ORDER BY group_id")
   assert.deepEqual(rows.map(r=>[r.group_id,JSON.parse(r.payload).status]),[["","normal"],["g1","down"]])
   await assert.rejects(executeGrant(db,env,grant.id),/最多一次/)
-  await supplier("supplier/revoke",{code:revokeCode})
+  const history=(await supplier("account/grants"))[0]
+  const replacement=random()
+  const rotate={...scope,id:grant.id,confirmed:true,destination:service.access,token:replacement,tokenRevision:history.tokenRevision}
+  await other("account/rotate-grant",rotate,403)
+  await supplier("account/rotate-grant",{...rotate,model:"mini"},409)
+  await supplier("account/rotate-grant",{...rotate,destination:"https://other.example"},409)
+  await supplier("account/rotate-grant",{...rotate,suiteEnabled:true},400)
+  await supplier("account/rotate-grant",{...rotate,confirmed:false},400)
+  await supplier("account/rotate-grant",{...rotate,token:""},400)
+  const result2=await supplier("account/rotate-grant",rotate)
+  assert.equal(result2.tokenRevision,history.tokenRevision+1)
+  await supplier("account/rotate-grant",rotate,409)
+  const current=(await supplier("account/grants"))[0]
+  assert.deepEqual(current,{...history,tokenRevision:result2.tokenRevision})
+  const [secret]=await db.rows("SELECT ciphertext FROM supplier_consent WHERE grant_id=?",[grant.id])
+  assert.notEqual(secret.ciphertext,row.ciphertext)
+  assert.equal(unseal(secret.ciphertext,current,env).toString()===replacement,true)
+  assert.equal(JSON.stringify([current,await ops("ops/dashboard"),await db.rows("SELECT * FROM audit_events")]).includes(replacement),false)
+  assert.deepEqual((await db.rows("SELECT group_id,payload FROM measurements ORDER BY group_id")),rows)
+  await assert.rejects(executeGrant(db,env,grant.id),/最多一次/)
+  const [owner]=await db.rows("SELECT verified_at FROM service_owners WHERE service_id=?",[site.id])
+  await db.run("UPDATE service_owners SET verified_at=? WHERE service_id=?",[current.createdAt+1,site.id])
+  assert.deepEqual(await supplier("account/grants"),[])
+  await supplier("account/rotate-grant",{...rotate,tokenRevision:result2.tokenRevision},403)
+  await supplier("account/revoke-grant",grant,403)
+  await db.run("UPDATE service_owners SET verified_at=? WHERE service_id=?",[owner.verified_at,site.id])
+  // A separate worker's result will be dropped after a rotation. Never leave a running status behind.
+  await db.run("UPDATE supplier_consent SET summary='检测中' WHERE grant_id=?",[grant.id])
+  const nextGrant=await supplier("account/rotate-grant",{...rotate,tokenRevision:result2.tokenRevision,token:random()})
+  assert.deepEqual((await supplier("account/grants"))[0],{...current,tokenRevision:nextGrant.tokenRevision,summary:"商家已授权，等待采样"})
+  await supplier("account/revoke-grant",grant)
+  await supplier("account/rotate-grant",{...rotate,tokenRevision:result2.tokenRevision},404)
   await assert.rejects(executeGrant(db,env,grant.id),/授权/)
   assert.equal(requests.length,2)
   assert.deepEqual(await db.rows("SELECT * FROM website_probes"),[])
-  await supplier("supplier/accept",{...input,code:second.code,id:second.id,website:service.domain})
+  const second=await supplier("account/grants",{...input,model:"mini"})
   await ops("ops/service",{...editable(site),domain:"changed.example"})
   await assert.rejects(executeGrant(db,env,second.id),/授权/)
   assert.equal(requests.length,2)
