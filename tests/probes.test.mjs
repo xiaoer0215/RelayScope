@@ -10,6 +10,7 @@ import {lookupGrant,unseal} from "../server/probe/consent.ts"
 import {websiteStatus} from "../server/probe/website.ts"
 import {defaultSuite} from "../server/suites.ts"
 import {models} from "../src/data.ts"
+import {grantAdvice,grantSummary} from "../src/grant-summary.ts"
 
 const service={name:"连通测试",id:"lab",domain:"lab.example",access:"https://api.lab.example",revision:0,active:true,summary:"测试",topics:["综合接入"],intro:"示例",color:"#445566",notice:"测试",area:"未提供",registration:"邮件",groups:[
   {id:"g1",name:"通用接入",use:"测试",ratio:1,protocol:"openai",modelIds:["gpt","mini"],rpm:null,concurrency:null}]}
@@ -44,6 +45,82 @@ test("授权探测区分 HTTP 502 和连接失败，失败时不启动验真，�
   assert.equal(calls,2)
   const samples=await db.rows("SELECT payload FROM measurements ORDER BY model_id")
   assert.deepEqual(samples.map(s=>JSON.parse(s.payload).code),["502","NETWORK"])
+})
+
+test("站长的型号方案复用每轮连通目标，保留成功采样和上次报告，说明本次验真失败原因",async t=>{
+  const {app,db,env}=await instance(t,"live","grant_verify_errors")
+  const ops=await admin(app),owner=await member(app,"SuiteOwner1")
+  await ops("ops/service",service)
+  await ops("ops/probe-policy",{hours:1,revision:1})
+  await owner("account/merchant/open",{mainDomain:service.domain})
+  const claim=await owner("account/claims",{service:service.id})
+  const proof=(await owner("account")).claims[0].proof
+  t.mock.method(dns,"resolveTxt",async name=>name==="_relayscope.lab.example"?[[proof]]:[])
+  const resolve=t.mock.method(dns,"lookup",async()=>({address:"93.184.216.34",family:4}))
+  syncBuiltinESMExports()
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports()})
+  await owner("account/check-domain",{id:claim.id,method:"dns"})
+  const token=random()
+  const {id}=await owner("account/grants",{...scope,token,destination:service.access,confirmed:true,suiteEnabled:true,repeatSuite:true,preset:"model"})
+  let now=Date.now()+1,calls=0,issue
+  t.mock.method(Date,"now",()=>now)
+  t.mock.method(https,"request",(options,receive)=>{
+    assert.equal(options.servername,"api.lab.example")
+    assert.ok(options.headers.Authorization==="Bearer "+token)
+    const req=new EventEmitter()
+    req.end=()=>{
+      const status=++calls===2?issue:undefined
+      if(status==="timeout"){
+        req.emit("error",Object.assign(Error(token),{code:"ETIMEDOUT"}))
+        return
+      }
+      const res=Object.assign(new EventEmitter(),{statusCode:typeof status==="number"?status:200,destroy(){}})
+      receive(res)
+      const body=res.statusCode===200?{choices:[{message:{content:status==="empty"?"":"A"},finish_reason:"stop"}]}:
+        {error:{code:status===429?"rate_limit_exceeded":"private",message:token}}
+      res.emit("data",Buffer.from(JSON.stringify(body)))
+      res.emit("end")
+    }
+    return req
+  })
+  const first=await owner("account/grants/run",{id})
+  assert.ok(first.check,first.summary)
+  const report=await owner("verification/"+first.check)
+  assert.equal(report.evidence.taskResults.length,9)
+  assert.ok(report.evidence.cache)
+  assert.equal(report.evidence.preset,undefined)
+  const prefix="API 正常返回 · 验真未完成"
+  assert.match(grantAdvice(prefix),/旧记录未保存失败原因/)
+  for(const [failure,reason,advice] of [
+    [401,"401 · 令牌无效",/有效期/],
+    [429,"429 · 受到限流",/请求频率/],
+    [402,"HTTP 402 · 上游余额不足或计费受限，已停止检测。",/剩余额度/],
+    [403,"403 · 访问被拒绝",/型号权限/],
+    ["timeout","连接超时",/监测点/],
+    ["empty","未收到有效文本，不能据此判断模型身份"],
+    ["bank","当前数值参考库不可用"]
+  ]){
+    issue=failure
+    calls=0
+    now=(await owner("account/grants"))[0].nextRun
+    if(issue==="bank")await db.run("DELETE FROM fingerprint_settings WHERE slot=1")
+    const lookups=resolve.mock.callCount()
+    const result=await executeGrant(db,env,id)
+    assert.equal(resolve.mock.callCount()-lookups,1)
+    assert.equal(calls,issue==="bank"?1:2)
+    assert.deepEqual(result,{check:null,summary:prefix+" · "+reason})
+    const [saved]=await owner("account/grants")
+    assert.equal(saved.summary,result.summary)
+    assert.equal(saved.reportId,first.check)
+    assert.equal(grantSummary(saved.summary),result.summary)
+    if(advice)assert.match(grantAdvice(saved.summary),advice)
+    const [row]=await db.rows("SELECT payload FROM measurements ORDER BY measured_at DESC LIMIT 1")
+    const latest=JSON.parse(row.payload)
+    assert.equal(latest.status,"normal")
+    assert.equal(latest.probe.startedAt,now)
+    assert.equal(latest.probe.reportId,null)
+    assert.ok(!JSON.stringify(await db.rows("SELECT summary FROM audit_events")).includes(token))
+  }
 })
 
 test("官网独立授权且不带密钥。API 和官网分别记录，域名变化或撤回后不能继续采样",async t=>{

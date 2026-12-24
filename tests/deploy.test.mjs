@@ -4,6 +4,7 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from "node:fs/promises"
 import {join,resolve} from "node:path"
 import {deploymentOptions,prepareDeployment,runDeployment} from "../scripts/deploy.mjs"
 import {initializeSecrets} from "../scripts/init-secrets.mjs"
+import {managedSettings} from "../scripts/install-ubuntu-updater.mjs"
 
 async function deploymentFixture(t,source){
   const root=resolve(".runtime")
@@ -66,6 +67,44 @@ test("已有 MySQL 部署保留端口、卷、镜像和旧安装码，不允许�
   assert.equal(await readFile(join(secrets,"ops_setup"),"utf8"),"legacy-only")
   assert.equal(deployment.environment.COMPOSE_FILE,"compose.yaml")
   assert.ok((await readFile(join(directory,".env"),"utf8")).startsWith(source))
+})
+
+test("旧站接入只更新镜像标签与 Compose 覆盖文件，保留端口、数据卷、代理和应用密钥",async t=>{
+  for(const driver of ["mysql","sqlite"]){
+    const directory=await deploymentFixture(t)
+    const {files}=prepareDeployment(directory,driver)
+    const source=(await readFile(join(directory,".env"),"utf8")).replace("APP_PORT=18878","APP_PORT=18900")
+      .replace("http://127.0.0.1:18878","https://relay.example.com").replace("TRUST_PROXY=0","TRUST_PROXY=1")
+      .replace("APP_DATA_VOLUME=relayscope_live_app","APP_DATA_VOLUME=existing_app")
+    const secret=await readFile(join(directory,".secrets","auth_key"),"utf8")
+    const managed=managedSettings(source)
+    assert.equal(managed.driver,driver)
+    assert.equal(managed.enabled,false)
+    assert.equal(managed.result,source.replace("IMAGE_TAG=local","IMAGE_TAG=managed")
+      .replace("COMPOSE_FILE="+files.join(":"),"COMPOSE_FILE="+files.join(":")+":deploy/compose.update.yaml"))
+    assert.deepEqual(managedSettings(managed.result),{...managed,enabled:true})
+    await writeFile(join(directory,".env"),managed.result)
+    const commands=[]
+    await runDeployment({directory,options:{build:true},log:()=>{},async run(args){
+      commands.push(args)
+      if(args.includes("config"))return JSON.stringify({services:{app:{ports:[{host_ip:"127.0.0.1",published:"18900"}],
+        environment:{RS_LOOPBACK_PUBLISH:"1",DB_CLIENT:driver,TRUST_PROXY:"1",PUBLIC_ORIGIN:"https://relay.example.com"}}}})
+      return ""
+    }})
+    const up=commands.at(-1)
+    assert.ok(up.includes("deploy/compose.update.yaml")&&up.includes("--no-build")&&up.includes("never"))
+    assert.equal(up.includes("compose.sqlite.yaml"),driver==="sqlite")
+    assert.equal(await readFile(join(directory,".secrets","auth_key"),"utf8"),secret)
+    assert.equal(await readFile(join(directory,".env"),"utf8"),managed.result)
+  }
+})
+
+test("旧版缺少 DB_CLIENT 时继续使用 MySQL，接入拒绝未知环境、重复或自定义配置",()=>{
+  const legacy="MYSQL_VOLUME=previous\r\n# 保留 原設定 𠀀\r\nTRUST_PROXY=1\r\n"
+  assert.equal(managedSettings(legacy).result,legacy+"IMAGE_TAG=managed\r\nCOMPOSE_FILE=compose.yaml:deploy/compose.update.yaml\r\n")
+  for(const source of ["DB_CLIENT=postgres\n","DATA_MODE=demo\n","IMAGE_TAG=x\nIMAGE_TAG=z\n",
+    "COMPOSE_PATH_SEPARATOR=;\n","COMPOSE_FILE=compose.yaml:custom.yaml\n","DB_CLIENT=sqlite\nCOMPOSE_FILE=compose.yaml\n"])
+    assert.throws(()=>managedSettings(source))
 })
 
 test("没有 .env 的目录已有 MySQL 数据库密钥时，默认沿用 MySQL",async t=>{

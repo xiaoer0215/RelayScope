@@ -1,5 +1,7 @@
 # 部署与首次初始化
 
+在 Ubuntu 24.04 上想直接使用预构建镜像、以后从管理后台安装更新，请先看[官方镜像安装和旧站接入](ubuntu-update.md)。下文介绍通用源码部署方式。托管模式的 `COMPOSE_FILE` 会额外加载 `deploy/compose.update.yaml`，`IMAGE_TAG` 固定为 `managed`，保留两项设置即可继续使用更新服务。
+
 ## 一键部署
 
 运行环境需要 Docker Engine 或 Docker Desktop、Docker Compose 2.24.4 或更高版本、Node.js 24.13+ 和 Bun 1.3.12。Docker 构建需要访问 Dockerfile 及锁文件使用的官方镜像源和软件源。Windows 使用 Docker Desktop 的 Linux 容器模式。

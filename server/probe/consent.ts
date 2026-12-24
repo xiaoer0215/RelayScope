@@ -15,9 +15,11 @@ import {allowedRoute,grantRoute,type TargetRoute} from "./run.ts"
 import {resolveTarget,takeCredentials} from "./service.ts"
 import type {GrantInfo,GrantPlans,ServiceRecord} from "../../src/contracts.ts"
 import {executeGrant} from "./worker.ts"
+import {registerConnectionTest} from "./connection-test.ts"
 
 const invitation=z.string().trim().regex(/^[a-f0-9]{48}$/)
 const grantId=z.object({id:z.uuid()}).strict()
+const manualRun=grantId.extend({confirmed:z.literal(true),tokenRevision:z.number().int().positive(),lastRun:z.number().int().nonnegative().nullable()})
 type Grant=GrantInfo&{baseUrl:string,protocol:string,alias:string}
 const selectGrant="SELECT s.grant_id AS id,s.token_revision AS tokenRevision,s.service_id AS service,s.group_id AS groupId,s.model_id AS model,s.line_id AS line,s.base_url AS baseUrl,s.protocol_name AS protocol,s.model_alias AS alias,s.created_at AS createdAt,s.expires_at AS expiresAt,s.agreed_at AS consentedAt,s.revoked_at AS revokedAt,s.next_run AS nextRun,s.summary,a.suite_enabled AS suiteEnabled,a.next_suite AS nextSuite,w.domain AS website,p.source_name AS source,COALESCE(p.preset_name,'model') AS preset,p.first_run AS firstRun,p.last_run AS lastRun,p.report_id AS reportId,p.repeat_suite AS repeatSuite,c.is_published AS reportPublished,r.score AS reportScore,r.version_label AS reportSuite FROM supplier_consent s LEFT JOIN probe_schedule p ON s.grant_id=p.grant_id LEFT JOIN model_checks c ON c.run_id=p.report_id LEFT JOIN report_scores r ON r.run_id=p.report_id LEFT JOIN grant_access a ON s.grant_id=a.grant_id LEFT JOIN website_probes w ON s.grant_id=w.grant_id "
 type GrantRow=Omit<Grant,"group"|"suiteEnabled">&{groupId:string,suiteEnabled:number|null,reportSuite:string|null}
@@ -202,6 +204,9 @@ async function saveGrantPreset(tx:Executor,env:NodeJS.ProcessEnv,actor:string,gr
 
 export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const protect={onRequest:app.csrfProtection,config:rate(15,60000)}
+  registerConnectionTest(app,db,env)
+  const manualTasks=new Set<Promise<void>>()
+  app.addHook("onClose",async()=>{await Promise.allSettled(manualTasks)})
   app.get("/api/v1/ops/probe-results",async req=>{
     operator(req)
     return grantList(db)
@@ -284,6 +289,18 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
     const member=await requireMember(db,req)
     const {id}=grantId.parse(req.body)
     return executeGrant(db,env,id,member.handle,member.member_id)
+  })
+  // Return after the job is authorized and claimed. A full model plan may
+  // outlast the reverse proxy timeout, so the record supplies the final result.
+  app.post("/api/v1/account/grants/run-now",{...protect,config:rate(4),bodyLimit:512},async(req,reply)=>{
+    const member=await requireMember(db,req)
+    const {id,tokenRevision,lastRun}=manualRun.parse(req.body)
+    await new Promise<void>((accepted,reject)=>{
+      const task=executeGrant(db,env,id,member.handle,member.member_id,{tokenRevision,lastRun,accepted})
+        .then(()=>{},reject).finally(()=>manualTasks.delete(task))
+      manualTasks.add(task)
+    })
+    return reply.code(202).send({id,started:true})
   })
   app.post("/api/v1/account/rotate-grant",{...protect,bodyLimit:8192},async req=>{
     const input=takeCredentials(req,checkScope.extend({

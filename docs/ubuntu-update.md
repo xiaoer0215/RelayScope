@@ -1,15 +1,83 @@
 # Ubuntu 宿主机在线更新
 
-适用于以本仓库 `compose.yaml` 启动、单台主机运行一个 `app` 实例的部署，包括一键部署的 SQLite 和 MySQL + Redis 方案。首次部署见[部署与首次初始化](deployment.md)。功能默认关闭。安装后，系统主可在管理后台检查正式版本并请求更新。宿主机管理员每次只批准一个核验过的版本和完整提交号。
+适用于 Ubuntu 24.04 LTS 上使用本仓库 Compose 文件的单机单实例部署，支持 SQLite 或 MySQL + Redis。**系统主在「系统 → 版本与更新」点击「检查新版本 → 安装更新」，确认后才会安装。** 服务器自动选择 amd64 或 arm64 版本，核验官方发布包，替换应用并复查健康状态。无需在服务器编译代码或逐次填写批准文件。
 
-## 接入条件
+如果后台能查到新版本，却显示「未启用」，说明应用尚未连接宿主机的更新服务。发布新版本不会自动给现有应用增加主机权限。请先完成下面的一次性接入。已配置逐版本人工批准的部署可继续使用[原审核流程](#逐版本人工批准)。
+
+## 接入官方更新服务
+
+请准备 systemd、系统级 Node.js 24.13+、本地 Docker Engine、Docker Compose 2.24.4+、`curl` 和 `acl`。需要访问 `api.github.com`、`github.com` 和 `release-assets.githubusercontent.com`。主机使用默认 Docker UID 映射，应用容器以 UID 1000 运行。请确认 UID 1000 只分配给可信用户。主机需要留出下载和保留新旧镜像的空间。
+
+原部署目录应由管理员控制，位于 `/opt`、`/srv`、`/var` 或 `/www` 下，目录名使用英文字母、数字、点、下划线、连字符。使用可信账号管理配置和父目录的写入权限。不要将 Docker 套接字挂载给应用。rootless Docker、用户命名空间、多副本或其他定制编排请继续采用原部署方式。
+
+从 [GitHub 正式版](https://github.com/xiaoer0215/RelayScope/releases/latest) 获取接入包。示例将它解压到单独目录。请先核对发布页显示的 SHA-256，检查脚本，再用管理员权限执行。
+
+```sh
+sudo apt-get install -y acl curl
+bundle=$(mktemp -d)
+base=https://github.com/xiaoer0215/RelayScope/releases/latest/download
+(
+  set -eu
+  cd "$bundle"
+  curl -fLsS --proto '=https' --proto-redir '=https' "$base/relayscope-ubuntu-updater.tar.gz" -o relayscope-ubuntu-updater.tar.gz
+  curl -fLsS --proto '=https' --proto-redir '=https' "$base/SHA256SUMS" -o SHA256SUMS
+  grep -E '^[a-f0-9]{64}  relayscope-ubuntu-updater\.tar\.gz$' SHA256SUMS | sha256sum -c -
+  tar -xzf relayscope-ubuntu-updater.tar.gz
+)
+```
+
+### 已有站点，包括 v0.0.4
+
+先备份数据库、安装状态、`.env` 和 `.secrets/`，在原部署目录确认仅有一个健康的应用容器，且 `IMAGE_TAG` 仍指向它的镜像。接入会短暂重启应用，先安排维护时间。以下命令与下载步骤在同一终端执行。
+
+```sh
+cd /opt/relayscope
+sudo docker compose ps app
+sudo node "$bundle/scripts/install-ubuntu-updater.mjs"
+```
+
+脚本保留现有应用版本、数据库、端口、卷和密钥。它将原配置备份为 `.env.before-updater-时间戳`，只修改 `IMAGE_TAG=managed` 和 `COMPOSE_FILE`，并将受限套接字挂载到 `app`。脚本从容器内复查连接后才报告成功。刷新管理后台即可安装新版本，不要提前将接入包解压覆盖现有项目。
+
+### 新站
+
+在新的空目录只执行下面两条安装命令中的一条。脚本会初始化配置和密钥，下载官方镜像并启用在线更新。MySQL 方案还需要能够拉取 MySQL 和 Redis 的官方镜像。
+
+```sh
+sudo install -d -m 0755 /opt/relayscope
+sudo cp -R "$bundle"/{compose.yaml,compose.sqlite.yaml,deploy,scripts} /opt/relayscope/
+cd /opt/relayscope
+sudo node scripts/install-ubuntu-updater.mjs --database sqlite
+# 或使用 MySQL + Redis
+# sudo node scripts/install-ubuntu-updater.mjs --database mysql
+```
+
+通过 SSH 转发本机端口并访问 [首次初始化](http://127.0.0.1:18878/setup)，然后按[部署指南](deployment.md)设置 HTTPS 反向代理。若新站安装因网络或服务错误中断，排除问题后重新执行同一条安装命令。已有站点请勿指定 `--database`。
+
+### 更新和恢复
+
+更新程序运行在宿主机的专用系统账号下。它仅通过 Unix 套接字接收版本和提交号，独立核对最新正式 Release、标签、提交、源码树、包长度和 SHA-256，再检查镜像架构及版本。只更新 `app`，安装成功后将 `relayscope:managed` 指向已通过检查的镜像。下载或校验失败会保留当前服务，切换异常时会尝试恢复旧镜像。**回退镜像不能撤销数据库迁移**，升级前请核对发布说明并备份。
+
+```sh
+sudo systemctl status relayscope-update
+sudo journalctl -u relayscope-update -n 60
+sudo curl --unix-socket /run/relayscope-update/update.sock http://localhost/status
+sudo docker compose ps app
+```
+
+托管模式下，手动重启使用 `sudo docker compose up -d --no-deps --no-build --pull never --wait app`，避免用旧源码覆盖托管镜像。Docker 组权限接近主机管理员，只有独立更新服务使用该组。应用不能访问 Docker 套接字，更新服务不接受网页提供的下载地址、文件名或命令。接入脚本在 `/usr/local/lib/relayscope-update` 保存执行器副本，后续应用更新不会自动改写宿主机程序。
+
+## 逐版本人工批准
+
+以下为原有的可选严格审批流程。已使用上方接入脚本的部署不需要重复执行。手动安装原始服务单元时默认采用该模式，每次仅允许主机管理员核准的完整提交号，并在主机上构建镜像。
+
+### 接入条件
 
 - Ubuntu 24.04 LTS，systemd，Node.js 24.13 或更高版本的 24.x，Git 2.38+，`acl` 工具，Docker Engine、BuildKit 和 Docker Compose 2.24.4 或更高版本的插件。确认 `docker compose up --help` 支持 `--wait`、`--wait-timeout` 和 `--pull never`。
 - 执行器需要访问 `api.github.com` 和 `github.com`。仓库 [xiaoer0215/RelayScope](https://github.com/xiaoer0215/RelayScope) 必须公开。Docker 构建需要访问 Dockerfile 和锁文件使用的镜像源、软件源。预留新旧两份镜像及构建缓存所需空间。
 - 使用本地 Docker 守护进程，保留默认 UID 映射，应用进程使用 UID 1000。宿主机应将 UID 1000 留给受信任的账号。若采用 rootless Docker、用户命名空间重映射、集群编排或多副本部署，请沿用原部署流程。
 - 宿主机固定使用原部署目录及其 `.env`、`compose.yaml`、`deploy/compose.update.yaml`。部署时使用的数据库类型 `DB_CLIENT`、Redis 地址、项目名、端口、卷名和来源设置应写在这些文件中。执行器不会继承交互式终端的变量。SQLite 一键部署还需保留 `compose.sqlite.yaml`，并在 `.env` 中设置 `DB_CLIENT=sqlite`，将 `REDIS_URL` 留空。没有配置 `DB_CLIENT` 的旧部署沿用 MySQL。更新器启动时读取数据库类型，修改部署配置后需重启更新服务。执行器通过 `--no-deps` 只替换原应用，不启动 MySQL 或 Redis。启用前核实能在同一项目中找到唯一且健康的应用容器，并检查数据库备份、恢复演练和新旧版本对数据库结构的兼容性。
 
-## 首次接入
+### 首次接入
 
 以下示例假定可信部署目录为 `/opt/relayscope`，Node.js 位于 `/usr/bin/node`。如有差异，安装前调整服务单元中的 `WorkingDirectory` 和 `ExecStart`。执行器、部署目录、Compose 文件和配置应由宿主机管理员控制。部署账号需要读取部署文件和 `.env` 并能遍历密钥目录。避免将密钥设为全局可读。
 
@@ -52,7 +120,7 @@ docker compose -f compose.yaml -f deploy/compose.update.yaml up -d --no-deps --n
 
 覆盖文件只读挂载 `/run/relayscope-update` 目录，应用通过其中的套接字提交请求。上面的 tmpfiles 规则会在开机时预建运行目录，让 Docker 可以在执行器启动前恢复应用。若修改挂载目录，也要同步修改该规则。首次接入后建议在维护窗口内验证一次整机重启。
 
-## 批准和执行
+### 批准和执行
 
 1. 核实最新正式 Release 的 `vX.Y.Z` 标签。通过可信发布者渠道核对完整的 40 位小写 Git 提交号，审阅该提交的 Dockerfile、构建依赖、应用改动及迁移。检查 `VERSION`、`package.json` 和 `src/version.ts` 声明一致。若迁移无法兼容旧应用，请单独安排迁移和回退方案。
 2. 用 `sudoedit /etc/relayscope-update/approved.json` 写入已核实的版本和完整提交号。文件须由 root 持有，父目录与文件均不可被组内用户或其他账号改写。

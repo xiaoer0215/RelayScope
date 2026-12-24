@@ -1,5 +1,6 @@
 import {publicAnnouncement,recentAnnouncements} from "./announcements.ts"
 import {builtResource} from "./preview.ts"
+import {sendDocument,versionedAsset} from "./http-content.ts"
 import {readFileSync} from "node:fs"
 import type {FastifyInstance} from "fastify"
 import type {ServiceRecord} from "../src/contracts.ts"
@@ -92,18 +93,22 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const version=preview?.()
     let template=readFileSync(new URL("../dist/index.html",import.meta.url),"utf8")
     if(version)template=template.replace("</head>",'<meta name="local-preview" content="'+version+'"><script defer src="/__preview/client.js"></script></head>')
-    const files=new Map<Language,string>(),dictionaries=new Map<Language,Dictionary>()
+    const files=new Map<Language,Buffer>(),dictionaries=new Map<Language,Dictionary>()
     for(const code of localeCodes){
-      const file=readFileSync(new URL("../dist/locales/"+code+".json",import.meta.url),"utf8")
+      const file=readFileSync(new URL("../dist/locales/"+code+".json",import.meta.url))
       files.set(code,file)
-      dictionaries.set(code,JSON.parse(file))
+      dictionaries.set(code,JSON.parse(file.toString("utf8")))
     }
     const keys=new Map(Object.entries(dictionaries.get(defaultLanguage)!).map(([key,value])=>[value,key]))
-    return {template,files,dictionaries,keys}
+    const assets=new Map<Language,ReturnType<typeof versionedAsset>>()
+    return {template,files,dictionaries,keys,assets}
   },preview)
   for(const code of localeCodes){
-    app.get("/locales/"+code+".json",{config:rate(180)},async(_,reply)=>reply.type("application/json; charset=utf-8")
-      .header("Cache-Control",preview?"no-store":"private, max-age=300, must-revalidate").send(resources().files.get(code)))
+    app.get("/locales/"+code+".json",{config:rate(180)},(req,reply)=>{
+      const {assets,files}=resources()
+      if(!assets.has(code))assets.set(code,versionedAsset(files.get(code)!,"application/json"))
+      return assets.get(code)!(req,reply)
+    })
   }
   let cache:{revision:number,contents:ReturnType<typeof directory>}|undefined
   function index(revision:number){
@@ -172,7 +177,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
         "</nav></main><noscript><p>"+escape(description)+"</p></noscript>"
       const html=template.replace("<html lang=\"zh-CN\">","<html lang=\""+lang+"\" dir=\""+(lang==="ar"?"rtl":"ltr")+"\">")
         .replace(/<!--(metadata|initial)-->/g,(_,slot)=>slot==="metadata"?metadata:initial)
-      return reply.code(404).header("X-Robots-Tag","noindex,nofollow").type("text/html; charset=utf-8").send(html)
+      return sendDocument(req,reply.code(404).header("X-Robots-Tag","noindex,nofollow"),"text/html",html)
     }
     if(path.startsWith("api/")||path.startsWith("assets/")||path.startsWith("locales/"))return missingResource()
     const map=url.pathname.match(/^\/sitemap(?:-([1-9]\d{0,4}))?\.xml$/)
@@ -188,18 +193,19 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     if(legacyPath!==undefined)return redirect(legacyPath,redirectParams(params,false))
     const ruleTarget=ruleRedirect(path)
     if(ruleTarget)return redirect(ruleTarget)
-    const {listed,models,sites}=await index(revision)
     const legacy=path.match(/^(?:site\/(\d+)(?:\.html)?|(?:site|claim|go)\.php)$/)
+    const [key,id,domain,...extra]=(path||"home").split("/")
+    const needsDirectory=legacy||["home","providers","site","models","model","check"].includes(key)
+    const directory=needsDirectory?await index(revision):undefined
     if(legacy){
       const oldId=legacy[1]||params.get("id")||params.get("site_id")||""
       if(!/^\d{1,16}$/.test(oldId))return missingPage()
       const [row]=await db.rows<{service_id:string}>("SELECT service_id FROM legacy_records WHERE kind='sites' AND source_id=?",[oldId])
-      const target=row&&sites.get(row.service_id)
+      const target=row&&directory?.sites.get(row.service_id)
       if(!target||target.simulated)return missingPage()
       if(path==="claim.php")return isPageHidden("account/merchant",b.hiddenPages)?missingPage():redirect("account/merchant","?group="+encodeURIComponent(target.id))
       return redirect(siteRoute(target),redirectParams(params,true))
     }
-    const [key,id,domain,...extra]=(path||"home").split("/")
     if(extra.length||key!=="site"&&domain!==undefined)return missingPage()
     if(key!=="site"&&key!=="model"&&!isPublic(key)&&!isPrivate(key))return missingPage()
     if(id&&!(["site","model","guide","account","report","check","announcements"].includes(key)))return missingPage()
@@ -208,8 +214,8 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const notice=key==="announcements"&&id?await publicAnnouncement(db,id):undefined
     if(key==="announcements"&&id&&!notice)return missingPage()
     if(notice)reply.header("Cache-Control","no-store")
-    const site=key==="site"?sites.get(id):undefined
-    const model=key==="model"?models.get(id):undefined
+    const site=key==="site"?directory?.sites.get(id):undefined
+    const model=key==="model"?directory?.models.get(id):undefined
     if(key==="site"&&!site||key==="model"&&!model)return missingPage()
     if(site&&path!==siteRoute(site))return redirect(siteRoute(site),redirectParams(params,true))
     const indexable=!!origin&&mode==="live"&&b.indexable
@@ -227,9 +233,9 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const canonical=origin+publicPath(pagePath,lang)
     const canIndex=indexable&&(!isPrivate(key)||!!publicReport)&&!site?.simulated&&!(key==="verify"&&params.has("tab"))
     const local=(field:"description"|"subtitle"|"keywords")=>b[field]===defaultBranding[field]?translate(b[field]):b[field]
-    const linked=publicReport?.service?sites.get(publicReport.service):undefined
+    const linked=publicReport?.service?directory?.sites.get(publicReport.service):undefined
     const identity=publicReport?publicIdentity(publicReport,linked):undefined
-    const target=publicReport?models.get(publicReport.model):undefined
+    const target=publicReport?directory?.models.get(publicReport.model):undefined
     const tested=publicReport?new Date(Number(publicReport.testedAt)):undefined
     const day=tested?.toLocaleDateString(lang,{timeZone:"Asia/Shanghai",year:"numeric",month:"short",day:"numeric"})
     const result=publicReport&&Object.hasOwn(verdicts,publicReport.verdict)?translate(verdicts[publicReport.verdict]):undefined
@@ -254,6 +260,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       '<meta property="og:description" content="'+escape(description)+'">',
       '<meta property="og:locale" content="'+lang.replace("-","_")+'">'
     ]
+    if(key!=="supplier")head.push('<link rel="preload" as="fetch" crossorigin href="/api/v1/'+(key==="ops"?"session":"catalog")+'">')
     if(key==="supplier")head.push('<meta name="hidden-pages" content="'+escape(b.hiddenPages.join(" "))+'">')
     if(canIndex){
       head.push('<link rel="canonical" href="'+escape(canonical)+'">','<meta property="og:url" content="'+escape(canonical)+'">')
@@ -271,7 +278,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     }
     const links=(dest:string,title:string)=>'<a href="'+escape(publicPath(dest,lang))+'">'+escape(title)+'</a>'
     const navigation=Object.entries(publicPages).filter(([key])=>!isPageHidden(key,b.hiddenPages)).map(([k,v])=>links(k==="home"?"":k,translate(v))).join(" · ")
-    const children=key==="providers"||key==="home"?listed.slice(0,key==="home"?30:1000).map(item=>links(siteRoute(item),item.name)):key==="models"?[...models.values()].map(item=>links("model/"+item.id,item.name)):[]
+    const children=directory&&(key==="providers"||key==="home")?directory.listed.slice(0,key==="home"?30:1000).map(item=>links(siteRoute(item),item.name)):directory&&key==="models"?[...directory.models.values()].map(item=>links("model/"+item.id,item.name)):[]
     if(key==="announcements"&&!notice&&canIndex){
       for(const row of await recentAnnouncements(db))children.push(links("announcements/"+row.id,row.title))
     }
@@ -283,6 +290,6 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       '<noscript>'+(crawl||escape(name))+'</noscript>'
     const html=template.replace('<html lang="zh-CN">','<html lang="'+lang+'" dir="'+(lang==="ar"?"rtl":"ltr")+'">')
       .replace(/<!--(metadata|initial)-->/g,(_,slot)=>slot==="metadata"?head.join("\n"):initial)
-    return reply.header("X-Robots-Tag",robots).type("text/html; charset=utf-8").send(html)
+    return sendDocument(req,reply.header("X-Robots-Tag",robots),"text/html",html)
   })
 }

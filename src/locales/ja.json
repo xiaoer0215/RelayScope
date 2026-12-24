@@ -1641,7 +1641,7 @@
   "Finish and view results": "終了して結果を表示",
   "Finish at least one request to create a report.": "レポートを作成するための少なくとも1つのリクエストを完了します。",
   "Fire is unusual.": "API エラー ·",
-  "Fire returns to normal.": "API 正常に戻る",
+  "Fire returns to normal.": "API の応答は正常です",
   "First exploration completed.": "初の探査完了",
   "First low rating": "初の低評価",
   "First test for implementation": "初回プローブ待ち",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "新しいモデルでは、メーカーと一致する初期のテンプレートを使用します。入力後、タスク、ベースライン、スコアを独立して編集できます。",
   "The new password is the same as the current password.": "新しいパスワードは現在のパスワードと同じです。",
   "The next moment.": "次の瞬間",
-  "The next time": "次回は",
+  "The next time": "次回",
   "The number of carmes must be consistent with the number of positions.": "定員分の引き換えコードを入力してください。",
   "The number of protocol checks or control rounds does not match this scheme.": "プロトコル検査回数または制御回数は、本プログラムに合致しない",
   "The numeric reference bank has not been initialized.": "数値参照銀行は初期化されていません。",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "現在の監視拠点がプラットフォームの設定と一致しません。管理者に確認を依頼してください。",
   "Model plan": "モデル別プラン",
   "Save and start probe": "保存して監視を開始",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "保存すると初回の監視を開始します。以後はプラットフォームの実行間隔に従って選択したプランを実行します。呼び出しごとにサイトの利用枠を消費する場合があります。"
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "保存すると初回の監視を開始します。以後はプラットフォームの実行間隔に従って選択したプランを実行します。呼び出しごとにサイトの利用枠を消費する場合があります。",
+  "Test connection": "接続テスト",
+  "Testing…": "テスト中…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "{{model}} に「hi」を 1 回送信します。少量のクレジットを消費する場合があります。トークンの保存やレポートの作成は行いません。",
+  "Reply received in {{elapsed}} ms": "応答を受信しました · {{elapsed}} ms",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "「{{plan}}」で {{model}} を今すぐチェックします。サイトのクレジットを消費する場合があります。次回の定期チェックの時刻は変わりません。",
+  "The earlier record has no failure details. Run the probe again.": "以前の記録には失敗の原因が残っていません。もう一度チェックしてください。",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "初回のみ Ubuntu サーバーに更新サービスをインストールしてください。以降はここから安定版をインストールできます。",
+  "Check update service": "更新サービスを確認"
 }

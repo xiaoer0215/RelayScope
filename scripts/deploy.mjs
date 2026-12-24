@@ -62,6 +62,8 @@ export function prepareDeployment(directory,database){
   if(!["sqlite","mysql"].includes(driver))throw Error("请选择 SQLite 或 MySQL + Redis，非交互环境请指定 --database。")
   if(existing&&driver!==existing)throw Error("已有部署的数据库类型保持不变。切换前请单独迁移和核对备份。")
   const files=driver==="sqlite"?["compose.yaml","compose.sqlite.yaml"]:["compose.yaml"]
+  const managed=environment.IMAGE_TAG==="managed"&&environment.COMPOSE_FILE===files.join(":")+":deploy/compose.update.yaml"
+  if(managed)files.push("deploy/compose.update.yaml")
   const defaults={
     APP_PORT:"18878",PUBLIC_ORIGIN:"http://127.0.0.1:"+(environment.APP_PORT||"18878"),TRUST_PROXY:"0",
     DB_CLIENT:driver,REDIS_URL:driver==="mysql"?"redis://redis:6379":"",
@@ -94,10 +96,12 @@ export function prepareDeployment(directory,database){
   if(environment.SETUP_ADMIN_IP&&!isIP(environment.SETUP_ADMIN_IP))throw Error("SETUP_ADMIN_IP 需要是单个有效 IP 地址。")
   if(!/^[\w][\w.-]{0,127}$/.test(environment.IMAGE_TAG))throw Error("IMAGE_TAG 无效。")
   if(environment.DATA_MODE!=="live")throw Error("一键部署仅用于 live 模式，请为演示环境沿用独立测试部署。")
-  const createdSecrets=initializeSecrets(secrets,driver)
+  const createdSecrets=initializeSecrets(secrets,driver,{managed})
   if(additions.length)writeFileSync(file,source+(source&&!source.endsWith("\n")?"\n":"")+additions.join("\n")+"\n",{mode:0o600})
-  if(process.platform!=="win32")chmodSync(file,0o600)
-  return {driver,environment,files,local,createdSecrets,port,origin:origin.origin}
+  // A managed deployment grants the dedicated updater read/traverse ACLs.
+  // chmod 0600 on .env or 0700 on .secrets would silently disable those ACLs.
+  if(process.platform!=="win32"&&!managed)chmodSync(file,0o600)
+  return {driver,environment,files,local,createdSecrets,port,origin:origin.origin,managed}
 }
 
 function dockerCommand(args,{cwd,env,capture=false}){
@@ -141,7 +145,8 @@ export async function runDeployment({directory,options,choose,run=dockerCommand,
     log("检查完成，未构建或启动容器。")
     return deployment
   }
-  await run([...compose,"up","-d",...(options.build?["--build"]:["--no-build"]),"--wait","--wait-timeout","1050","app"],settings)
+  const build=deployment.managed?["--no-build","--pull","never"]:options.build?["--build"]:["--no-build"]
+  await run([...compose,"up","-d",...build,"--wait","--wait-timeout","1050","app"],settings)
   log("服务已启动。首次安装无需授权码或数据库账号密码。")
   log("安装入口 "+deployment.origin+"/setup")
   if(deployment.local)log("远程服务器请使用 SSH 转发 "+deployment.port+" 端口，再在本机浏览器打开上述地址。")

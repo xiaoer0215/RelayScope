@@ -157,7 +157,7 @@ export function Operations(){
    return ()=>{controller.abort();clearTimeout(timer)}
  },[data,observing,busy,current])
  const load=useCallback(async()=>{
-   try{setData(await get<ManagementIndex>("ops/dashboard"))}
+   try{setData(await get<ManagementIndex>("ops/dashboard?history=0"))}
    catch(e){
      if(e instanceof RequestError&&e.status===401){setData(undefined);setSession(await sessionInfo(true))}
      throw e

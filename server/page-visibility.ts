@@ -35,6 +35,7 @@ const routes:Record<string,Page[]>={
   "account/offers":["account/publish"],"account/withdraw":["account/publish"],
   "account/grants":["account/probe"],"account/probe-options":["account/probe"],"account/pelican":["account/probe"],
   "account/grants/plans":["account/probe"],"account/grants/preset":["account/probe"],"account/grants/run":["account/probe"],
+  "account/grants/test":["account/probe"],"account/grants/run-now":["account/probe"],
   "account/rotate-grant":["account/probe"],"account/revoke-grant":["account/probe"]
 }
 

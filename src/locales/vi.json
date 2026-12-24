@@ -1641,7 +1641,7 @@
   "Finish and view results": "Kết thúc và xem kết quả",
   "Finish at least one request to create a report.": "Hoàn thành ít nhất một yêu cầu để tạo báo cáo.",
   "Fire is unusual.": "Lỗi API ·",
-  "Fire returns to normal.": "4 trở lại bình thường.",
+  "Fire returns to normal.": "API đã phản hồi thành công",
   "First exploration completed.": "Khám phá đầu tiên đã hoàn thành.",
   "First low rating": "Đánh giá thấp đầu tiên",
   "First test for implementation": "Đang chờ lần thăm dò đầu tiên",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "Mô hình mới sử dụng một mẫu ban đầu tương ứng với nhà sản xuất. Sau khi nhập, có thể chỉnh sửa các nhiệm vụ, đường cơ sở và điểm số độc lập.",
   "The new password is the same as the current password.": "Mật khẩu mới cũng giống với mật khẩu hiện tại.",
   "The next moment.": "Khoảnh khắc tiếp theo",
-  "The next time": "Lần sau",
+  "The next time": "Lần tiếp theo",
   "The number of carmes must be consistent with the number of positions.": "Cần một mã cho mỗi suất.",
   "The number of protocol checks or control rounds does not match this scheme.": "Số lượng kiểm tra giao thức hoặc vòng kiểm soát không phù hợp với chương trình này.",
   "The numeric reference bank has not been initialized.": "Ngân hàng tham chiếu số đã không được khởi tạo.",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "Điểm giám sát hiện tại không khớp với cấu hình nền tảng. Hãy liên hệ quản trị viên để kiểm tra.",
   "Model plan": "Gói theo mô hình",
   "Save and start probe": "Lưu và bắt đầu kiểm tra",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "Lần kiểm tra đầu tiên bắt đầu khi bạn lưu. Sau đó, gói đã chọn sẽ chạy theo lịch của nền tảng. Mỗi lệnh gọi có thể tiêu tốn hạn mức của trang."
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "Lần kiểm tra đầu tiên bắt đầu khi bạn lưu. Sau đó, gói đã chọn sẽ chạy theo lịch của nền tảng. Mỗi lệnh gọi có thể tiêu tốn hạn mức của trang.",
+  "Test connection": "Kiểm tra kết nối",
+  "Testing…": "Đang kiểm tra…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "Gửi một tin nhắn hi tới {{model}}? Lần thử này có thể tốn một ít hạn mức. Hệ thống không lưu mã thông báo hoặc tạo báo cáo.",
+  "Reply received in {{elapsed}} ms": "Đã nhận phản hồi sau {{elapsed}} ms",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "Chạy «{{plan}}» cho {{model}} ngay bây giờ? Việc này có thể tốn hạn mức của trang. Lịch kiểm tra tiếp theo vẫn giữ nguyên.",
+  "The earlier record has no failure details. Run the probe again.": "Bản ghi cũ không lưu nguyên nhân lỗi. Hãy chạy lại phép kiểm tra.",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Hãy cài dịch vụ cập nhật một lần trên máy chủ Ubuntu. Sau đó, bạn có thể cài các bản ổn định ngay tại đây.",
+  "Check update service": "Kiểm tra dịch vụ cập nhật"
 }

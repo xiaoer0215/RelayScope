@@ -1641,7 +1641,7 @@
   "Finish and view results": "Beenden und Ergebnisse anzeigen",
   "Finish at least one request to create a report.": "Beenden Sie mindestens eine Anfrage, um einen Bericht zu erstellen.",
   "Fire is unusual.": "API-Fehler ·",
-  "Fire returns to normal.": "4 wieder normal werden.",
+  "Fire returns to normal.": "API hat erfolgreich geantwortet",
   "First exploration completed.": "Erste Erkundung abgeschlossen.",
   "First low rating": "Erste niedrige Bewertung",
   "First test for implementation": "Erste Prüfung ausstehend",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "Das neue Modell verwendet eine ursprüngliche Vorlage, die dem Hersteller entspricht.Nach Eingabe ist es möglich, Aufgaben, Baseline und Scores unabhängig zu bearbeiten.",
   "The new password is the same as the current password.": "Das neue Passwort ist das gleiche wie das aktuelle Passwort.",
   "The next moment.": "Der nächste Moment.",
-  "The next time": "Das nächste Mal",
+  "The next time": "Nächste Prüfung",
   "The number of carmes must be consistent with the number of positions.": "Geben Sie pro Platz einen Code ein.",
   "The number of protocol checks or control rounds does not match this scheme.": "Die Anzahl der Protokollprüfungen oder Kontrollrunden entspricht diesem Schema nicht.",
   "The numeric reference bank has not been initialized.": "Die numerische Referenzbank wurde nicht initialisiert.",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "Der aktuelle Messstandort stimmt nicht mit der Konfiguration überein. Bitten Sie einen Administrator, die Einstellung zu prüfen.",
   "Model plan": "Modellplan",
   "Save and start probe": "Speichern und Prüfung starten",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "Die erste Prüfung startet beim Speichern. Danach läuft der gewählte Plan im Intervall der Plattform. Jeder Aufruf kann das Kontingent der Website belasten."
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "Die erste Prüfung startet beim Speichern. Danach läuft der gewählte Plan im Intervall der Plattform. Jeder Aufruf kann das Kontingent der Website belasten.",
+  "Test connection": "Verbindung testen",
+  "Testing…": "Test läuft…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "Einmal „hi“ an {{model}} senden? Dies kann etwas Guthaben verbrauchen. Der Test speichert kein Token und erstellt keinen Bericht.",
+  "Reply received in {{elapsed}} ms": "Antwort nach {{elapsed}} ms erhalten",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "„{{plan}}“ jetzt für {{model}} ausführen? Das kann Guthaben der Website verbrauchen. Der nächste geplante Prüftermin bleibt unverändert.",
+  "The earlier record has no failure details. Run the probe again.": "Der ältere Eintrag enthält keine Fehlerdetails. Führen Sie die Prüfung erneut aus.",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Installieren Sie den Aktualisierungsdienst einmal auf Ihrem Ubuntu-Server. Danach können Sie hier stabile Versionen installieren.",
+  "Check update service": "Aktualisierungsdienst prüfen"
 }

@@ -7,6 +7,7 @@ import {createConnection} from "node:net"
 import {dirname,isAbsolute,join} from "node:path"
 import {once} from "node:events"
 import {parseEnv} from "node:util"
+import {latestUbuntuRelease,loadUbuntuRelease,verifyDeployment} from "./ubuntu-release.mjs"
 
 const repository="xiaoer0215/RelayScope"
 const versionPattern=/^(?:0|[1-9]\d{0,7})\.(?:0|[1-9]\d{0,7})\.(?:0|[1-9]\d{0,7})$/
@@ -75,25 +76,6 @@ function command(binary,args,{cwd,tag,timeout=15000,capture=true,signal}={}){
   })
 }
 
-async function verifyRelease(target,fetcher){
-  const signal=AbortSignal.timeout(15000)
-  const response=await fetcher("https://api.github.com/repos/"+repository+"/releases/latest",{
-    headers:{Accept:"application/vnd.github+json","User-Agent":"RelayScope-host-updater"},
-    redirect:"error",signal
-  })
-  if(response.status!==200||response.redirected||!response.body)throw Error("Release unavailable")
-  const chunks=[]
-  let size=0
-  for await(const chunk of response.body){
-    if((size+=chunk.length)>512*1024)throw Error("Oversized release")
-    chunks.push(chunk)
-  }
-  const info=JSON.parse(Buffer.concat(chunks).toString("utf8"))
-  if(info?.draft!==false||info.prerelease!==false||info.tag_name!=="v"+target.version||
-     typeof info.published_at!=="string"||!Number.isFinite(Date.parse(info.published_at)))
-    throw Error("Invalid release")
-}
-
 function manifestVersion(data){
   const manifest=JSON.parse(data)
   if(manifest?.name!=="relayscope"||typeof manifest.version!=="string"||!versionPattern.test(manifest.version))
@@ -128,8 +110,12 @@ async function buildImage(run,target,workspace,authorize){
   }finally{await rm(cwd,{recursive:true,force:true})}
 }
 
-export function createUpdater({run=command,fetcher=fetch,authorize=approved,workspace=stateDir,log=console.info,driver="mysql"}={}){
+export function createUpdater({run=command,fetcher=fetch,authorize=approved,workspace=stateDir,log=console.info,driver="mysql",channel="manual"}={}){
   if(driver!=="sqlite"&&driver!=="mysql")throw Error("Unsupported deployment database")
+  if(channel!=="manual"&&channel!=="official")throw Error("Unsupported update policy")
+  // Only the administrator-installed service can select the official release channel.
+  // Keep the original root-approved, source-build policy for existing installations.
+  const official=channel==="official"
   // An explicit -f ignores COMPOSE_FILE. Preserve the original SQLite override
   // for inspection, replacement and recovery without accepting arbitrary files.
   const compose=["compose","-f","compose.yaml",...(driver==="sqlite"?["-f","compose.sqlite.yaml"]:[]),"-f","deploy/compose.update.yaml"]
@@ -142,12 +128,17 @@ export function createUpdater({run=command,fetcher=fetch,authorize=approved,work
     status=next
     log(state,version,commit)
   }
-  async function current(signal){
+  async function current(signal,checkVolumes=false){
     const id=await run("docker",[...compose,"ps","--quiet","--no-trunc","app"],{signal})
     if(!/^[a-f0-9]{64}$/.test(id))throw Error("Expected one running app")
     const details=await run("docker",["container","inspect","--format","{{.Image}} {{.State.Health.Status}}",id],{signal})
     const [image,health]=details.split(" ")
     if(!digest.test(image)||health!=="healthy")throw Error("Application unhealthy")
+    if(official&&checkVolumes){
+      const config=JSON.parse(await run("docker",[...compose,"config","--format","json"],{signal}))
+      const container=JSON.parse(await run("docker",["container","inspect","--format","{{json .}}",id],{signal}))
+      verifyDeployment(config,container)
+    }
     const version=manifestVersion(await run("docker",["exec",id,"cat","/app/package.json"],{signal}))
     return {version,image,id}
   }
@@ -156,6 +147,7 @@ export function createUpdater({run=command,fetcher=fetch,authorize=approved,work
       "--wait","--wait-timeout","1050","app"],{tag,timeout:1110000,capture:false})
     const active=await current()
     if(active.image!==image||active.version!==version)throw Error("Unexpected application")
+    if(official)await run("docker",["image","tag",image,"relayscope:managed"])
   }
   async function restore(target,previous){
     if(!digest.test(previous.image)||!versionPattern.test(previous.version))throw Error("Invalid previous image")
@@ -167,13 +159,14 @@ export function createUpdater({run=command,fetcher=fetch,authorize=approved,work
   async function update(target,previous){
     let switching=false,phase="release"
     try{
-      await verifyRelease(target,fetcher)
-      phase="build"
-      const next=await buildImage(run,target,workspace,authorize)
+      const release=await latestUbuntuRelease(fetcher,target)
+      phase=official?"download":"build"
+      const next=official?await loadUbuntuRelease({run,fetcher,workspace,release,target}):
+        await buildImage(run,target,workspace,authorize)
       phase="preflight"
-      const active=await current()
+      const active=await current(undefined,true)
       if(active.id!==previous.id||active.image!==previous.image||active.version!==previous.version||
-         !await authorize(target))throw Error("Deployment changed")
+         (!official&&!await authorize(target)))throw Error("Deployment changed")
       // Pin the exact image before replacing the container, even when the
       // original local tag has since been reused by another build.
       await run("docker",["image","tag",previous.image,"relayscope:rollback-"+previous.image.slice(7)])
@@ -207,7 +200,7 @@ export function createUpdater({run=command,fetcher=fetch,authorize=approved,work
     if(busy)throw new Rejected(409)
     busy=true
     try{
-      if(!await authorize(target))throw new Rejected(403)
+      if(!official&&!await authorize(target))throw new Rejected(403)
       const active=await current(signal)
       if(!newer(target.version,active.version))throw new Rejected(422)
       signal.throwIfAborted()
@@ -270,8 +263,10 @@ async function main(){
     await unlink(path)
   }
   process.umask(0o077)
-  const {DB_CLIENT}=parseEnv(await readFile(".env","utf8"))
-  const updater=createUpdater({driver:DB_CLIENT||"mysql"})
+  const {DB_CLIENT,IMAGE_TAG}=parseEnv(await readFile(".env","utf8"))
+  const channel=process.env.RS_UPDATE_CHANNEL||"manual"
+  if(channel==="official"&&IMAGE_TAG!=="managed")throw Error("Unexpected managed image tag")
+  const updater=createUpdater({driver:DB_CLIENT||"mysql",channel})
   const server=updateServer(updater)
   server.listen(path)
   await once(server,"listening")

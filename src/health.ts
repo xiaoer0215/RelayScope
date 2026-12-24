@@ -435,7 +435,11 @@ export function totalsFor(p:Provider,g:Group|undefined,target:Target,period:Peri
   const expected=lengths[period]
   let result:Summary
   const runs=series.get(path)
-  if(schedules.has(path)){
+  if(mode==="live"&&!runs&&!schedules.has(path)&&!received.has(path)){
+    // Avoid allocating an entire chart for each unmonitored model when
+    // sorting the directory. The detailed history still renders empty bars.
+    result=counts(0,0,0)
+  }else if(schedules.has(path)){
     const data=overviewFor(p,g,target,period,model)
     result=counts(data.coverage,data.successful,data.expected,target==="web"?data:undefined)
   }else if(target!=="web"&&runs&&(!p.simulated||mode!=="demo")){

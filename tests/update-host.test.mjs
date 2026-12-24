@@ -1,11 +1,12 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {randomUUID} from "node:crypto"
+import {createHash,randomUUID} from "node:crypto"
 import {once} from "node:events"
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from "node:fs/promises"
 import {request} from "node:http"
 import {join,resolve} from "node:path"
 import {createUpdater,updateServer} from "../scripts/update-host.mjs"
+import {loadUbuntuRelease,verifyDeployment} from "../scripts/ubuntu-release.mjs"
 
 const target={version:"0.0.10",commit:"a".repeat(40)}
 const release={tag_name:"v"+target.version,draft:false,prerelease:false,published_at:"2026-12-22T08:30:00Z"}
@@ -13,6 +14,20 @@ const oldImage="sha256:"+"1".repeat(64),newImage="sha256:"+"2".repeat(64)
 const oldTag="rollback-"+oldImage.slice(7),nextTag="update-"+target.commit
 const manifest=version=>JSON.stringify({name:"relayscope",version})
 const compose=["compose","-f","compose.yaml","-f","deploy/compose.update.yaml"]
+const tree="e".repeat(40)
+const archive=Buffer.from("test release for the host updater")
+const arch=process.arch==="arm64"?"arm64":"amd64"
+const project={services:{app:{environment:{DB_CLIENT:"mysql",MYSQL_DATABASE:"relayscope"},
+  volumes:[{source:"app_data",target:"/app/.runtime",type:"volume"},{source:"mysql_socket",target:"/var/run/mysqld",type:"volume"}]}},
+  volumes:{app_data:{name:"existing_app"},mysql_socket:{name:"existing_socket"}}}
+const container={Config:{Env:["DB_CLIENT=mysql","MYSQL_DATABASE=relayscope"]},Mounts:[
+  {Type:"volume",Name:"existing_app",Destination:"/app/.runtime"},{Type:"volume",Name:"existing_socket",Destination:"/var/run/mysqld"}
+]}
+function packageFor(cpu){
+  const name="relayscope-v"+target.version+"-ubuntu-"+cpu+".tar.gz"
+  return {name,state:"uploaded",size:archive.length,digest:"sha256:"+createHash("sha256").update(archive).digest("hex"),
+    browser_download_url:"https://github.com/xiaoer0215/RelayScope/releases/download/v"+target.version+"/"+name}
+}
 
 async function fixture(t,overrides={}){
   const base=resolve(".runtime")
@@ -38,6 +53,8 @@ async function fixture(t,overrides={}){
     }
     if(binary==="docker"){
       if(args.includes("ps"))return active.id
+      if(args.includes("config"))return JSON.stringify(project)
+      if(args[0]==="container"&&args.includes("{{json .}}"))return JSON.stringify(overrides.container??container)
       if(args[0]==="container")return active.image+" "+active.health
       if(args[0]==="exec")return manifest(active.version)
       if(args[0]==="build"){
@@ -46,7 +63,15 @@ async function fixture(t,overrides={}){
         if(overrides.changed)active.id="6".repeat(64)
         return ""
       }
-      if(args[0]==="image"&&args[1]==="inspect")return newImage
+      if(args[0]==="image"&&args[1]==="load"){
+        assert.deepEqual(await readFile(args.at(-1)),archive)
+        return "Loaded image: "+(overrides.fullyQualified?"docker.io/library/":"")+"relayscope:release-"+(overrides.loaded??tree)
+      }
+      if(args[0]==="image"&&args[1]==="inspect"){
+        if(!args.includes("{{json .}}"))return newImage
+        return JSON.stringify({Id:newImage,Os:"linux",Architecture:overrides.arch??arch,Config:{Labels:{
+          "io.relayscope.source-tree":overrides.tree??tree,"org.opencontainers.image.version":overrides.version??target.version}}})
+      }
       if(args[0]==="image"&&args[1]==="tag")return ""
       if(args.includes("up")){
         if(tag===nextTag)active={id:"4".repeat(64),version:target.version,image:newImage,health:"healthy",...overrides.next}
@@ -61,9 +86,17 @@ async function fixture(t,overrides={}){
   const fetcher=async(url,options)=>{
     calls.push({url,options})
     if(overrides.pause)await overrides.pause
-    return Response.json({...release,...overrides.release},{status:overrides.http??200})
+    if(url.endsWith("/releases/latest"))return Response.json({...release,assets:[packageFor(arch)],...overrides.release},{status:overrides.http??200})
+    if(url.endsWith("/git/ref/tags/v"+target.version))return Response.json({object:{type:"commit",sha:overrides.commit??target.commit}})
+    if(url.endsWith("/git/commits/"+target.commit))return Response.json({sha:target.commit,tree:{sha:tree}})
+    if(url===packageFor(overrides.arch??arch).browser_download_url){
+      if(overrides.redirect)return new Response(null,{status:302,headers:{location:overrides.redirect}})
+      return new Response(overrides.body??archive)
+    }
+    if(url==="https://release-assets.githubusercontent.com/github-production-release-asset/fixture")return new Response(archive)
+    throw Error("Unexpected download URL")
   }
-  const config={run,fetcher,workspace,driver:overrides.driver,authorize:overrides.authorize??(async()=>true),log:(...args)=>events.push(args)}
+  const config={run,fetcher,workspace,channel:overrides.channel,driver:overrides.driver,authorize:overrides.authorize??(async()=>true),log:(...args)=>events.push(args)}
   const updater=createUpdater(config)
   const server=updateServer(updater)
   const socketPath=process.platform==="win32"?"\\\\.\\pipe\\relayscope-"+randomUUID():join(workspace,"test.sock")
@@ -88,6 +121,73 @@ async function fixture(t,overrides={}){
   }
   return {config,workspace,updater,calls,events,send,switches:()=>calls.filter(c=>c.args?.includes("up"))}
 }
+
+test("官方通道按服务器架构下载，核对正式版与镜像后同步持久标签，失败恢复旧镜像",async t=>{
+  for(const waitError of [false,true]){
+    const {updater,send,calls,workspace,switches}=await fixture(t,{channel:"official",waitError,fullyQualified:waitError,
+      authorize:async()=>false,redirect:"https://release-assets.githubusercontent.com/github-production-release-asset/fixture"})
+    assert.equal((await send(target)).code,202)
+    await updater.finished()
+    assert.equal((await send()).data.state,waitError?"rolled-back":"succeeded")
+    assert.deepEqual(switches().map(c=>c.tag),waitError?[nextTag,oldTag]:[nextTag])
+    assert.ok(calls.some(c=>c.url===packageFor(arch).browser_download_url))
+    assert.equal(calls.some(c=>c.binary==="git"||c.args?.includes("build")),false)
+    assert.deepEqual(calls.findLast(c=>c.args?.at(-1)==="relayscope:managed")?.args,
+      ["image","tag",waitError?oldImage:newImage,"relayscope:managed"])
+    assert.equal((await readdir(workspace)).some(name=>name.startsWith("release-")),false)
+  }
+})
+
+test("接入和切换前核实实际挂载、数据库驱动及 MySQL 库名，配置漂移不替换应用",async t=>{
+  verifyDeployment(project,container)
+  for(const value of [
+    {...container,Mounts:[]},
+    {...container,Mounts:[{...container.Mounts[0],Name:"other"},container.Mounts[1]]},
+    {...container,Mounts:[container.Mounts[0],{...container.Mounts[1],Name:"other"}]},
+    {...container,Config:{Env:["DB_CLIENT=sqlite"]}},
+    {...container,Config:{Env:["DB_CLIENT=mysql","MYSQL_DATABASE=other"]}}
+  ]){
+    assert.throws(()=>verifyDeployment(project,value))
+    const {updater,send,switches}=await fixture(t,{channel:"official",container:value})
+    assert.equal((await send(target)).code,202)
+    await updater.finished()
+    assert.equal((await send()).data.state,"failed")
+    assert.deepEqual(switches(),[])
+  }
+})
+
+test("官方包区分 amd64 和 arm64，禁止不支持的架构",async t=>{
+  const release={assets:[packageFor("amd64"),packageFor("arm64")]}
+  for(const [host,cpu] of [["x64","amd64"],["arm64","arm64"]]){
+    const {config,calls}=await fixture(t,{arch:cpu})
+    const result=await loadUbuntuRelease({...config,release,target,arch:host})
+    assert.equal(result.image,newImage)
+    assert.ok(calls.some(c=>c.url===packageFor(cpu).browser_download_url))
+  }
+  await assert.rejects(loadUbuntuRelease({release,target,arch:"ia32"}),/Unsupported host/)
+  assert.throws(()=>createUpdater({channel:"custom"}),/Unsupported update policy/)
+})
+
+test("正式版来源、标签、摘要、长度、架构或版本不匹配时，当前服务不被替换",async t=>{
+  const asset=packageFor(arch)
+  for(const override of [
+    {release:{assets:[]}},{release:{assets:[asset,asset]}},{release:{assets:[{...asset,state:"incomplete"}]}},
+    {release:{assets:[{...asset,browser_download_url:"https://untrusted.example/package.tar.gz"}]}},
+    {release:{assets:[{...asset,size:2**31}]}},{release:{assets:[{...asset,digest:"sha256:"+"0".repeat(64)}]}},
+    {release:{draft:true}},{release:{prerelease:true}},{redirect:"https://untrusted.example/file"},
+    {redirect:"http://release-assets.githubusercontent.com/file"},{commit:"c".repeat(40)},
+    {body:archive.subarray(1)},{body:Buffer.concat([archive,Buffer.from("!")])},
+    {tree:"1".repeat(40)},{loaded:"2".repeat(40)},{version:"0.0.9"}
+  ]){
+    const {updater,send,switches,calls}=await fixture(t,{channel:"official",...override})
+    assert.equal((await send(target)).code,202)
+    await updater.finished()
+    assert.equal((await send()).data.state,"failed")
+    assert.deepEqual(switches(),[])
+    assert.equal(calls.some(c=>c.url?.includes("untrusted.example")||c.args?.includes("tag")),false)
+    if(!override.tree&&!override.loaded&&!override.version)assert.equal(calls.some(c=>c.args?.includes("load")),false)
+  }
+})
 
 test("宿主机只受理小型且字段严格的 JSON，非法请求不触发外部命令",async t=>{
   const {send,calls}=await fixture(t)

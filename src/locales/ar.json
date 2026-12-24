@@ -1641,7 +1641,7 @@
   "Finish and view results": "إنهاء وعرض النتائج",
   "Finish at least one request to create a report.": "إكمال ما لا يقل عن طلب واحد لإنشاء تقرير.",
   "Fire is unusual.": "خطأ في API ·",
-  "Fire returns to normal.": "أربعة يعودون إلى طبيعتهم.",
+  "Fire returns to normal.": "استجابت واجهة API بنجاح",
   "First exploration completed.": "أول عملية استكشافية متوقعة",
   "First low rating": "أول تقييم منخفض",
   "First test for implementation": "بانتظار الفحص الأول",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "يستخدم النموذج الجديد نموذجًا ابتدائيًا يتوافق مع الشركة، وبعد الانتهاء، من الممكن تعديل المهام والخطوط الأساسية والنقاط بشكل مستقل.",
   "The new password is the same as the current password.": "كلمة المرور الجديدة هي نفس كلمة المرور الحالي.",
   "The next moment.": "في المرة التالية",
-  "The next time": "في المرة التالية",
+  "The next time": "الفحص التالي",
   "The number of carmes must be consistent with the number of positions.": "أدخل رمزًا لكل حصة متاحة.",
   "The number of protocol checks or control rounds does not match this scheme.": "لا يتفق عدد التحقق من بروتوكول أو دورة التحكم مع هذا النظام.",
   "The numeric reference bank has not been initialized.": "لم يتم تشغيل البنك المرجعي الرقمي.",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "موقع المراقبة الحالي لا يطابق إعدادات المنصة. تواصل مع المسؤول للتحقق منه.",
   "Model plan": "خطة النموذج",
   "Save and start probe": "حفظ وبدء الفحص",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "يبدأ الفحص الأول عند الحفظ، ثم تُنفَّذ الخطة المحددة وفق جدول المنصة. قد تستهلك كل مكالمة جزءًا من حصة الموقع."
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "يبدأ الفحص الأول عند الحفظ، ثم تُنفَّذ الخطة المحددة وفق جدول المنصة. قد تستهلك كل مكالمة جزءًا من حصة الموقع.",
+  "Test connection": "اختبار الاتصال",
+  "Testing…": "جارٍ الاختبار…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "هل تريد إرسال hi مرة واحدة إلى {{model}}؟ قد يُستهلك قدر قليل من الرصيد. لن يحفظ الاختبار الرمز ولن ينشئ تقريرًا.",
+  "Reply received in {{elapsed}} ms": "وصل الرد خلال {{elapsed}} مللي ثانية",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "هل تريد تشغيل «{{plan}}» على {{model}} الآن؟ قد يُستهلك جزء من رصيد الموقع. سيبقى موعد الفحص الدوري التالي كما هو.",
+  "The earlier record has no failure details. Run the probe again.": "لم يحفظ السجل القديم سبب الإخفاق. أعد الفحص.",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "ثبّت خدمة التحديث مرة واحدة على خادم Ubuntu. بعد ذلك يمكنك تثبيت الإصدارات المستقرة من هنا.",
+  "Check update service": "فحص خدمة التحديث"
 }

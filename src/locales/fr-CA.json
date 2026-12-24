@@ -1641,7 +1641,7 @@
   "Finish and view results": "Terminer et voir les résultats",
   "Finish at least one request to create a report.": "Compléter au moins une requête pour créer un rapport.",
   "Fire is unusual.": "Erreur API ·",
-  "Fire returns to normal.": "4 retour à la normale.",
+  "Fire returns to normal.": "L’API a répondu correctement",
   "First exploration completed.": "Première exploration terminée.",
   "First low rating": "Première baisse de notation",
   "First test for implementation": "En attente du premier test",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "Le nouveau modèle utilise un modèle initial correspondant au fabricant. Après l'entrée, il est possible d'éditer les tâches, la ligne de base et les scores de manière indépendante.",
   "The new password is the same as the current password.": "Le nouveau mot de passe est le même que le mot de passe actuel.",
   "The next moment.": "Le moment suivant.",
-  "The next time": "La prochaine fois",
+  "The next time": "Prochaine vérification",
   "The number of carmes must be consistent with the number of positions.": "Fournissez un code par place disponible.",
   "The number of protocol checks or control rounds does not match this scheme.": "Le nombre de contrôles de protocole ou de rounds de contrôle ne correspond pas à ce schéma.",
   "The numeric reference bank has not been initialized.": "La banque de référence numérique n'a pas été initialisée.",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "Le point de supervision ne correspond pas à la configuration de la plateforme. Demandez à un administrateur de le vérifier.",
   "Model plan": "Plan du modèle",
   "Save and start probe": "Enregistrer et lancer la sonde",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "La première sonde démarre à l’enregistrement. Le plan choisi s’exécute ensuite à la fréquence de la plateforme. Chaque appel peut consommer le quota du site."
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "La première sonde démarre à l’enregistrement. Le plan choisi s’exécute ensuite à la fréquence de la plateforme. Chaque appel peut consommer le quota du site.",
+  "Test connection": "Tester la connexion",
+  "Testing…": "Test en cours…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "Envoyer un seul message « hi » à {{model}} ? Ce test peut consommer un peu de crédit. Il ne conserve pas le jeton et ne crée pas de rapport.",
+  "Reply received in {{elapsed}} ms": "Réponse reçue en {{elapsed}} ms",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "Lancer « {{plan}} » pour {{model}} maintenant ? Cela peut consommer du crédit du site. La prochaine vérification reste programmée à la même heure.",
+  "The earlier record has no failure details. Run the probe again.": "L’ancien enregistrement ne précise pas la cause de l’échec. Relancez la vérification.",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Installez le service de mise à jour une fois sur votre serveur Ubuntu. Vous pourrez ensuite installer les versions stables ici.",
+  "Check update service": "Vérifier le service de mise à jour"
 }

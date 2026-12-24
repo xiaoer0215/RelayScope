@@ -1641,7 +1641,7 @@
   "Finish and view results": "समाप्त कर परिणाम देखें",
   "Finish at least one request to create a report.": "एक रिपोर्ट बनाने के लिए कम से कम एक अनुरोध पूरा करें।",
   "Fire is unusual.": "API त्रुटि ·",
-  "Fire returns to normal.": "4 फिर से सामान्य हो जाते हैं।",
+  "Fire returns to normal.": "API से सफल जवाब मिला",
   "First exploration completed.": "पहला सर्वेक्षण पूरा हो गया है।",
   "First low rating": "पहला कम रेटिंग",
   "First test for implementation": "पहली जाँच की प्रतीक्षा",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "नए मॉडल में निर्माता के अनुरूप एक प्रारंभिक टेम्पलेट का उपयोग किया जाता है. प्रवेश के बाद, कार्यों, आधार लाइन और स्कोर को स्वतंत्र रूप से संपादित करना संभव है।",
   "The new password is the same as the current password.": "नया पासवर्ड वर्तमान पासवर्ड के समान है।",
   "The next moment.": "अगले पल।",
-  "The next time": "अगली बार",
+  "The next time": "अगली जाँच",
   "The number of carmes must be consistent with the number of positions.": "हर उपलब्ध स्थान के लिए एक कोड दर्ज करें।",
   "The number of protocol checks or control rounds does not match this scheme.": "प्रोटोकॉल चेक या नियंत्रण दौरों की संख्या इस योजना के साथ मेल नहीं करती है।",
   "The numeric reference bank has not been initialized.": "संख्यात्मक संदर्भ बैंक को प्रारंभ नहीं किया गया है।",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "मौजूदा निगरानी स्थान प्लेटफ़ॉर्म की सेटिंग से मेल नहीं खाता। व्यवस्थापक से इसकी जाँच कराएँ।",
   "Model plan": "मॉडल योजना",
   "Save and start probe": "सहेजें और जाँच शुरू करें",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "सहेजते ही पहली जाँच शुरू होगी। इसके बाद चुनी गई योजना प्लेटफ़ॉर्म की समय-सारणी के अनुसार चलेगी। हर कॉल से साइट का कोटा खर्च हो सकता है।"
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "सहेजते ही पहली जाँच शुरू होगी। इसके बाद चुनी गई योजना प्लेटफ़ॉर्म की समय-सारणी के अनुसार चलेगी। हर कॉल से साइट का कोटा खर्च हो सकता है।",
+  "Test connection": "कनेक्शन जाँचें",
+  "Testing…": "जाँच जारी है…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "{{model}} को एक बार hi भेजें? इसमें थोड़ा क्रेडिट खर्च हो सकता है। इस जाँच में टोकन सहेजा नहीं जाएगा और रिपोर्ट नहीं बनेगी।",
+  "Reply received in {{elapsed}} ms": "{{elapsed}} मिलीसेकंड में जवाब मिला",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "अभी {{model}} पर «{{plan}}» चलाएँ? इसमें साइट का क्रेडिट खर्च हो सकता है। अगली तय जाँच का समय नहीं बदलेगा।",
+  "The earlier record has no failure details. Run the probe again.": "पुराने रिकॉर्ड में विफलता का कारण दर्ज नहीं है। फिर से जाँचें।",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "पहली बार अपने Ubuntu सर्वर पर अपडेट सेवा इंस्टॉल करें। इसके बाद आप यहीं से स्थिर संस्करण इंस्टॉल कर सकते हैं।",
+  "Check update service": "अपडेट सेवा जाँचें"
 }

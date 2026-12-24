@@ -2,14 +2,14 @@ import {randomBytes} from "node:crypto"
 import {mkdirSync,writeFileSync,chmodSync,lstatSync,readFileSync} from "node:fs"
 import {resolve} from "node:path"
 const applicationSecrets=["session_key","supplier_key","collector_key","offer_key","company_key","auth_key","visit_key","payment_key","legacy_key"]
-export function initializeSecrets(directory=resolve(".secrets"),driver="mysql"){
+export function initializeSecrets(directory=resolve(".secrets"),driver="mysql",{managed=false}={}){
   if(!["sqlite","mysql"].includes(driver))throw Error("密钥初始化仅接受 SQLite 或 MySQL。")
   const folder=lstatSync(directory,{throwIfNoEntry:false})
   if(folder){
     const info=folder
     if(!info.isDirectory()||info.isSymbolicLink())throw Error("密钥目录必须是普通目录。")
   }else mkdirSync(directory,{recursive:true,mode:0o700})
-  if(process.platform!=="win32")chmodSync(directory,0o700)
+  if(process.platform!=="win32"&&!managed)chmodSync(directory,0o700)
   let created=0
   for(const name of [...(driver==="mysql"?["mysql_root","mysql_app"]:[]),...applicationSecrets]){
     const path=resolve(directory,name)

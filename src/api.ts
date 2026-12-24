@@ -103,7 +103,7 @@ export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,on
 let catalogTag=""
 export async function bootCatalog(signal?:AbortSignal){
   const response=await fetch("/api/v1/catalog",{
-    cache:"no-store",credentials:"same-origin",redirect:"error",referrerPolicy:"no-referrer",signal,
+    cache:catalogTag?"no-store":"default",credentials:"same-origin",redirect:"error",referrerPolicy:"no-referrer",signal,
     headers:catalogTag?{"If-None-Match":catalogTag}:{}
   })
   if(response.status===304)return false

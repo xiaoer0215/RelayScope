@@ -1,6 +1,7 @@
 import {publicContacts} from "./contact.ts"
 import {registerModelPrices} from "./pricing.ts"
 import {scopedDashboard} from "./access.ts"
+import {sendDocument} from "./http-content.ts"
 import {hasPermission} from "../src/access.ts"
 import {dedicatedAccount,submitAccount,reviewAccount} from "./probe/accounts.ts"
 import {dedicatedTokenInput,submitToken} from "./probe/application-token.ts"
@@ -50,17 +51,23 @@ async function modelHistory(tx:Executor,id:string){
   const rows=await tx.rows<{profile:string,created_at:number}>("SELECT profile,created_at FROM verification_suites WHERE model_id=? ORDER BY version_num DESC",[id])
   return rows.length?rows.map(r=>({suite:JSON.parse(r.profile) as Suite,createdAt:r.created_at})):[{suite:defaultSuite(model),createdAt:null}]
 }
-async function dashboard(tx:Executor,db:Database,env:NodeJS.ProcessEnv,access:ManagementIndex["access"]):Promise<ManagementIndex>{
+async function dashboard(tx:Executor,db:Database,env:NodeJS.ProcessEnv,access:ManagementIndex["access"],includeHistory:boolean):Promise<ManagementIndex>{
   const {mode,settings}=await configuration(tx)
   const revision=Number((await tx.rows("SELECT version_num FROM ranking_settings WHERE slot=1"))[0].version_num)
   const services=await getServices(tx,true)
   const models=await getModels(tx)
-  const checks=await loadChecks(tx,services,models,new Set(settings.lines.map(l=>l.id)),true)
+  // The browser's report list already loads paginated rows via /ops/checks.
+  // Preserve the embedded history for clients that still request it.
+  const checks:ManagementIndex["checks"]=[]
+  if(includeHistory&&hasPermission(access,"checks")){
+    const {summaries}=await loadChecks(tx,services,models,new Set(settings.lines.map(l=>l.id)),true)
+    checks.push(...await personalSummaries(tx),...summaries.filter(check=>mode!=="live"||check.origin!=="demo"))
+    checks.sort((a,b)=>b.testedAt-a.testedAt)
+  }
   const fixtureFilter=mode==="live"?" WHERE c.origin<>'demo'":""
   const [counts]=await tx.rows("SELECT COUNT(*) AS n,COUNT(u.run_id) AS personal,COUNT(CASE WHEN c.is_published=1 AND u.run_id IS NULL AND c.origin<>'user' THEN 1 END) AS published FROM model_checks c LEFT JOIN user_checks u ON c.run_id=u.run_id"+fixtureFilter)
   const [custom]=await tx.rows("SELECT COUNT(*) AS total,COUNT(CASE WHEN v.is_shared=1 THEN 1 END) AS shared FROM private_runs p LEFT JOIN run_visibility v ON p.run_id=v.run_id WHERE v.expires_at IS NULL OR v.expires_at=0 OR v.expires_at>?",[Date.now()])
   const checkTotals={all:Number(counts.n)+Number(custom.total),private:Number(counts.personal)+Number(custom.total)-Number(custom.shared),public:Number(counts.published)+Number(custom.shared)}
-  const history=mode==="live"?checks.summaries.filter(check=>check.origin!=="demo"):checks.summaries
   const [totals]=await tx.rows("SELECT COUNT(*) AS total, COUNT(DISTINCT account_id) AS accounts FROM legacy_records")
   const links=await tx.rows<ManagementIndex["archive"]["links"][number]>(
     "SELECT s.service_id AS service, r.application_id AS application, a.original_state AS state FROM legacy_records r LEFT JOIN services s ON r.service_id=s.service_id AND r.domain=s.domain LEFT JOIN legacy_accounts a ON r.account_id=a.account_id AND r.domain=a.domain WHERE r.kind IN ('sites','submissions')")
@@ -75,9 +82,9 @@ async function dashboard(tx:Executor,db:Database,env:NodeJS.ProcessEnv,access:Ma
   if(hasPermission(access,"reviews"))pending.reviews=Number((await tx.rows("SELECT COUNT(*) AS n FROM review_appeals WHERE stage='open'"))[0].n)
   if(hasPermission(access,"risk"))pending.risk=Number((await tx.rows("SELECT (SELECT COUNT(*) FROM risk_flags WHERE stage='open')+(SELECT COUNT(*) FROM review_flags WHERE stage='open')+(SELECT COUNT(*) FROM review_reply_flags WHERE stage='open')+"+
     "(SELECT COUNT(DISTINCT a.service_id) FROM heat_alerts a JOIN services s ON s.service_id=a.service_id AND s.domain=a.domain AND s.active=1 LEFT JOIN heat_sanctions h ON h.service_id=s.service_id AND h.domain=s.domain WHERE a.stage='pending' AND h.service_id IS NULL) AS n"))[0].n)
-  return {access,pending,mode,revision,settings,services,models,archive,checkTotals,community:await moderation(tx),checks:[...await personalSummaries(tx),...history].sort((a,b)=>b.testedAt-a.testedAt),
-    applications:await getApplications(tx),audit:await getAudit(tx),driver:db.driver,
-    suites:await getSuites(tx,models),grants:await grantList(tx),vaultEnabled:vaultEnabled(env),
+  return {access,pending,mode,revision,settings,services,models,archive,checkTotals,community:await moderation(tx),checks,
+    applications:hasPermission(access,"applications")?await getApplications(tx):[],audit:hasPermission(access,"audit")?await getAudit(tx):[],driver:db.driver,
+    suites:hasPermission(access,"models")?await getSuites(tx,models):[],grants:hasPermission(access,"grants")?await grantList(tx):[],vaultEnabled:vaultEnabled(env),
     policy:await getPolicy(tx),worker:env.PROBE_WORKER==="1",operatorTargets:env.PROBE_OPERATOR_TARGETS==="1",probeOrigins:allowedOrigins(env),
     probeLine:env.PROBE_LINE??"main",sampleCount:Number((await tx.rows("SELECT COUNT(*) AS n FROM measurements"))[0].n),version:appVersion}
 }
@@ -137,9 +144,10 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
     detect.release(previewId)
     return submitted
   })
-  app.get("/api/v1/ops/dashboard",async req=>{
+  app.get<{Querystring:{history?:string}}>("/api/v1/ops/dashboard",async(req,reply)=>{
     const actor=operator(req)
-    return scopedDashboard({...await dashboard(db,db,env,req.opsAccess!),actor})
+    const data=scopedDashboard({...await dashboard(db,db,env,req.opsAccess!,req.query.history!=="0"),actor})
+    return sendDocument(req,reply.header("Cache-Control","private, no-store"),"application/json",JSON.stringify(data))
   })
   app.post("/api/v1/ops/review",protect,async req=>{
     const actor=operator(req)

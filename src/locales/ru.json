@@ -1641,7 +1641,7 @@
   "Finish and view results": "Завершить и посмотреть результаты",
   "Finish at least one request to create a report.": "Завершите хотя бы одно запрос для создания отчета.",
   "Fire is unusual.": "Ошибка API ·",
-  "Fire returns to normal.": "4 возвращается в норму.",
+  "Fire returns to normal.": "API успешно ответил",
   "First exploration completed.": "Первое исследование завершено.",
   "First low rating": "Первый низкий рейтинг",
   "First test for implementation": "Ожидание первой проверки",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "Новая модель использует первоначальный шаблон, соответствующий производителю. После входа, можно самостоятельно редактировать задачи, базовую линию и баллы.",
   "The new password is the same as the current password.": "Новый пароль такой же, как и текущий.",
   "The next moment.": "В следующий момент.",
-  "The next time": "В следующий раз",
+  "The next time": "Следующая проверка",
   "The number of carmes must be consistent with the number of positions.": "Укажите один код на каждое место.",
   "The number of protocol checks or control rounds does not match this scheme.": "Количество проверок протокола или контрольных раундов не соответствует этой схеме.",
   "The numeric reference bank has not been initialized.": "Цифровой банковский справочник не был инициализирован.",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "Точка мониторинга не соответствует настройкам платформы. Обратитесь к администратору для проверки.",
   "Model plan": "План модели",
   "Save and start probe": "Сохранить и запустить проверку",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "Первая проверка начнётся после сохранения. Далее выбранный план будет выполняться по расписанию платформы. Каждый запрос может расходовать квоту сайта."
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "Первая проверка начнётся после сохранения. Далее выбранный план будет выполняться по расписанию платформы. Каждый запрос может расходовать квоту сайта.",
+  "Test connection": "Проверить соединение",
+  "Testing…": "Проверка…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "Отправить одно сообщение «hi» модели {{model}}? Тест может израсходовать немного средств. Токен не сохраняется, отчёт не создаётся.",
+  "Reply received in {{elapsed}} ms": "Ответ получен за {{elapsed}} мс",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "Запустить проверку «{{plan}}» для {{model}} сейчас? Возможно списание средств с баланса сайта. Время следующей плановой проверки не изменится.",
+  "The earlier record has no failure details. Run the probe again.": "В старой записи нет сведений о причине сбоя. Повторите проверку.",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Установите службу обновлений на сервер Ubuntu один раз. После этого стабильные версии можно устанавливать здесь.",
+  "Check update service": "Проверить службу обновлений"
 }

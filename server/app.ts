@@ -1,4 +1,5 @@
 import {badgePath} from "../src/ownership-badge.ts"
+import {appVersion} from "../src/version.ts"
 import {builtResource,localPreview} from "./preview.ts"
 import {chanshuiBytes} from "./fingerprint/chanshui.ts"
 import {installFingerprints} from "./fingerprint/repository.ts"
@@ -26,10 +27,10 @@ import {registerAppeals} from "./appeals.ts"
 import {registerReviewGovernance} from "./review-governance.ts"
 import {registerWallet} from "./wallet.ts"
 import {registerOffers} from "./offers.ts"
-import Fastify,{type FastifyInstance,type FastifyRequest,type FastifyReply} from "fastify"
+import Fastify,{type FastifyInstance} from "fastify"
 import {readFileSync} from "node:fs"
 import {randomBytes} from "node:crypto"
-import {gzipSync} from "node:zlib"
+import {content,versionedAsset} from "./http-content.ts"
 import {ZodError} from "zod"
 import {installAuth,checkOrigin,rate} from "./auth.ts"
 import {AppError} from "./validation.ts"
@@ -42,42 +43,31 @@ import {registerProbeRoutes} from "./probe/service.ts"
 import {registerConsent} from "./probe/consent.ts"
 import {startWorker} from "./probe/worker.ts"
 
-function content(data:Buffer,type:string){
-  const compressed=gzipSync(data,{level:5})
-  return (req:FastifyRequest,reply:FastifyReply)=>{
-    reply.type(type).header("Vary","Accept-Encoding")
-    if(/\bgzip\b/.test(req.headers["accept-encoding"]??""))return reply.header("Content-Encoding","gzip").send(compressed)
-    return reply.send(data)
-  }
-}
 function frontend(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const preview=localPreview(app,env)
-  const cache=preview?"no-store":"private, max-age=300, must-revalidate"
   publicWeb(app,db,env,preview)
-  const iq=builtResource(()=>content(readFileSync(new URL("../dist/assets/iq-worker.js",import.meta.url)),"application/javascript; charset=utf-8"),preview)
+  const iq=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/iq-worker.js",import.meta.url)),"application/javascript"),preview)
   app.get("/assets/iq-worker.js",{config:rate(90)},(req,reply)=>iq()(req,reply
-    .header("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
-    .header("Cache-Control",cache)))
+    .header("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")))
   const wasm=content(chanshuiBytes(),"application/wasm")
   app.get("/assets/chanshui.wasm",{config:rate(45)},(req,reply)=>wasm(req,reply.header("Cache-Control","public, max-age=86400")))
-  const worker=builtResource(()=>content(readFileSync(new URL("../dist/assets/identity-worker.js",import.meta.url)),"application/javascript; charset=utf-8"),preview)
+  const worker=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/identity-worker.js",import.meta.url)),"application/javascript"),preview)
   app.get("/assets/identity-worker.js",{config:rate(90)},(req,reply)=>worker()(req,reply
-    .header("Content-Security-Policy","default-src 'none'; script-src 'self'; connect-src 'self'")
-    .header("Cache-Control",cache)))
+    .header("Content-Security-Policy","default-src 'none'; script-src 'self'; connect-src 'self'")))
   for(const [filename,type] of [["site.css","text/css"],["client.js","application/javascript"]]){
-    const asset=builtResource(()=>content(readFileSync(new URL("../dist/assets/"+filename,import.meta.url)),type+"; charset=utf-8"),preview)
-    app.get("/assets/"+filename,{config:rate(300)},(req,reply)=>asset()(req,reply.header("Cache-Control",cache)))
+    const asset=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/"+filename,import.meta.url)),type),preview)
+    app.get("/assets/"+filename,{config:rate(300)},(req,reply)=>asset()(req,reply))
   }
 }
 
 function catalogRoutes(app:FastifyInstance,db:Database){
-  const version="catalog-v19"
+  const version="catalog-v19-"+appVersion
   let cached:{key:string,respond:ReturnType<typeof content>}|undefined
   const pending=new Map<string,Promise<NonNullable<typeof cached>>>()
   app.get("/api/v1/catalog",async(req,reply)=>{
     const {mode,revision}=await configuration(db)
     const key='"'+[version,mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
-    reply.header("ETag",key).header("Cache-Control","private, no-cache")
+    reply.header("ETag",key).header("Cache-Control","private, no-cache").header("Vary","Accept-Encoding")
     if(req.headers["if-none-match"]===key)return reply.code(304).send()
     if(cached?.key!==key){
       let building=pending.get(key)

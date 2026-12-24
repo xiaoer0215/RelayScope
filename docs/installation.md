@@ -2,7 +2,9 @@
 
 [返回项目介绍](../README.md) · [Docker 部署详解](deployment.md) · [Ubuntu 在线更新](ubuntu-update.md) · [运营与维护](operations.md)
 
-初次使用时，先下载并解压 [GitHub 正式版本](https://github.com/xiaoer0215/RelayScope/releases)的源码，或克隆仓库。下文的命令均在项目根目录运行。请先安装 Node.js 24.13 或更高版本及 Bun 1.3.12。
+**Ubuntu 服务器推荐使用[官方预构建镜像和在线更新服务](ubuntu-update.md)**。在正式版下载 `relayscope-ubuntu-updater.tar.gz`，安装程序自动选择 amd64 或 arm64，首次安装后可从后台直接更新，无需 Bun 或本机编译。已有站点先按指南接入一次。
+
+其他方式可下载并解压 [GitHub 正式版本](https://github.com/xiaoer0215/RelayScope/releases)的源码，或克隆仓库。下文的命令均在项目根目录运行。请先安装 Node.js 24.13 或更高版本及 Bun 1.3.12。
 
 | 使用场景 | 启动方式 | 数据库与缓存 |
 | --- | --- | --- |
@@ -57,7 +59,7 @@ bun run deploy
 
 升级前，请备份数据库、安装状态、环境配置和密钥。从 v0.0.2 升级时，应用首次启动会将数据库结构从 40 升至 44，保留历史领取记录、已发放的卡密、试用剩余次数和工单对话，并新增回复举报及站点停访通知记录。回退旧版时还须恢复升级前的数据库。若服务商简介或标签显示成连续问号，请按[中文与数据库编码排查指南](encoding.md)检查。
 
-Ubuntu 服务器可按[在线更新部署指南](ubuntu-update.md)启用独立更新服务。默认仅检查版本，安装需人工确认。手动更新容器时请参考[容器部署与更新](deployment.md)，保留原数据库、卷和配置。发布包不包含草图、`.runtime`、`.secrets`、数据库卷和本机预览资料。
+Ubuntu 服务器接入后，由系统主在「系统 → 版本与更新」检查并确认安装最新正式版。未接入主机服务时仍可检查新版本。手动更新容器时请参考[容器部署与更新](deployment.md)，保留原数据库、卷和配置。发布包不包含草图、`.runtime`、`.secrets`、数据库卷和本机预览资料。
 
 ## 旧站资料迁移
 

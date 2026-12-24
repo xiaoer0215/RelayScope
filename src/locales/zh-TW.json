@@ -1641,7 +1641,7 @@
   "Finish and view results": "結束並查看結果",
   "Finish at least one request to create a report.": "至少完成一次請求後才能生成報告。",
   "Fire is unusual.": "API 異常 ·",
-  "Fire returns to normal.": "API 正常返回",
+  "Fire returns to normal.": "API 回應正常",
   "First exploration completed.": "首次探測完成",
   "First low rating": "首次低星",
   "First test for implementation": "等待首次探測",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "目前的監測點與平台設定不符，請聯絡管理員確認。",
   "Model plan": "型號方案",
   "Save and start probe": "儲存並開始探測",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "儲存後開始首次探測，後續依平台頻率執行所選方案。每次呼叫都可能消耗站點額度。"
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "儲存後開始首次探測，後續依平台頻率執行所選方案。每次呼叫都可能消耗站點額度。",
+  "Test connection": "測試連線",
+  "Testing…": "測試中…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "向 {{model}} 傳送一次 hi，可能消耗少量額度。測試不會儲存權杖或產生報告。",
+  "Reply received in {{elapsed}} ms": "連線正常，已收到回覆 · {{elapsed}} ms",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "立即使用「{{plan}}」探測 {{model}}，可能消耗網站額度。下次排程時間不變。",
+  "The earlier record has no failure details. Run the probe again.": "舊紀錄未儲存失敗原因，請重新探測。",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "首次使用時，請在 Ubuntu 伺服器上安裝更新服務。之後可直接在此安裝正式版。",
+  "Check update service": "檢查更新服務"
 }

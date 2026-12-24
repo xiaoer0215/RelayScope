@@ -20,6 +20,7 @@ import {requireMember} from "../members.ts"
 import {digest,freshId,rate,requireCollector} from "../auth.ts"
 import {suiteFor,attachSuite,getSuites,suiteUsageReference} from "../suites.ts"
 import {allowedRoute,probeClient,runSuite,type TargetRoute} from "./run.ts"
+import type {Ask} from "./transport.ts"
 import type {Database,Executor} from "../database.ts"
 import {personalReport,personalSummaries,publicEvidence,registerPersonal} from "./personal.ts"
 import {registerRelatedReport,type ProbeRun} from "./related-report.ts"
@@ -62,16 +63,14 @@ export async function findCheck(tx:Executor,id:string,req:FastifyRequest,ops=fal
     ...(evidence.kind?{kind:evidence.kind,scoreKind:evidence.kind==="quick"?"ability":"channel"}:{})})
   return ops?projectGptReport(currentReport(report),settings.gptFingerprint):report
 }
-export async function verify(target:TargetRoute,env:NodeJS.ProcessEnv,token:string|undefined,signal:AbortSignal,bank?:Awaited<ReturnType<typeof activeBank>>,preset:ScheduledPreset="model"){
-  if(!token)throw new AppError(400,"本次检测需要临时令牌")
+export async function verify(target:TargetRoute,upstream:Ask,signal:AbortSignal,bank?:Awaited<ReturnType<typeof activeBank>>,preset:ScheduledPreset="model"){
   const {group,model}=target
   const {policy,maximum,reason,recovery,extension}=scheduledPlan(target.suite,model.alias,group.protocol,!!bank,preset)
   if(reason)throw new AppError(409,reason)
   const quick=preset==="quick"
   const suite=preset==="model"?target.suite:personalSuite(target.suite,!quick,preset!=="fast",model.brand,quick?undefined:preset)
-  const upstream=await probeClient(target,token,env,signal)
   let remaining=maximum
-  const ask:typeof upstream=(prompt,options)=>{
+  const ask:Ask=(prompt,options)=>{
     if(remaining--<=0)throw new AppError(409,"已达到本轮请求上限")
     return upstream(prompt,options)
   }
@@ -228,7 +227,9 @@ export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.P
     reply.raw.on("close",stop)
     inflight++
     try{
-      const data=await verify(target,env,input.token,AbortSignal.any([abandon.signal,AbortSignal.timeout(600000)]),await activeBank(db))
+      const signal=AbortSignal.any([abandon.signal,AbortSignal.timeout(600000)])
+      const upstream=await probeClient(target,input.token,env,signal)
+      const data=await verify(target,upstream,signal,await activeBank(db))
       if(!req.session.viewerId)req.session.viewerId=freshId()
       const id=await db.transaction(async tx=>saveCheck(tx,scope,data,Date.now(),"user","前台用户",digest(req.session.viewerId!)))
       return {id}

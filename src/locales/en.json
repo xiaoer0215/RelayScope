@@ -1641,7 +1641,7 @@
   "Finish and view results": "Finish and view results",
   "Finish at least one request to create a report.": "Finish at least one request to create a report.",
   "Fire is unusual.": "API error ·",
-  "Fire returns to normal.": "Fire returns to normal.",
+  "Fire returns to normal.": "API responded successfully",
   "First exploration completed.": "First exploration completed.",
   "First low rating": "First low rating",
   "First test for implementation": "Awaiting first probe",
@@ -3550,7 +3550,7 @@
   "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.": "The new model uses an initial template corresponding to the manufacturer. After entry, it is possible to edit tasks, baseline and scores independently.",
   "The new password is the same as the current password.": "The new password is the same as the current password.",
   "The next moment.": "The next moment.",
-  "The next time": "The next time",
+  "The next time": "Next",
   "The number of carmes must be consistent with the number of positions.": "Provide one code for each available spot.",
   "The number of protocol checks or control rounds does not match this scheme.": "The number of protocol checks or control rounds does not match this scheme.",
   "The numeric reference bank has not been initialized.": "The numeric reference bank has not been initialized.",
@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.",
   "Model plan": "Model plan",
   "Save and start probe": "Save and start probe",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota."
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.",
+  "Test connection": "Test connection",
+  "Testing…": "Testing…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.",
+  "Reply received in {{elapsed}} ms": "Reply received in {{elapsed}} ms",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.",
+  "The earlier record has no failure details. Run the probe again.": "The earlier record has no failure details. Run the probe again.",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Install the update service on your Ubuntu server once. You can then install stable releases here.",
+  "Check update service": "Check update service"
 }

@@ -4610,5 +4610,13 @@
   "The selected monitoring location does not match the platform settings. Ask an administrator to check the location.": "当前监测点与平台配置不一致，请联系管理员核对监测点。",
   "Model plan": "型号方案",
   "Save and start probe": "保存并发起探测",
-  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "保存后发起首次探测，后续按平台频率执行所选方案。每次调用可能消耗站点额度。"
+  "The first probe starts when you save. The selected plan then runs on the platform schedule. Each call may use the site’s quota.": "保存后发起首次探测，后续按平台频率执行所选方案。每次调用可能消耗站点额度。",
+  "Test connection": "测试连接",
+  "Testing…": "测试中…",
+  "Send hi to {{model}} once? This may use a small amount of credit. The test will not save the token or create a report.": "向 {{model}} 发送一次 hi，可能消耗少量额度。测试不会保存令牌或生成报告。",
+  "Reply received in {{elapsed}} ms": "连接正常，已收到回复 · {{elapsed}} ms",
+  "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "立即按「{{plan}}」探测 {{model}}，可能消耗站点额度。下次定时探测时间不变。",
+  "The earlier record has no failure details. Run the probe again.": "旧记录未保存失败原因，请重新探测。",
+  "Install the update service on your Ubuntu server once. You can then install stable releases here.": "首次使用时，请在 Ubuntu 服务器上安装更新服务。以后可直接在此安装正式版。",
+  "Check update service": "检查更新服务"
 }
