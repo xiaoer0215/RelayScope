@@ -87,7 +87,10 @@ export function GrantPlanEditor({row,area,title,busy,save}:EditorProps){
   const current=row.suiteEnabled?row.preset??"model":undefined
   const state=useGrantPlan(area,open?row:undefined,current)
   if(!row.consentedAt||row.revokedAt||row.source!==(area==="ops"?"operator":"merchant"))return null
-  const enabled=state.ready&&state.value!==current&&!busy
+  // The current plan may be confirmed and saved again. Treating an unchanged
+  // selection as disabled also disabled the consent checkbox, which made a
+  // healthy editor look broken. The server safely handles the no-op update.
+  const enabled=state.ready&&!busy
   const reset=()=>{confirm(false);fail(false)}
   const apply=async()=>{
     if(!confirmed||!enabled)return
