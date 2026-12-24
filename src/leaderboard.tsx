@@ -8,6 +8,7 @@ import {rankings,boards,type RankedSite,type Board} from "./ranking"
 import {percent} from "./health"
 import {stampLabel,shortStamp} from "./api"
 import {settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {PeriodPicker} from "./monitor"
 import {SiteMark} from "./visuals"
 import {Pager} from "./pagination"
@@ -50,8 +51,9 @@ function Row({row}:{row:RankedSite}){
       <div className="provider-heading"><Link to={path}><b>{p.name}</b></Link><DishonestMark p={p}/></div></div>
     <ScoreCell row={row}/>
     <span className="rank-passes"><small>{tr("验真通过")} </small>{row.count?row.passed+" / "+row.count:"—"}</span>
-    <Link data-label={tr("验真")} title={entry?tr(verdicts[entry.verdict]):tr("发起验真")} className={"rank-check"+(entry?" scored "+entry.verdict:"")} to={entry?"check/"+entry.id:group&&model?verifyLink(p.id,group.id,model.id):"verify?service="+p.id}>
-      {entry?<CompactScore report={entry}/>:tr("去验真")}<ChevronRight size={13}/></Link>
+    {!entry&&isPageHidden("verify",settings.branding.hiddenPages)?<span className="rank-check">—</span>:
+      <Link data-label={tr("验真")} title={entry?tr(verdicts[entry.verdict]):tr("发起验真")} className={"rank-check"+(entry?" scored "+entry.verdict:"")} to={entry?"check/"+entry.id:group&&model?verifyLink(p.id,group.id,model.id):"verify?service="+p.id}>
+      {entry?<CompactScore report={entry}/>:tr("去验真")}<ChevronRight size={13}/></Link>}
     <span className="rank-uptime"><small>{tr("可用率")} </small>{percent(metrics.uptime)}</span>
     <Link to={path+"&section=checks"} className="rank-count" title={row.targets+tr(" 个监测对象，共 ")+metrics.coverage+" / "+metrics.expected+tr(" 次有效采样")}><small>{tr("采样")} </small>{formatCount(metrics.coverage)} <span> / {formatCount(metrics.expected)}</span></Link>
     <Heat p={p}/>
@@ -63,6 +65,7 @@ export function Leaderboard(){
   const {list,eligible}=rankings(r.period,r.board)
   const subset=r.excluded?list.slice(eligible):list.slice(0,eligible)
   const info=paginate(subset,r.num,r.size)
+  const showProviders=!isPageHidden("providers",settings.branding.hiddenPages)
   const w=settings.weights
   return <section className="wrap page leader-page">
     <div className="simple-head">
@@ -86,8 +89,8 @@ export function Leaderboard(){
       {info.rows.map(row=><Row key={row.p.id} row={row}/>)}
     </div><Pager info={info}/></>:<NoResults title={r.excluded?tr("没有被排除的服务商"):tr("暂无符合条件的服务商")}
       description={tr("可切换榜单或时间范围。")}
-      action={list.length?r.excluded?tr("查看已入榜"):tr("查看未入榜原因"):tr("返回服务商库")}
-      reset={()=>list.length?patch({excluded:!r.excluded}):go("#/providers")}/>}
-    <p className="lab-help rank-caption"><ChartNoAxesColumn size={15}/><span>{tr("热度由独立访问、主动探测、公开验真与星级评价共同计算。")} <Link className="read-link" to="positions?section=heat">{tr("展示口径")}</Link></span></p>
+      action={list.length?r.excluded?tr("查看已入榜"):tr("查看未入榜原因"):showProviders?tr("返回服务商库"):tr("返回首页")}
+      reset={()=>list.length?patch({excluded:!r.excluded}):go(showProviders?"#/providers":"#/")}/>}
+    <p className="lab-help rank-caption"><ChartNoAxesColumn size={15}/><span>{tr("热度由独立访问、主动探测、公开验真与星级评价共同计算。")} <Link newTab className="read-link" to="positions?section=heat">{tr("展示口径")}</Link></span></p>
   </section>
 }

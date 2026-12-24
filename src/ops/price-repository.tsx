@@ -1,7 +1,8 @@
+import {useConfirm} from "../ui/confirm"
 import {useCallback,useEffect,useState} from "react"
 import {ArrowLeft,ExternalLink,GitBranch,RefreshCw} from "lucide-react"
 import {get,messageFor,post,timestamp} from "../api"
-import {tr} from "../i18n"
+import {newTabProps,tr} from "../i18n"
 import {formatRate} from "../commerce-ui"
 import {Button} from "../ui/button"
 import {Input} from "../ui/input"
@@ -12,6 +13,7 @@ const path="model-price/repository"
 const example={version:1,unit:"USD/1M",models:[{alias:"example-model",input:1.25,output:5,sourceUrl:"https://vendor.example/pricing",asOf:"2026-12-19",releasedOn:"2026-12-01"}]}
 
 export function PriceRepository({close}:{close:()=>void}){
+  const confirmAction=useConfirm()
   const {save,busy,fail}=useOps()
   const [saved,setSaved]=useState<PriceSource>()
   const [draft,setDraft]=useState<PriceSource>()
@@ -82,29 +84,30 @@ export function PriceRepository({close}:{close:()=>void}){
   }
   const undo=async()=>{
     if(!rollback.available||!rollback.batchId||disabled)return
-    if(!window.confirm(tr("恢复 {{count}} 个型号导入前的官方价格和发布日期？",{count:rollback.count})))return
+    if(!await confirmAction(tr("恢复 {{count}} 个型号导入前的官方价格和发布日期？",{count:rollback.count})))return
     setLoading("rollback")
     try{
       const result=await save<{updated:number}>(path+"/rollback",{batchId:rollback.batchId},tr("已撤销 {{count}} 个型号的导入",{count:rollback.count}))
       if(result){setRollback({available:false,count:0});setPreview(undefined);picker([])}
     }finally{setLoading("")}
   }
-  return <div className="ops-form price-repository">
+  return <div className="ops-form catalog-workspace @container/catalog min-w-0 price-repository">
     <Block title={tr("在线报价与仓库")} action={back}>
       {error&&<div role="alert" className="ops-error">{error}</div>}
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-4 sm:px-5" role="group" aria-label={tr("数据来源")}>
+      <div className="catalog-source flex flex-wrap items-center gap-2 border-b border-(--stroke) bg-[#fafbfd] px-(--catalog-pad) py-[15px] @max-[451px]/catalog:[&>button]:flex-1" role="group" aria-label={tr("数据来源")}>
+        <span className="me-2 text-[13px] text-(--catalog-muted) @max-[451px]/catalog:basis-full">{tr("数据来源")}</span>
         {(["models.dev","GitHub"] as const).map(key=><Button type="button" key={key} disabled={disabled}
-          aria-pressed={source===key} variant={source===key?"secondary":"outline"} className="aria-pressed:border-primary aria-pressed:text-accent-foreground"
+          aria-pressed={source===key} variant={source===key?"secondary":"outline"} className="aria-pressed:border-[#f3bca7] aria-pressed:bg-(--tint) aria-pressed:text-(--hot)"
           onClick={()=>{if(key!==source){chooseSource(key);setPreview(undefined);picker([]);showRelease(undefined);fail("")}}}>{key}</Button>)}
       </div>
-      {directory?<div className="flex flex-wrap items-center gap-4 p-4 sm:px-5">
+      {directory?<div className="catalog-source-summary flex flex-wrap items-center gap-3.5 px-(--catalog-pad) py-[15px]">
         <div className="min-w-0 flex-1 basis-80 text-sm leading-relaxed text-slate-600">
-          <a href="https://models.dev/api.json" dir="ltr" target="_blank" rel="noreferrer noopener">models.dev/api.json <ExternalLink size={13}/></a> · USD / 1M
+          <a href="https://models.dev/api.json" dir="ltr" {...newTabProps()}>models.dev/api.json <ExternalLink size={13}/></a> · USD / 1M
           <p className="mt-1">{tr("第三方整理的文本报价。请对照厂商定价页核实单价和适用条件，确认后再导入。")}</p>
           {preview?.readAt&&<p className="mt-1 text-xs">{tr("读取时间")} · <bdi>{timestamp(preview.readAt)} UTC+8</bdi></p>}
         </div>
         <Button type="button" disabled={!ready} onClick={()=>check("preview")}><RefreshCw className={loading?"motion-safe:animate-spin":""}/>{loading?tr("读取中…"):tr("预览报价差异")}</Button>
-      </div>:<form onSubmit={async event=>{
+      </div>:<form className="catalog-source-form" onSubmit={async event=>{
         event.preventDefault()
         if(disabled||!changed)return
         const next=await save<PriceSource>(path,draft,tr("已保存仓库设置"))
@@ -115,7 +118,7 @@ export function PriceRepository({close}:{close:()=>void}){
           <label>{tr("公开仓库")}<Input dir="ltr" value={draft.repository} placeholder="owner/repository" maxLength={140} required={draft.enabled} onChange={e=>setDraft({...draft,repository:e.target.value})}/></label>
           <label>{tr("分支或版本标签")}<Input dir="ltr" value={draft.ref} maxLength={80} required onChange={e=>setDraft({...draft,ref:e.target.value})}/></label>
           <label className="full">{tr("报价文件路径")}<Input dir="ltr" value={draft.path} required maxLength={240} onChange={e=>setDraft({...draft,path:e.target.value})}/></label>
-          <details className="full"><summary>{tr("查看报价文件示例")}</summary><pre dir="ltr">{JSON.stringify(example,null,2)}</pre></details>
+          <details className="full"><summary>{tr("查看报价文件示例")}</summary><pre className="wrap-anywhere whitespace-pre-wrap" dir="ltr">{JSON.stringify(example,null,2)}</pre></details>
         </fieldset>
         <div className="ops-foot">
           <Button type="button" variant="outline" disabled={!ready} onClick={()=>check("release")}><GitBranch/>{loading==="release"?tr("读取中…"):tr("检查新版本")}</Button>
@@ -125,7 +128,7 @@ export function PriceRepository({close}:{close:()=>void}){
       </form>}
       {!directory&&!changed&&release&&<p className="repository-release" role="status">
         {release.newer?tr("发现新版本"):tr("已是最新版本")} · {tr("当前版本")} {release.current}
-        <a href={release.url} rel="noopener noreferrer" target="_blank">GitHub Releases · {release.latest} <ExternalLink size={13}/></a></p>}
+        <a href={release.url} {...newTabProps()}>GitHub Releases · {release.latest} <ExternalLink size={13}/></a></p>}
       {rollback.available&&<div className="ops-foot px-4 sm:px-5" role="status">
         <span>{tr("最近一次批量导入")} · {tr("{{count}} 个型号可撤销",{count:rollback.count})}{rollback.createdAt&&<> · <bdi>{timestamp(rollback.createdAt)} UTC+8</bdi></>}</span>
         <Button type="button" variant="outline" disabled={disabled} onClick={undo}>{loading==="rollback"?tr("正在撤销…"):tr("撤销最近一次导入")}</Button>
@@ -133,9 +136,9 @@ export function PriceRepository({close}:{close:()=>void}){
     </Block>
     {(directory||!changed)&&preview&&<Block title={tr("报价差异")+" · "+source} hint={tr("按请求标识匹配。保留手动报价、较新报价、已暂停的型号和已有发布日期。")}>
       <div className="repository-counts" role="status">
-        {[[tr("待更新"),preview.changes.length],[tr("已保留"),preview.protected],[tr("无变化"),preview.unchanged],[tr("未匹配"),preview.unmatched]].map(([label,n])=><span key={label}>{label} <b>{n}</b></span>)}
+        {[[tr("待更新"),preview.changes.length],[tr("已保留"),preview.protected],[tr("无变化"),preview.unchanged],[tr("未匹配"),preview.unmatched]].map(([label,n])=><span className="grid gap-1 text-[12px] text-(--catalog-muted)" key={label}>{label} <b>{n}</b></span>)}
       </div>
-      <Grid items={preview.changes} terms={row=>row.name+" "+row.quote.alias} onPageItems={rememberVisible}
+      <Grid items={preview.changes} placeholder={tr("搜索型号")} terms={row=>row.name+" "+row.quote.alias} onPageItems={rememberVisible}
         headers={[tr("型号"),tr("官方价格"),tr("参考报价"),tr(directory?"读取日期":"报价日期"),tr("型号发布日期")]}
         filters={<Button variant="outline" onClick={()=>picker(allVisible?selected.filter(id=>!visible.includes(id)):[...new Set([...selected,...visible])].slice(0,500))}
           disabled={busy||!visible.length||!allVisible&&selectionLimitReached}>{allVisible?tr("取消本页选择"):selectionLimitReached?tr("已达到 500 项上限"):tr("选择本页")}</Button>}
@@ -143,7 +146,7 @@ export function PriceRepository({close}:{close:()=>void}){
           <td data-label={tr("型号")}><label className="check-label"><input type="checkbox" checked={selected.includes(model)} disabled={busy||selectionLimitReached&&!selected.includes(model)}
             onChange={e=>picker(e.target.checked?[...selected,model]:selected.filter(id=>id!==model))}/>{name}</label><small>{quote.alias}</small></td>
           <td data-label={tr("官方价格")}>{current?<bdi dir="ltr">{formatRate(current.input)} / {formatRate(current.output)}</bdi>:"—"}</td>
-          <td data-label={tr("参考报价")}><a href={quote.sourceUrl} target="_blank" rel="noreferrer noopener"><bdi dir="ltr">{formatRate(quote.input)} / {formatRate(quote.output)}</bdi> <ExternalLink size={12}/></a><small dir="ltr">{new URL(quote.sourceUrl).hostname}</small></td>
+          <td data-label={tr("参考报价")}><a href={quote.sourceUrl} {...newTabProps()}><bdi dir="ltr">{formatRate(quote.input)} / {formatRate(quote.output)}</bdi> <ExternalLink size={12}/></a><small dir="ltr">{new URL(quote.sourceUrl).hostname}</small></td>
           <td data-label={tr(directory?"读取日期":"报价日期")}><bdi dir="ltr">{quote.asOf}</bdi></td>
           <td data-label={tr("型号发布日期")}><bdi dir="ltr">{quote.releasedOn??"—"}</bdi>{dateOnly&&<small>{tr("仅更新发布日期")}</small>}</td>
         </tr>}/>

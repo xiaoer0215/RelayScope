@@ -8,9 +8,10 @@ import {checkRevision as catalogRevision} from "./verification"
 import {ArrowDown,ArrowUp,ArrowUpRight,ArrowUpDown,BookOpen,ChevronDown,ChevronRight,Clock3,Ellipsis,Layers3,ScanSearch,SlidersHorizontal,Check,X} from "lucide-react"
 import {byId,defaults,families,familiesAt,formatCount,groupCount,models,orders,protocols,providers,sitePath,topics,type Query} from "./data"
 import {catalogResults,monitorPath,paginate,reportResults,reportPath,type ReportRow,type MetricOrder,type SiteMatch} from "./catalog"
-import {monitorRevision,onWebChange,descriptions,overviewFor,percent,snapshot,type Target} from "./health"
+import {hoursPerBucket,monitorRevision,onWebChange,descriptions,overviewFor,percent,periods,snapshot,type Target} from "./health"
 import {subtitle} from "./i18n"
-import {activeLine} from "./config"
+import {activeLine,settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {checkFor,recentChecks,verdicts} from "./verification"
 import {CompactScore,summaryScore} from "./score"
 import {verifyLink} from "./verify"
@@ -143,7 +144,7 @@ function OverviewHeader(){
   return <div role="row" className="bench-line bench-labels">
     <span role="columnheader">{tr("服务商")}</span>
     <span role="columnheader" className="models-brief">{tr("支持模型")}</span>
-    <span role="columnheader" className="trend">{tr("近 24 小时")} {web?tr("连通性"):tr("稳定性")}</span>
+    <span role="columnheader" className="trend">{tr("近")} {tr(periods[r.period])} {web?tr("在线率"):tr("稳定性")}</span>
     <SortHeader metric="rate" label={tr(web?"在线率":"可用率")}/>
     {!web&&<SortHeader metric="verification" label={tr("模型验真")}/>}
     <span role="columnheader" className="after-sales">{tr("售后")}</span>
@@ -202,10 +203,11 @@ function BenchLine({item,position}:{item:SiteMatch,position?:number}){
   const {r,go}=useApp()
   const web=r.target==="web"
   const generation=useSyncExternalStore(onWebChange,()=>monitorRevision)
-  const h=useMemo(()=>overviewFor(p,g,r.target,"day",model),[p,g,r.target,model,r.line,generation])
+  const h=useMemo(()=>overviewFor(p,g,r.target,r.period,model),[p,g,r.target,r.period,model,r.line,generation])
   const check=g&&model?checkFor(p.id,g.id,model.id,activeLine):undefined
-  const path=sitePath(p,g,model)+(g&&web?"&target=web":"")
-  const report=monitorPath(p,g,r.target,"day",-1,model)
+  const range=r.fixedPeriod?r.period:undefined
+  const path=sitePath(p,g,model)+(g&&web?"&target=web":"")+(range?"&period="+range:"")
+  const report=monitorPath(p,g,r.target,range,-1,model)
   const methods=p.commerce?.methods.length?p.commerce.methods:p.publicPaymentMethods??[]
   return <div role="row" className="bench-line bench-item">
     <div className="directory-head contents">
@@ -222,12 +224,12 @@ function BenchLine({item,position}:{item:SiteMatch,position?:number}){
     </div>
     <ModelStack item={item} path={path}/>
     <div role="cell" className="trend">
-      <Timeline key={p.id+r.target+g?.id+model?.id} name={p.name+" "+(web?tr("官网"):g&&model?g.name+" "+model.name:"API")} history={h} onSelect={i=>go("#/"+monitorPath(p,g,r.target,"day",i,model))}/>
+      <Timeline key={p.id+r.target+r.period+g?.id+model?.id} name={p.name+" "+(web?tr("官网"):g&&model?g.name+" "+model.name:"API")} history={h} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
     </div>
-    {!web&&<Link role="cell" to={check?"check/"+check.id:g&&model?verifyLink(p.id,g.id,model.id):"verify?service="+p.id}
+    {!web&&(!check&&isPageHidden("verify",settings.branding.hiddenPages)?<span role="cell" className="verification check-jump empty">—</span>:<Link role="cell" to={check?"check/"+check.id:g&&model?verifyLink(p.id,g.id,model.id):"verify?service="+p.id}
       className={"verification check-jump "+(check?.verdict??"empty")} title={check?tr(verdicts[check.verdict])+" · "+summaryScore(check)+tr(" · 查看验真报告"):g?tr("使用此地址和模型发起个人验真"):tr("填写接入地址和令牌，发起个人验真")}>
       {check?<CompactScore report={check}/>:<><ScanSearch className="verify-icon" size={16} aria-hidden="true"/><span>{tr("去验真")}</span></>}<ChevronRight size={12}/>
-    </Link>}
+    </Link>)}
     <div className="bench-meta contents">
       <AfterSales terms={p.commerce}/>
       <DirectoryPayments methods={methods}/>
@@ -280,8 +282,9 @@ function FurtherReading(){
     }
     return rows
   },[r.line,catalogRevision])
+  const reportsVisible=!isPageHidden("reports",settings.branding.hiddenPages)
   return <section className="further">
-    <article>
+    {reportsVisible&&<article>
       <header><h2>{tr("最新 API 异常")}</h2><Link to="reports?health=down">{tr("全部异常")}<ChevronRight/></Link></header>
       {!alerts.length&&<p className="no-incident">{tr("最近一轮没有异常记录。")}</p>}
       {alerts.map(row=>
@@ -289,14 +292,14 @@ function FurtherReading(){
           <SiteMark p={row.p} size={24}/><b>{row.p.name}</b><span>{row.model.name}</span><span className="status-text down"><i/>{tr(row.record.note)}</span><ChevronRight/>
         </Link>
       )}
-    </article>
-    <article>
-      <header><h2>{tr("接入前须知")}</h2><Link to="guide">{tr("接入指南")}<ChevronRight/></Link></header>
+    </article>}
+    <article className={reportsVisible?undefined:"col-span-full"}>
+      <header><h2>{tr("接入前须知")}</h2><Link newTab to="guide">{tr("接入指南")}<ChevronRight/></Link></header>
       {[
         ["about",tr("官网在线，为什么 API 仍会调用失败？")],
         ["guide/ratio",tr("同一模型有多个分组，倍率怎么看？")],
         ["guide/basics",tr("Claude Code 和 Codex 分别需要什么协议？")]
-      ].map(([to,title])=><Link key={to} to={to}><BookOpen size={16}/>{title}<ChevronRight/></Link>)}
+      ].map(([to,title])=><Link newTab key={to} to={to}><BookOpen size={16}/>{title}<ChevronRight/></Link>)}
     </article>
   </section>
 }
@@ -305,16 +308,17 @@ export function Directory(){
   const {r,patch,go}=useApp()
   const home=r.page==="home"
   const saved=r.page==="saved"
+  const showProviders=!isPageHidden("providers",settings.branding.hiddenPages)
   const {stats,account,accountError,favorites}=useCommunity()
   const generation=useSyncExternalStore(onWebChange,()=>monitorRevision)
   const matches=useMemo(()=>catalogResults(r,saved?favorites:providers,stats,Date.now(),home||r.page==="providers"),[r,saved,favorites,stats,home,generation,catalogRevision])
-  const info=paginate(matches,r.num,r.size)
+  const info=home?paginate(matches,1,30):paginate(matches,r.num,r.size)
   const more=urlFor({...r,page:"providers",num:1,size:50}).slice(2)
   if(saved&&!account&&!accountError)return <section className="wrap page" role="status">{tr("正在读取账号…")}</section>
   if(saved&&!account?.member)return <SignIn next="account/favorites"/>
   if(saved&&!favorites.length)return <section className="wrap page">
     <h1>{tr("我的收藏")}</h1>
-    <NoResults title={tr("还没有收藏服务商")} description={tr("在服务商详情页点击收藏，即可在登录同一账号的设备上查看。")} action={tr("浏览服务商")} reset={()=>go("#/providers")}/>
+    <NoResults title={tr("还没有收藏服务商")} description={tr("在服务商详情页点击收藏，即可在登录同一账号的设备上查看。")} action={showProviders?tr("浏览服务商"):tr("返回首页")} reset={()=>go(showProviders?"#/providers":"#/")}/>
   </section>
   return <>
     {home?<SearchBand/>:<div className="wrap">
@@ -330,9 +334,9 @@ export function Directory(){
           <span className="as-of"><Clock3 size={14}/>{tr(stampLabel())} {snapshot.slice(5).replace("-","/")}</span>
           
           <div className="source-switch" role="group" aria-label={tr("监测对象")}>
-            {(["api","web"] as Target[]).map(k=><button key={k} aria-pressed={r.target===k} onClick={()=>patch({target:k,health:"",metric:"",reverse:false})}>{k==="api"?tr("API 调用"):tr("官网连通")}</button>)}
+            {(["api","web"] as Target[]).map(k=><button key={k} aria-pressed={r.target===k} onClick={()=>patch({target:k,health:"",metric:"",reverse:false})}>{k==="api"?tr("API 调用"):tr("在线率")}</button>)}
           </div>
-          {home?<Link className="to-library" to={more}>{tr("查看全部")}<ArrowUpRight size={15}/></Link>:<PerPage/>}
+          {home?showProviders&&<Link className="to-library" to={more}>{tr("查看全部")}<ArrowUpRight size={15}/></Link>:<PerPage/>}
         </div>
       </header>
       <div className="bench-tools">
@@ -363,16 +367,18 @@ export function Directory(){
       </div>
       <ModelOptions/>
       <ActiveFilters/>
-      <span className="mobile-period">{tr("近 24 小时 · 每格 1 小时")}</span>
+      <span className="mobile-period">{tr("近")} {tr(periods[r.period])} · {tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})}</span>
       {info.total>0?<><div data-directory="services" className={"bench-table "+r.target} role="table" aria-label={tr("服务商表现")}>
         <OverviewHeader/>
         {info.rows.map((item,i)=><BenchLine key={item.p.id} item={item} position={!saved&&!r.reverse&&(r.metric||r.order==="default"||r.order==="heat")?info.first+i+1:undefined}/>)}
       </div>
       <div className="bench-tip">
         {r.target==="web"?<WebsiteLegend/>:<Legend/>}
-        <p>{r.target==="web"?tr("每格 1 小时，点击查看明细。")+websiteRateNote:tr("结果仅对应当前采样的分组和模型，点击时间格查看详情。")}<Link to="about">{tr("评测方法")}</Link></p>
+        <p>{tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})} · {r.target==="web"?websiteRateNote:tr("结果仅对应当前采样的分组和模型，点击时间格查看详情。")}<Link newTab to="about">{tr("评测方法")}</Link></p>
       </div>
-      <Pager info={info}/>
+      {home?<div className="directory-limit"><span>{tr("首页仅展示近期 30 条记录")}</span>
+        {showProviders&&<Link to={more}>{tr("查看全部")}<ArrowUpRight size={14}/></Link>}
+      </div>:<Pager info={info}/>}
       </>:<NoResults reset={()=>patch(reset)}/>}
       {home&&<><NewArrivals/><PelicanGallery/><FurtherReading/></>}
     </section>

@@ -9,7 +9,8 @@ import {authSettings,openAuthData,sealAuthData,type AuthSettings} from "./auth-s
 import {createCard} from "./community-v2.ts"
 import {welcomeMember} from "./notifications.ts"
 import {requirePolicyAcceptance} from "./member-policies.ts"
-import {beginLink,completeLink,registerLoginConnections} from "./oauth-links.ts"
+import {beginLink,completeLink,confirmLinkedIdentity,registerLoginConnections} from "./oauth-links.ts"
+import {requireVisiblePage} from "./page-visibility.ts"
 import type {Database} from "./database.ts"
 import {recordChange} from "./repository.ts"
 import {AppError} from "./validation.ts"
@@ -17,12 +18,12 @@ import {AppError} from "./validation.ts"
 const social=z.enum(identityProviders)
 const common={provider:social,language:z.string().max(10).default(defaultLanguage)}
 const start=z.union([
-  z.object({...common,next:z.string().max(400).default("account"),policiesAccepted:z.boolean().optional()}).strict(),
-  z.object({...common,intent:z.literal("link"),expectedMember:z.uuid()}).strict()
+  z.object({...common,entry:z.literal("register").optional(),next:z.string().max(400).default("account"),policiesAccepted:z.boolean().optional()}).strict(),
+  z.object({...common,intent:z.enum(["link","confirm"]),expectedMember:z.uuid()}).strict()
 ])
 const finish=z.object({provider:social,query:z.string().min(1).max(4096)}).strict()
 const savedFlow=z.object({revision:z.number(),verifier:z.string(),state:z.string(),nonce:z.string().optional(),next:z.string(),
-  link:z.object({memberId:z.uuid(),epoch:z.number().int()}).optional(),policiesAccepted:z.literal(true).optional()}).strict()
+  confirm:z.literal(true).optional(),link:z.object({memberId:z.uuid(),epoch:z.number().int()}).optional(),policiesAccepted:z.literal(true).optional()}).strict()
 const metadata={
   github:{issuer:"https://github.com",authorization_endpoint:"https://github.com/login/oauth/authorize",
     token_endpoint:"https://github.com/login/oauth/access_token"},
@@ -126,8 +127,9 @@ export function registerSocialLogin(app:FastifyInstance,db:Database,env:NodeJS.P
     const local=/^(?:account|site|submit|offers|verify)(?:[/?][A-Za-z0-9_.=&?/-]*)?$/.test(next)?next:"account"
     const key=digest(req.session.sessionId)
     await db.transaction(async tx=>{
-      const link="intent" in input?await beginLink(tx,req,provider,input.expectedMember):undefined
-      const sealed=sealAuthData(env,"oauth/"+key,{revision:settings.revision,verifier,state,nonce,link,
+      const confirm="intent" in input&&input.intent==="confirm"
+      const link=!("intent" in input)?undefined:confirm?await confirmLinkedIdentity(tx,req,provider,input.expectedMember):await beginLink(tx,req,provider,input.expectedMember)
+      const sealed=sealAuthData(env,"oauth/"+key,{revision:settings.revision,verifier,state,nonce,link,...(confirm?{confirm:true}:{}),
         ...("next" in input?{policiesAccepted:true}:{}),next:publicPath(local,isLanguage(language)?language:defaultLanguage)})
       await tx.run("DELETE FROM oauth_flows WHERE session_hash=?",[key])
       await tx.run("INSERT INTO oauth_flows(session_hash,state_hash,provider,sealed,expires_at) VALUES(?,?,?,?,?)",[key,digest(state),provider,sealed,Date.now()+600000])
@@ -154,7 +156,8 @@ export function registerSocialLogin(app:FastifyInstance,db:Database,env:NodeJS.P
       return entry
     })
     const flow=savedFlow.parse(openAuthData(env,"oauth/"+key,row.sealed))
-    if(!flow.link)requirePolicyAcceptance(flow.policiesAccepted)
+    if(flow.link)await requireVisiblePage(db,"account/security")
+    else requirePolicyAcceptance(flow.policiesAccepted)
     try{
       if(params.has("error")||params.getAll("code").length!==1||!params.get("code"))throw invalid()
       if(flow.link&&(flow.link.memberId!==req.session.memberId||flow.link.epoch!==req.session.memberEpoch))throw invalid()
@@ -166,6 +169,17 @@ export function registerSocialLogin(app:FastifyInstance,db:Database,env:NodeJS.P
       let subject:string
       try{subject=await verifiedSubject(provider,client,url,flow)}
       catch{throw invalid()}
+      if(flow.link&&flow.confirm){
+        const {memberId,epoch}=flow.link
+        await db.transaction(async tx=>{
+          const {revision}=await authSettings(tx,env,true)
+          if(revision!==flow.revision)throw invalid()
+          await confirmLinkedIdentity(tx,req,provider,memberId,{epoch,subject})
+        })
+        req.session.memberSignedAt=Date.now()
+        req.session.socialSignedAt=req.session.memberSignedAt
+        return {next:flow.next+"?oauth=confirmed"}
+      }
       if(flow.link){
         await completeLink(db,req,provider,subject,flow.revision,flow.link)
         return {next:flow.next+"?oauth=linked"}

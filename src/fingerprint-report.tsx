@@ -1,6 +1,6 @@
 import {replayLabels} from "./chanshui-replay"
 import {CheckCircle2,CircleHelp,Fingerprint,Info} from "lucide-react"
-import {tr,language,localizedBankLabel} from "./i18n"
+import {newTabProps,tr,language,localizedBankLabel} from "./i18n"
 import {useContext} from "react"
 import {Link,Scope} from "./state"
 import {publicPath} from "./public-paths"
@@ -8,6 +8,7 @@ import {numericThresholds,type NumericEvidence} from "./fingerprint-types"
 import {Duration,StageStatus} from "./verification-progress"
 
 import {problemName} from "./report-findings"
+import {scoreTone,targetTone} from "./report-rating"
 import {formatWeight as weight} from "./identity-samples"
 export function FingerprintReport({value:n}:{value:NumericEvidence}){
   const navigation=useContext(Scope)
@@ -38,7 +39,7 @@ export function FingerprintReport({value:n}:{value:NumericEvidence}){
       <div><span>{tr("本次有效样本")}</span><b dir="ltr">{n.usedSamples}<small> / {n.adaptive?.limit??n.samples.length}</small></b>
         {n.adaptive&&<small>{tr("采样请求")} <bdi dir="ltr">{n.samples.length} / {n.adaptive.limit}</bdi></small>}
       </div>
-      <div><span>{tr("目标参考权重")}</span><b>{n.claimedReferences.length&&n.usedSamples>0?weight(n.targetWeight):"—"}</b></div>
+      <div><span>{tr("目标参考权重")}</span><b dir="ltr" data-weight-tone={targetTone(n)}>{n.claimedReferences.length&&n.usedSamples>0?weight(n.targetWeight):"—"}</b></div>
       <div><span>{tr(n.method==="chanshui"?"家族匹配权重":"跨样本一致率")}</span><b>{n.method==="chanshui"?n.usedSamples&&n.familyWeight!==undefined?weight(n.familyWeight):"—":gates.agreement.value===null?"—":weight(n.agreement)}</b></div>
       <div><span>{tr("目标参考样本")}</span><b>{n.referenceSamples?.toLocaleString(language)??"—"}</b>
         {n.referenceNumbers!==undefined&&<small>{tr("{{count}} 个有效数值",{count:n.referenceNumbers.toLocaleString(language)})}</small>}
@@ -69,7 +70,7 @@ export function FingerprintReport({value:n}:{value:NumericEvidence}){
       <div className="candidate-heading"><b>{tr(n.usedSamples===1?"单组候选，仅供观察":"参考型号匹配")}</b><span>{tr("库内相对权重")}</span></div>
       {candidates.map(candidate=><div className="candidate-row" key={candidate.id} data-claimed={candidate.claimed}>
         <div><b dir="ltr">{candidate.label}</b>{candidate.claimed&&<span>{tr("目标参考")}</span>}</div>
-        <span className={"candidate-track is-"+(candidate.claimed?"green":n.state==="mismatch"&&candidate.id===n.candidates[0].id&&!n.familyAgreement?"red":"orange")}><i style={{width:Math.max(0,Math.min(100,candidate.weight*100))+"%"}}/></span>
+        <span className={"candidate-track is-"+(candidate.claimed?scoreTone(candidate.weight*100):n.state==="mismatch"&&candidate.id===n.candidates[0].id&&!n.familyAgreement?"red":"orange")}><i style={{width:Math.max(0,Math.min(100,candidate.weight*100))+"%"}}/></span>
         <strong>{n.usedSamples?weight(candidate.weight):"—"}</strong>
       </div>)}
     </div>}
@@ -106,8 +107,8 @@ export function FingerprintReport({value:n}:{value:NumericEvidence}){
       </table></div>
     </details>
     <div className="reference-source">
-      {navigation?<Link to={library}>{tr("查看当前样本库")}</Link>:
-        <a href={publicPath(library,language)} target="_blank" rel="noopener noreferrer">{tr("查看当前样本库")}</a>}
+      {navigation?<Link newTab to={library}>{tr("查看当前样本库")}</Link>:
+        <a href={publicPath(library,language)} {...newTabProps()}>{tr("查看当前样本库")}</a>}
       <span>{tr("库内参考型号")} {n.modelCount}</span><code>{n.sourceCommit.slice(0,12)}</code><span>{tr("本报告使用固定基线快照")}</span></div>
   </section>
 }

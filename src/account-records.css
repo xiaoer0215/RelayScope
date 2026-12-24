@@ -1,0 +1,137 @@
+/* Account lists have their own width when the desktop menu is present. */
+.account-page .member-body{--record-pad:clamp(15px,2vw,22px)}
+.member-body:is([data-account=wallet],[data-account=favorites],[data-account=verifications],[data-account=listings],[data-account=reviews]){container:account-records / inline-size}
+.member-body .member-panel:has(> :is(.records-toolbar,.member-reports,.records-empty))>header{padding:18px var(--record-pad) 0;border:0;align-items:baseline;flex-wrap:wrap}
+.member-body .member-panel:has(> :is(.records-toolbar,.member-reports))>header>div:first-child{flex:1 1 240px;min-width:0}
+.member-body .member-panel:has(> :is(.records-toolbar,.member-reports))>header h2{font-size:16px;font-weight:600}
+.records-toolbar,.records-search,.record-switch,.wallet-order,.saved-sites>div>a,.saved-sites footer{display:flex;align-items:center;min-width:0}
+.records-toolbar{flex-wrap:wrap;gap:10px 12px;padding:14px var(--record-pad);border-bottom:1px solid #edf1f5}
+.records-toolbar>span{margin-inline-start:auto;font-size:12px;font-variant-numeric:tabular-nums;color:#65768c}
+.records-toolbar [data-slot=native-select-wrapper],.records-toolbar select{min-width:0;max-width:100%}
+.records-toolbar select{min-height:36px}
+.records-search{gap:9px;border:1px solid #dce3ec;border-radius:.3rem;padding-inline:11px;height:36px;flex:1 1 200px;max-width:350px;color:#798ba3;background:#fff}
+.records-search svg{flex-shrink:0}
+.account-page .records-search input[data-slot=input]{min-width:0;padding:0;height:32px;border:none;border-radius:0;outline:0;box-shadow:none;font-size:13px;background:transparent;color:var(--ink)}
+.records-search input::placeholder{color:#7a899e}
+.records-empty{display:grid;justify-items:center;gap:9px;line-height:1.7;padding:clamp(38px,6vw,74px) var(--record-pad);font-size:13px;text-align:center;color:#64758a}
+.records-empty :is(b,strong){font-size:15px;color:#25364e;font-weight:580}
+.records-empty>svg{color:#8799af}
+.records-empty>button{margin-top:5px}
+.saved-sites{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,275px),1fr));gap:12px;padding:var(--record-pad)}
+.saved-sites>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px;border:1px solid #e2e8ee;border-radius:.3rem}
+.saved-sites>div:hover{border-color:#d3ddea}
+.saved-sites>div>a{gap:10px}
+.saved-sites>div>a>span:last-child{min-width:0;display:grid;gap:2px;font-size:14px;font-weight:600}
+.saved-sites>div>a small{direction:ltr;font-size:12px;color:var(--soft);font-weight:400}
+.saved-sites>div>a bdi{overflow-wrap:anywhere}
+.saved-sites footer{grid-column:1/-1;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--soft);padding-top:10px;border-top:1px solid #edf1f5}
+.saved-sites footer a{margin-inline-start:auto;font-size:12px}
+.account-page .member-body .activation-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));align-items:end;gap:16px}
+.activation-fields>button{grid-column:1/-1;justify-self:end}
+.wallet-main,.wallet-actions{display:grid;min-width:0;gap:16px}
+.wallet-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wallet-actions>.member-panel{display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.wallet-actions>.member-panel>header{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:18px var(--record-pad) 0;border:0;gap:8px}
+.wallet-actions>.member-panel>header>div{display:contents}
+.wallet-actions>.member-panel>header h2{font-size:14px;color:#52627a;font-weight:550}
+.wallet-actions>.member-panel>header strong{font-size:23px;font-weight:630;line-height:1.3;direction:ltr;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.wallet-actions>.member-panel>header p{grid-row:2;grid-column:1/-1;line-height:1.6;margin:0}
+.wallet-actions>.member-panel .inline-member{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:17px var(--record-pad) 20px}
+.wallet-actions .inline-member label{flex:1 1 126px;min-width:0;display:grid;gap:6px;font-size:12px;color:#61718a}
+.wallet-actions .inline-member input[data-slot=input]{width:100%;min-width:0;height:36px;font-variant-numeric:tabular-nums}
+.wallet-actions .inline-member button[data-slot=button]{white-space:normal;min-height:36px;height:auto;flex-shrink:1}
+.wallet-main>.member-panel>header{flex-wrap:wrap}
+.wallet-main>.member-panel:has(>.records-toolbar)>header{display:flex;align-items:center;padding-bottom:13px;border-bottom:1px solid #edf1f5}
+.wallet-main>.member-panel>header>div:first-child{flex:1 1 auto}
+.wallet-main>.member-panel>header>.record-switch{flex:0 1 auto}
+.record-switch{flex-wrap:wrap;gap:3px;background:#f2f5f9;padding:3px;border-radius:.35rem;max-width:100%}
+.record-switch button{padding:5px 12px;min-height:30px;font-size:12.5px;line-height:1.5;font-weight:500;color:#566881;border-radius:.26rem;overflow-wrap:anywhere}
+.record-switch button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #233f6418;color:var(--ink)}
+.record-switch button:hover{color:var(--hot)}
+.wallet-main .records-toolbar:has(.record-switch){padding-block:10px}
+.wallet-main .records-toolbar .record-switch{background:transparent;padding:0}
+.wallet-main .records-toolbar .record-switch button[aria-pressed=true]{background:#fff1eb;color:#ad4219;box-shadow:none}
+.wallet-list{padding-inline:var(--record-pad);margin:0;list-style:none}
+.wallet-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 18px;font-size:13px;line-height:1.5;padding-block:14px}
+.wallet-list li+li{border-top:1px solid #edf1f5}
+.wallet-list li>div{min-width:0;display:grid;gap:3px}
+.wallet-list li>div:first-child>:last-child{font-size:12px;color:#697b92;font-variant-numeric:tabular-nums}
+.wallet-list .wallet-change{justify-items:end;gap:4px;font-size:14px;font-weight:580;font-variant-numeric:tabular-nums}
+.wallet-change [data-income=true]{color:#167754}
+.wallet-order{gap:8px;flex-wrap:wrap;font-size:12px;font-weight:550}
+.wallet-order bdi{overflow-wrap:anywhere}
+.wallet-order .copy-control{flex:none}
+.wallet-order .copy-control button{height:28px;width:28px}
+.wallet-change .member-record-state{font-weight:480}
+.member-record-state[data-stage=paid]{color:#166950;background:#ebf8f2}
+.member-record-state[data-stage=pending]{color:#945512;background:#fff4e7}
+.account-review-list .personal-review-record{display:grid;grid-template-columns:minmax(165px,24%) minmax(0,1fr) auto;align-items:start;gap:9px 18px;padding:18px var(--record-pad)}
+.account-review-list .personal-review-record>header{display:grid;grid-column:1;grid-row:1/4;justify-content:stretch;justify-items:start;min-width:0}
+.account-review-list .personal-review-record>header>a{width:100%}
+.account-review-list .personal-review-record>header .member-record-state{margin-inline-start:38px}
+.account-review-list .personal-review-record>footer{grid-column:3;grid-row:1/3;flex-direction:column;align-items:flex-end;gap:8px;border:0}
+.account-review-list .personal-review-record>:is(p,.personal-review-meta,.review-photos){grid-column:2}
+.account-review-list .personal-review-record>:is(p,footer,.personal-review-meta){margin:0;padding:0}
+.account-review-list .personal-review-record>p{white-space:pre-line}
+.account-review-list .personal-review-record>footer a{font-size:12.5px}
+.member-body .application-list :is(th,td){text-align:start;white-space:normal;overflow-wrap:anywhere}
+.application-list .member-record-actions a{display:inline-flex;align-items:center;min-height:30px}
+.application-list td:first-child{width:38%}
+.application-list td:nth-child(2){font-variant-numeric:tabular-nums}
+.member-reports .report-owner-row .read-link{min-height:32px}
+.member-reports .report-owner-row .public-report-entry:focus-visible{outline-offset:-3px}
+.member-reports .report-owner-row .report-open{color:#ba431a}
+.member-reports .report-outcome .verdict{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@container account-records (max-width:760px){
+ .wallet-actions{grid-template-columns:minmax(0,1fr)}
+ .wallet-actions>.member-panel>header{padding-block-start:14px}
+ .wallet-actions>.member-panel .inline-member{margin-block:12px 15px}
+ .account-review-list .personal-review-record{grid-template-columns:minmax(0,1fr);gap:11px}
+ .account-review-list .personal-review-record>header{display:flex;grid-area:auto;justify-content:space-between;align-items:center;gap:8px}
+ .account-review-list .personal-review-record>header .member-record-state{margin:0}
+ .account-review-list .personal-review-record>:is(p,.personal-review-meta,.review-photos){grid-column:1}
+ .account-review-list .personal-review-record>footer{grid-area:auto;flex-direction:row-reverse;align-items:center;justify-content:space-between}
+ .application-list td:first-child{width:auto}
+ .member-reports .report-owner-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+ .member-reports .report-owner-row .public-report-entry{display:contents}
+ .member-reports .report-owner-row .report-provider{grid-column:1;grid-row:1}
+ .member-reports .report-owner-row .report-model{grid-column:1/-1;grid-row:2}
+ .member-reports .report-owner-row .report-outcome{grid-column:1/-1;grid-row:3}
+ .member-reports .report-owner-row .report-open{grid-column:2;grid-row:4;justify-self:end;white-space:normal}
+ .member-reports .report-owner-row time{grid-column:1;grid-row:4}
+ .member-reports .report-owner-row>:last-child{grid-column:2;grid-row:1}
+ .member-reports .report-owner-row:has(a:focus-visible){outline:2px solid var(--hot);outline-offset:-2px}
+}
+@container account-records (max-width:520px){
+ .records-toolbar{gap:9px;padding-block:12px}
+ .records-search{flex-basis:100%;max-width:none}
+ .member-body .member-panel:has(> :is(.records-toolbar,.member-reports))>header{gap:8px 12px}
+ .member-body .member-panel:has(> :is(.records-toolbar,.member-reports))>header>div:first-child{flex:1 1 155px}
+ .member-body .member-panel>header p{text-wrap:balance}
+ .member-body .wallet-main .member-panel>header>.record-switch{flex:0 1 auto}
+ .wallet-list li{gap:8px}
+ .wallet-change .member-record-state{white-space:normal}
+ .wallet-order{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px}
+ .wallet-order bdi{grid-column:1;grid-row:2}
+ .wallet-order .copy-control{grid-column:2;grid-row:2}
+ .wallet-list li:has(.wallet-order){grid-template-columns:minmax(0,1fr)}
+ .wallet-list li:has(.wallet-order) .wallet-change{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+ .member-body .application-list tbody tr{grid-template-columns:minmax(0,1fr) minmax(0,35%);gap:7px 12px}
+ .application-list .member-record-actions{gap:2px}
+ .member-body .application-list td:nth-child(4){justify-self:end}
+ .member-body .application-list td:last-child:has(.member-record-actions:empty){display:none}
+ .member-body .application-list tr:has(.member-record-actions:empty) td:first-child{grid-row:1/3}
+ .member-body .application-list tr:has(.member-record-actions:empty) td:nth-child(2){grid-column:1/-1;grid-row:3}
+ .member-body .application-list .member-record-actions{display:flex;justify-content:flex-end;gap:6px 12px}
+ .member-body .application-list tr:has(.member-record-actions a) td:last-child{grid-column:1/-1;grid-row:3}
+ .member-body .application-list tr:has(.member-record-actions a) td:nth-child(2){grid-row:2}
+ .member-body .application-list tr:has(.member-record-actions a) td:first-child{grid-row:1}
+ .member-body .application-list tr:has(.member-record-actions a){gap:6px 10px}
+ .wallet-main,.wallet-actions{gap:12px}
+}
+@media(max-width:830px){
+ .account-page .member-body{--record-pad:14px}
+ .account-page .account-heading:has(.merchant-badge){margin:0}
+ .account-page .account-heading .merchant-badge{display:none}
+ .account-page .activation-fields>button{justify-self:stretch}
+}

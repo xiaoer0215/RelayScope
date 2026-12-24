@@ -1,21 +1,22 @@
+import {publicAnnouncement,recentAnnouncements} from "./announcements.ts"
 import {recordRating,memberRatings} from "./heat.ts"
 import {recordLowRating} from "./community-v2.ts"
 import {recordReviewRelationship} from "./review-peers.ts"
 import {enterpriseCase} from "./company.ts"
 import {ownProfile} from "./profiles.ts"
-import {listReviews,prepareReviewImages,publicReviewPage,saveReviewImages} from "./review-content.ts"
+import {listReviews,prepareReviewImages,publicReviewPage,receivedReviews,saveReviewImages} from "./review-content.ts"
 import {imageData,singleImageBody} from "./member-media.ts"
 import {closeAppeals} from "./appeals.ts"
 import {safeContent,visibleText} from "./text.ts"
 import {hasReviewContent,reviewContentMessage} from "../src/review-policy.ts"
-import {createHmac,randomUUID} from "node:crypto"
+import {randomUUID} from "node:crypto"
 import type {FastifyInstance,FastifyRequest} from "fastify"
 import {z} from "zod"
 import {operator,rate} from "./auth.ts"
 import {AppError,hostname,serviceId} from "./validation.ts"
 import {merchantDomain,merchantName,validMerchantName} from "../src/merchant-profile.ts"
 import {dateOf,recordChange} from "./repository.ts"
-import {secret,type Database,type Executor} from "./database.ts"
+import type {Database,Executor} from "./database.ts"
 import type {BusinessProfile,Member,Listing,Entry,AccountData,Claim,Order,SavedProvider} from "../src/community.ts"
 import {markMessagesRead,memberMessages,messageSummary,notifyMember} from "./notifications.ts"
 import {revokeServiceGrants} from "./probe/consent.ts"
@@ -91,6 +92,10 @@ export function registerMembers(app:FastifyInstance,db:Database,env:NodeJS.Proce
     const {member_id:member}=await requireMember(db,req)
     return {member,favorites:await memberFavorites(db,member),...await messageSummary(db,member)}
   })
+  app.get("/api/v1/account/site-reviews",async req=>db.transaction(async tx=>{
+    const {member_id:id,epoch}=await requireMember(tx,req)
+    return receivedReviews(tx,{id,epoch})
+  }))
   app.post("/api/v1/account/favorites",{...guard,config:rate(60)},async req=>{
     const {service,domain,saved,expectedMember}=favoriteInput.parse(req.body)
     return db.transaction(async tx=>{
@@ -111,7 +116,13 @@ export function registerMembers(app:FastifyInstance,db:Database,env:NodeJS.Proce
       return {saved}
     })
   })
-  app.get("/api/v1/announcements",async()=>db.rows("SELECT p.message_id AS id,p.title,p.body,p.created_at AS createdAt,COALESCE(a.top_bar,0) AS topBar,COALESCE(a.popup,0) AS popup FROM platform_messages p LEFT JOIN announcement_placement a ON a.message_id=p.message_id WHERE p.kind='announcement' AND p.member_id IS NULL AND p.published_at IS NOT NULL ORDER BY p.created_at DESC,p.message_id LIMIT 50"))
+  app.get("/api/v1/announcements",async()=>recentAnnouncements(db))
+  app.get<{Params:{id:string}}>("/api/v1/announcements/:id",async(req,reply)=>{
+    reply.header("Cache-Control","no-store")
+    const notice=await publicAnnouncement(db,req.params.id)
+    if(!notice)throw new AppError(404,"找不到该页面或接口")
+    return notice
+  })
   app.get("/api/v1/ops/messages",async req=>{
     operator(req)
     return db.rows("SELECT p.message_id AS id,p.member_id AS member,p.kind,p.title,p.body,p.created_at AS createdAt,p.published_at AS publishedAt,m.handle AS recipient,COALESCE(a.top_bar,0) AS topBar,COALESCE(a.popup,0) AS popup FROM platform_messages p LEFT JOIN announcement_placement a ON a.message_id=p.message_id LEFT JOIN members m ON m.member_id=p.member_id WHERE NOT EXISTS (SELECT 1 FROM message_targets n WHERE n.message_id=p.message_id) AND NOT EXISTS (SELECT 1 FROM support_tickets t WHERE t.reply_id=p.message_id) ORDER BY p.created_at DESC,p.message_id LIMIT 100")
@@ -224,25 +235,8 @@ export function registerMembers(app:FastifyInstance,db:Database,env:NodeJS.Proce
         "SELECT s.active,s.domain,s.profile,c.member_id AS owner FROM services s LEFT JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain"+
         " LEFT JOIN service_claims c ON c.claim_id=o.claim_id AND c.member_id=o.member_id AND c.stage='approved' AND c.proof<>'demo-only' WHERE s.service_id=?",[input.service])
       if(!service?.active)throw new AppError(404,"未找到已发布的服务商")
-      const identitySecret=secret(env,"VISIT_SECRET")||secret(env,"SESSION_SECRET")
-      const identityParts=[
-        ["ip",req.ip?createHmac("sha256",identitySecret).update("review/ip/"+req.ip.replace(/^::ffff:/,"")).digest("hex"):""],
-        ["device",req.cookies?.rs_device&&/^[0-9a-f]{48}$/.test(req.cookies.rs_device)?createHmac("sha256",identitySecret).update("review/device/"+req.cookies.rs_device).digest("hex"):""],
-        ["environment",input.environment?createHmac("sha256",identitySecret).update("review/environment/"+input.environment).digest("hex"):""]
-      ] as const
-      const identities=identityParts.filter(([,signature])=>!!signature)
-      const signatures=identities.map(([,signature])=>signature)
-      const existing=signatures.length?await tx.rows<{signature_hash:string,member_id:string,merchant_flag:number}>("SELECT signature_hash,member_id,merchant_flag FROM review_identity_keys WHERE signature_hash IN ("+signatures.map(()=>"?").join(",")+")",signatures):[]
-      for(const row of existing){
-        if(row.member_id===id)continue
-        // Older versions reserved keys on opening a dashboard, even before a review.
-        if(!row.merchant_flag||(await tx.rows("SELECT 1 FROM service_reviews WHERE member_id=? LIMIT 1",[row.member_id])).length)
-          throw new AppError(403,"同一 IP、设备或环境已关联其他评价账号，禁止重复评价。")
-        await tx.run("UPDATE review_identity_keys SET member_id=?,merchant_flag=0 WHERE signature_hash=? AND member_id=?",[id,row.signature_hash,row.member_id])
-      }
-      for(const [kind,signature] of identities){
-        if(!existing.some(row=>row.signature_hash===signature))await tx.run("INSERT INTO review_identity_keys(signature_hash,member_id,identity_type,merchant_flag,created_at) VALUES(?,?,?,?,?)",[signature,id,kind,0,Date.now()])
-      }
+      // Shared networks and devices are not evidence that different accounts are the same author.
+      // Authentication, content checks, rate limits and frozen owner/peer relationships still apply.
       const reviewId=randomUUID(),now=Date.now()
       await tx.run("INSERT INTO service_reviews(review_id,member_id,service_id,stars,body,stage,updated_at) VALUES(?,?,?,?,?,'approved',?)",[reviewId,id,input.service,input.stars,input.body,now])
       await saveReviewImages(tx,reviewId,now,images)

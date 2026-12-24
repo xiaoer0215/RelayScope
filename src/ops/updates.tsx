@@ -1,7 +1,8 @@
+import {useConfirm} from "../ui/confirm"
 import {useCallback,useEffect,useState} from "react"
 import {ArrowUpRight,CloudDownload,RefreshCw} from "lucide-react"
 import {get,messageFor,post,timestamp} from "../api"
-import {tr} from "../i18n"
+import {newTabProps,tr} from "../i18n"
 import {Button} from "../ui/button"
 import {applicationRepository,type ApplicationRelease,type UpdateStatus} from "../version"
 import {Block,useOps} from "./context"
@@ -14,6 +15,7 @@ const states:Record<UpdateStatus["state"],string>={
 }
 
 export function ApplicationUpdates(){
+  const confirmAction=useConfirm()
   const {data,busy}=useOps()
   const [status,setStatus]=useState<UpdateStatus>()
   const [release,setRelease]=useState<ApplicationRelease>()
@@ -61,7 +63,7 @@ export function ApplicationUpdates(){
   const install=async()=>{
     if(disabled||!connected||!release?.newer)return
     const {version,commit}=release
-    if(!window.confirm(tr("安装 v{{version}} 并重启应用？服务会短暂中断。",{version})))return
+    if(!await confirmAction(tr("安装 v{{version}} 并重启应用？服务会短暂中断。",{version})))return
     setPending("apply")
     setError("")
     setRelease(undefined)
@@ -70,7 +72,7 @@ export function ApplicationUpdates(){
     finally{setPending(undefined)}
   }
   const installed=status?.state==="succeeded"&&status.version&&status.version.localeCompare(data.version,"en",{numeric:true})>0
-  return <div className="ops-form application-updates">
+  return <div className="ops-form application-updates grid min-w-0 content-start gap-(--work-gap)">
     <Block title="RelayScope" action={<Button variant="outline" disabled={disabled} onClick={check}>
       <RefreshCw size={15} className={pending==="check"?"animate-spin":""}/>{tr("检查新版本")}
     </Button>}>
@@ -81,9 +83,9 @@ export function ApplicationUpdates(){
         <div><dt>{tr("更新服务")}</dt><dd>{status?states[status.state]:"—"}</dd></div>
       </dl>
       <div className="ops-inline flex flex-wrap items-center gap-4">
-        <a className="read-link" href={repository+"/releases"+(release?"/tag/v"+release.version:"")} target="_blank" rel="noreferrer">{tr("发布说明")}<ArrowUpRight size={14}/></a>
-        <a className="read-link" href={repository+"/blob/master/docs/ubuntu-update.md"} target="_blank" rel="noreferrer">Ubuntu · {tr("部署指南")}<ArrowUpRight size={14}/></a>
-        {release&&<a href={repository+"/commit/"+release.commit} target="_blank" rel="noreferrer" className="font-mono text-xs">{release.commit.slice(0,10)}</a>}
+        <a className="read-link" href={repository+"/releases"+(release?"/tag/v"+release.version:"")} {...newTabProps()}>{tr("发布说明")}<ArrowUpRight size={14}/></a>
+        <a className="read-link" href={repository+"/blob/master/docs/ubuntu-update.md"} {...newTabProps()}>Ubuntu · {tr("部署指南")}<ArrowUpRight size={14}/></a>
+        {release&&<a href={repository+"/commit/"+release.commit} {...newTabProps()} className="font-mono text-xs">{release.commit.slice(0,10)}</a>}
       </div>
       {status?.version&&<p className="ops-inline text-sm" role="status">{states[status.state]} · <bdi>v{status.version}</bdi>
         {status.updatedAt&&<> · <bdi>{timestamp(status.updatedAt)} UTC+8</bdi></>}

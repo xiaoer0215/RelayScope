@@ -1,8 +1,8 @@
 import {useEffect,useState} from "react"
 
 // Follow deep links and history without collapsing other sections the user opened.
-export function useNavGroups(active:string,section:string){
-  const [open,setOpen]=useState(()=>new Set([active]))
+export function useNavGroups(active:string,section:string,expand?:string[]){
+  const [open,setOpen]=useState(()=>new Set([...(expand??[]),active]))
   useEffect(()=>{
     setOpen(previous=>previous.has(active)?previous:new Set([...previous,active]))
   },[active,section])

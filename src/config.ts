@@ -5,8 +5,8 @@ export type Weights={availability:number,verification:number,coverage:number,min
 export const defaultBranding={
   name:"RelayScope",subtitle:"AI API 服务评测与选型",
   keywords:"AI API,模型验真,服务商,分组倍率,可用性",
-  description:"查看 AI API 服务商的模型覆盖、分组倍率、官网连通性与验真报告，查找适合你的模型接口。",
-  indexable:true,sitemap:true,defaultTarget:"api" as Target,revision:1
+  description:"查看 AI API 服务商的模型覆盖、分组倍率、在线率与验真报告，查找适合你的模型接口。",
+  indexable:true,sitemap:true,defaultTarget:"api" as Target,revision:1,hiddenPages:[] as string[]
 }
 export type Branding=typeof defaultBranding
 export type PlatformConfig={lines:Line[],weights:Weights,branding:Branding}

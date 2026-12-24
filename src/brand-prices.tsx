@@ -14,6 +14,9 @@ import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
 import {Link} from "./state"
 import {verifyLink} from "./verify"
+import {useWebsitePaused} from "./web-status"
+import {settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 
 const percent=new Intl.NumberFormat(language,{maximumFractionDigits:2,style:"percent"})
 function Difference({value}:{value?:number}){
@@ -33,6 +36,8 @@ export function PriceDifference({model,ratio}:{model?:Model,ratio:number|null}){
 }
 
 export function BrandPrices({p}:{p:Provider}){
+  const paused=useWebsitePaused(p)
+  const canVerify=!isPageHidden("verify",settings.branding.hiddenPages)
   const [brand,setBrand]=useState(""),[group,setGroup]=useState(""),[query,setQuery]=useState("")
   const {view}=usePrices()
   const {currency}=view
@@ -82,7 +87,7 @@ export function BrandPrices({p}:{p:Provider}){
         <p>{tr("Claude 只比较同档倍率，分为 0.01–0.5×、0.7–1×、1.1–1.5×、1.6–3×。其他倍率不参与市场比价。")} {tr("GPT 等其他型号不分倍率档，直接比较同一型号的报价。")}</p>
         <p>{tr("每条报价与同行中位价比较，汇总取各条价差百分比的中位数。同行家数去重，筛选后重新统计。")}</p>
       </details>
-      <Link className="read-link" to="positions">{tr("展示口径")}<ChevronRight size={14}/></Link>
+      <Link newTab className="read-link" to="positions">{tr("展示口径")}<ChevronRight size={14}/></Link>
     </div>
     <div className="rate-table" tabIndex={0} role="region" aria-label={tr("分组价格对比")}>
       <table>
@@ -99,7 +104,9 @@ export function BrandPrices({p}:{p:Provider}){
               {price&&!official&&<small>{tr("基价")} <PricePair amount={convertedBase} currency={currency}/></small>}</td>
             <td data-label={tr("对比官方价")}><PriceDifference model={model} ratio={ratio}/></td>
             <td data-label={tr("对比市场价")} title={market?tr("同型号可比同行 {{count}} 家",{count:market.peers}):undefined}><Difference value={market?.saving}/></td>
-            <td>{model&&groupId?<Link className="read-link" to={verifyLink(p.id,groupId,model.id)}><ScanLine size={14}/>{tr("验真")}</Link>:"—"}</td>
+            <td>{!model||!groupId||!canVerify?"—":paused?
+              <button type="button" disabled className="inline-flex cursor-not-allowed items-center gap-1 text-[var(--soft)]" title={tr("官网连续异常，暂不可验真")}><ScanLine size={14}/>{tr("暂停")}</button>:
+              <Link className="read-link" to={verifyLink(p.id,groupId,model.id)}><ScanLine size={14}/>{tr("验真")}</Link>}</td>
           </tr>
         })}</tbody>
       </table>

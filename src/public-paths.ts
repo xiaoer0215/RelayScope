@@ -33,7 +33,7 @@ export function ruleSection(page:string,section:string){
 }
 export const publicPages={
   home:"首页",providers:"服务商库",models:"模型库",ranking:"排行榜",verify:"模型验真",status:"可用性",
-  reports:"检测报告",announcements:"公告",offers:"免费福利",tools:"工具导航",guide:"接入指南",...rulePages,submit:"提交收录"
+  reports:"检测报告",announcements:"公告",offers:"免费羊毛",tools:"工具导航",guide:"接入指南",...rulePages,submit:"提交收录"
 }
 export type SiteAddress={id:string,domain:string}
 export const privatePages={
@@ -41,6 +41,9 @@ export const privatePages={
   report:"单次检测报告",check:"验真报告"
 }
 export const domainPart=(domain:string)=>domain.toLowerCase().replace(/^www\./,"")
+export function providerPageName(site:string,translate:(source:string)=>string){
+  return translate("{{site}} 靠谱吗？API 中转站真伪与稳定性测评").replace("{{site}}",()=>site)
+}
 export const siteRoute=(site:SiteAddress)=>"site/"+site.id+"/"+domainPart(site.domain)
 export function publicPath(path:string,lang:Language=defaultLanguage){
   const prefix=lang===defaultLanguage?"":"/"+lang

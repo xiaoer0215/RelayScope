@@ -12,7 +12,8 @@ import {evaluate} from "../src/verification.ts"
 import {selectTokenModel} from "../src/verification-plan.ts"
 import {modelReleaseDate} from "../src/model-releases.ts"
 import {installCatalogModels} from "../server/model-catalog.ts"
-import {completeHistoricalScores} from "../server/historical-scores.ts"
+import {completeHistoricalScores,currentReport} from "../server/historical-scores.ts"
+import {certificateIssuer} from "../server/probe/certificate.ts"
 import {makeEvidence} from "../server/fixtures.ts"
 import {getModels,saveService} from "../server/repository.ts"
 import {removeExpiredReports} from "../server/probe/sharing.ts"
@@ -226,7 +227,7 @@ test("快速验真按已确认预算执行指纹、分词、工具和输入估�
   assert.equal(e.injection.issue,"usage")
   assert.equal(e.injection.state,"failed")
   assert.equal(report.details.items.some(row=>row.name==="注入大小"),false)
-  assert.ok(report.details.skippedSections.includes("注入大小"))
+  assert.ok(!report.details.skippedSections.includes("注入大小"))
   assert.equal(e.tokenizer.compared,0)
   assert.equal(e.requestCount,7)
   assert.equal(e.requestTotal,e.requestCount)
@@ -687,9 +688,19 @@ test("我的检测合并历史报告，分页保持本人可见范围与旧期�
   assert.equal(last.entries[0].score,84)
   assert.deepEqual([...first.entries,...last.entries].map(row=>row.id),ids)
   assert.deepEqual(await reader("my-checks?page=1"),{entries:[],more:false})
+  const shared=await owner("my-checks?page=1&scope=public")
+  assert.deepEqual(shared.entries.map(row=>row.id),[id])
+  const legacy=await owner("my-checks?page=1&scope=private&q="+last.entries[0].id.toUpperCase())
+  assert.deepEqual(legacy.entries.map(row=>row.id),[last.entries[0].id])
+  assert.deepEqual(await reader("my-checks?page=1&q="+id),{entries:[],more:false})
+  assert.deepEqual(await owner("my-checks?page=1&q=%25"),{entries:[],more:false})
+  assert.equal((await owner("my-checks?page=1&scope=private")).entries[0].id,ids[1])
+  await owner("my-checks?page=1&scope=hidden",undefined,400)
   await owner("my-checks?page=-1",undefined,400)
   await owner("verification/unshare",{id})
   assert.equal((await owner("my-checks?page=1")).entries[0].published,false)
+  assert.deepEqual(await owner("my-checks?page=1&scope=public"),{entries:[],more:false})
+  assert.equal((await owner("my-checks?page=1&scope=private&q="+id)).entries[0].id,id)
 })
 
 test("公开验真只绑定匹配地址、协议、型号和可见分组，访客不能用地址前缀跨组关联",async t=>{
@@ -806,6 +817,79 @@ test("厂商自适应题、后台覆盖和快测分别使用对应的题目与�
   assert.equal(scored.score,33)
   assert.equal(scored.abilityOnly,true)
   assert.equal(scored.provisional,undefined)
+})
+
+test("旧版注入观测不再扣分，详情和列表展示一致，原证书仍可验证原始分项",async t=>{
+  const {app,db,env}=await instance(t,"live","observation_scores")
+  const {request}=await browser(app),ops=await admin(app)
+  const evidence={...makeEvidence(selected,"openai","aligned",0),engine:"chanshui",injection:{state:"measured",tokens:3497,method:"linear",requests:2},
+    toolCheck:{state:"passed",requests:2},numeric:{claimedReferences:[],usedSamples:3,topWeight:.5525,targetWeight:.5525,candidates:[]}}
+  const suite="RS-ID 3.4 · Chanshui 339216d6 / QA v1"
+  const details={...evaluate(evidence,selected,"openai"),version:suite,score:86,verdict:"insufficient",reason:"候选接近",evidenceCoverage:100,items:[
+    {key:"fingerprint",name:"数值指纹",known:true,weight:36,rawPoints:10,rawMax:10,points:61,max:61,note:"候选接近"},
+    {key:"injection",name:"注入大小",known:true,weight:13,rawPoints:4,rawMax:10,points:8,max:22,note:""},
+    {key:"tools",name:"工具调用",known:true,weight:10,rawPoints:1,rawMax:1,points:17,max:17,note:""}
+  ],skippedSections:[]}
+  const brief={id:randomUUID(),model:selected.id,origin:"user",kind:"full",scoreKind:"channel",score:86,ability:null,suite,
+    verdict:details.verdict,service:"自定义接口",line:"",group:"",testedAt:Date.now()-1000,private:true,published:false,custom:true}
+  const original={...brief,evidence,details}
+  const site={id:"scoring-test",revision:0,active:true,name:"测试站",domain:"scoring.example",area:"未提供",registration:"邮件",access:"https://scoring.example",summary:"测评",intro:"测评站点",notice:"无公告",topics:["综合接入"],color:"#123123",
+    groups:[{id:"g1",name:"测试",use:"测试",ratio:1,protocol:"openai",modelIds:["gpt"],rpm:null,concurrency:null}]}
+  await db.transaction(async tx=>{
+    await saveService(tx,site,"QA")
+    await tx.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",
+      [brief.id,random(),brief.model,brief.testedAt,JSON.stringify(brief),JSON.stringify(original)])
+    await tx.run("INSERT INTO run_visibility(run_id,is_shared,expires_at) VALUES(?,1,0)",[brief.id])
+    for(const [id,time] of [["old-channel",brief.testedAt],["recent-channel",brief.testedAt+100]]){
+      await tx.run("INSERT INTO model_checks(run_id,service_id,group_id,model_id,line_id,tested_at,is_published,origin,evidence) VALUES(?,?,?,?,?,?,1,'supplier',?)",
+        [id,site.id,"g1",brief.model,"main",time,JSON.stringify(evidence)])
+      await tx.run("INSERT INTO report_scores(run_id,suite_num,version_label,verdict,score,ability,assessment) VALUES(?,1,?,?,86,NULL,?)",
+        [id,suite,brief.verdict,JSON.stringify(details)])
+    }
+  })
+  const url="verification/"+brief.id
+  const oldSeal=certificateIssuer(env)({...original,private:false,published:true})
+  const report=await request(url)
+  assert.equal(report.score,100)
+  assert.deepEqual(report.details.items.map(item=>[item.key,item.points,item.max]),[["fingerprint",78,78],["tools",22,22]])
+  assert.equal(report.details.evidenceCoverage,100)
+  assert.equal(report.details.originalVersion,"RS-ID 3.4 · Chanshui 339216d6")
+  assert.equal(report.verdict,"insufficient")
+  assert.equal(report.evidence.numeric.targetWeight,.5525)
+  assert.equal(report.evidence.injection.tokens,3497)
+  assert.ok(report.certificate)
+  const verified=await request(url+"?verify="+report.certificate.signature)
+  assert.equal(verified.certificate.verified,true)
+  assert.equal(verified.score,100)
+  const archived=await request(url+"?verify="+oldSeal.signature)
+  assert.equal(archived.certificate.verified,true)
+  assert.equal(archived.score,86)
+  assert.deepEqual(archived.details,details)
+  assert.equal((await request(url+"?verify="+"0".repeat(64))).certificate.verified,false)
+  assert.equal((await request("verification/old-channel")).score,100)
+  assert.equal((await request("verification/recent-channel/history")).entries[0].score,100)
+  assert.equal((await ops("ops/checks/"+brief.id)).score,100)
+  assert.equal((await ops("ops/checks/old-channel")).score,100)
+  for(const summaries of [(await request("verification/public-reports")).rows,(await request("verification/public-reports?source=platform")).rows,
+    await request("verification/shared"),(await ops("ops/checks")).rows,(await request("catalog")).checks]){
+    assert.ok(summaries.length)
+    assert.ok(summaries.every(item=>item.score===100))
+    assert.doesNotMatch(JSON.stringify(summaries),/3497|候选接近|rawPoints/)
+  }
+  const [stored]=await db.rows("SELECT report,brief FROM private_runs WHERE run_id=?",[brief.id])
+  assert.equal(stored.report,JSON.stringify(original))
+  assert.equal(stored.brief,JSON.stringify(brief))
+  const [platform]=await db.rows("SELECT score,assessment FROM report_scores WHERE run_id='old-channel'")
+  assert.equal(platform.score,86)
+  assert.equal(platform.assessment,JSON.stringify(details))
+  const unscored=currentReport({...original,score:40,details:{...details,score:40,items:[{...details.items[1],points:40,max:100}]}})
+  assert.equal(unscored.score,null)
+  assert.deepEqual(unscored.details.items,[])
+  const skipped=currentReport({...original,score:100,details:{...details,score:100,items:[{...details.items[0],points:100,max:100}],skippedSections:["注入大小","识图连通"]}})
+  assert.equal(skipped.details.evidenceCoverage,82)
+  assert.deepEqual(skipped.details.skippedSections,["识图连通"])
+  const inconsistent={...original,details:{...details,score:84}}
+  assert.equal(currentReport(inconsistent),inconsistent)
 })
 
 test("历史补分可重复运行，保留已评分结果、原始证据和分享范围",async t=>{

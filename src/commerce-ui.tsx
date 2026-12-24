@@ -1,7 +1,8 @@
 import {ContactSummary} from "./contact-ui"
 import {RechargeValue,usePrices} from "./price-view"
 import {PaymentIcon,PaymentMark} from "./payment-icon"
-import {Banknote,CreditCard,Info,ReceiptText,HandCoins,Wallet,Check,X} from "lucide-react"
+import {Banknote,CreditCard,Info,ReceiptText,HandCoins,Wallet,Check,ChevronDown,X} from "lucide-react"
+import {Select} from "@base-ui/react/select"
 import {tr,language} from "./i18n"
 import {afterSalesSupport,emptyCommerce,currencies,paymentMethods,supportLevels,methodText,supportText,currencyText,displayFactor,groupPrice,priceAmounts,priceComparison,rechargeMin,rechargeMax,validRechargeRatio,type Commerce,type ModelPrice} from "./commerce"
 import {models,ratioText,type Group,type Model,type DeclaredPlan,type Provider} from "./data"
@@ -141,13 +142,30 @@ export function GroupQuote({group,model,choose}:{group:Group,model:Model,choose:
   const {actual:shown,base:convertedBase}=priceComparison(model,group.ratio,view)
   return <section className="group-quote" aria-label={tr("模型价格")}>
     <div className="quote-select">
-      <div><ModelIcon model={model} size={19}/>
-        <NativeSelect aria-label={tr("查看模型价格")} value={model.id} onChange={e=>{
-          const next=group.models.find(item=>item.id===e.target.value)
-          if(next)choose(next)
-        }}>{group.models.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</NativeSelect>
-      </div>
-      <span>{group.name} <bdi>{tr(ratioText(group.ratio))}</bdi></span>
+      <Select.Root value={model.id} items={group.models.map(item=>({value:item.id,label:item.name}))} onValueChange={id=>{
+        const next=group.models.find(item=>item.id===id)
+        if(next&&next.id!==model.id)choose(next)
+      }}>
+        <Select.Trigger className="quote-trigger" aria-label={tr("查看模型价格")+" · "+model.name}>
+          <ModelIcon model={model} size={19}/>
+          <Select.Value className="quote-model" dir="auto"/>
+          <Select.Icon><ChevronDown size={16} aria-hidden="true"/></Select.Icon>
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner className="quote-positioner" align="start" alignItemWithTrigger={false} sideOffset={5} collisionPadding={10}>
+            <Select.Popup className="quote-menu">
+              <Select.List aria-label={tr("查看模型价格")}>
+                {group.models.map(item=><Select.Item key={item.id} value={item.id} label={item.name} className="quote-option">
+                  <ModelIcon model={item} size={17}/>
+                  <Select.ItemText dir="auto">{item.name}</Select.ItemText>
+                  <Select.ItemIndicator><Check size={16} aria-hidden="true"/></Select.ItemIndicator>
+                </Select.Item>)}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+      <span><bdi className="quote-group">{group.name}</bdi><bdi>{tr(ratioText(group.ratio))}</bdi></span>
     </div>
     <div className="quote-prices" aria-live="polite">
       {(["input","output"] as const).map(k=><div key={k}>

@@ -1,0 +1,163 @@
+/* Account detail pages use the available width beside the workspace menu. */
+.personal-workspace,.personal-mail,.personal-notices{--gutter:clamp(14px,2vw,23px);min-width:0;container:personal/inline-size}
+.personal-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.personal-workspace .member-panel>header,.personal-support>header{padding:19px var(--gutter) 0;border:0;flex-wrap:wrap}
+.personal-workspace .member-panel>header p,.personal-support>header p{margin-top:4px;line-height:1.6}
+.personal-workspace .member-panel>.member-form{margin:18px var(--gutter) 21px}
+.personal-workspace .member-form,.personal-mail .member-form{grid-template-columns:minmax(0,1fr)}
+.personal-workspace .member-form .member-check{cursor:pointer;line-height:1.6}
+.personal-workspace .member-form .member-check input{flex:none;margin-block:3px 0;width:15px;height:15px}
+.personal-workspace .member-form .member-check:has(input:disabled){cursor:default}
+.personal-field-label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.personal-field-label small{font-size:12px;font-weight:400;color:var(--soft);font-variant-numeric:tabular-nums}
+.personal-workspace [data-slot=button],.personal-mail [data-slot=button]{white-space:normal;min-height:34px;height:auto;padding-block:7px;overflow-wrap:anywhere;max-width:100%}
+.personal-workspace .profile-editor-layout{grid-template-columns:minmax(0,1.85fr) minmax(240px,1fr)}
+.personal-workspace .avatar-editor{display:grid;grid-template-columns:auto minmax(0,1fr);padding-bottom:18px;gap:15px}
+.personal-workspace .avatar-editor>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.personal-workspace .avatar-editor small{flex-basis:100%;margin:0}
+.personal-workspace .personal-preview{min-width:0}
+.personal-workspace .identity-preview{padding:18px var(--gutter) 19px;grid-template-columns:minmax(0,1fr)}
+.personal-workspace .identity-preview .identity-extra{align-items:flex-start}
+.personal-workspace .identity-preview .identity-extra svg{margin-top:3px}
+.personal-workspace .identity-preview .identity-extra span{min-width:0}
+.profile-share{min-width:0;border:0;padding:0;margin:4px 0 0;display:flex;flex-wrap:wrap;gap:8px 18px}
+.profile-share legend,.profile-share .member-check{display:flex;align-items:center;gap:7px}
+.profile-share legend{font-size:14px;font-weight:600;margin-bottom:8px}
+.profile-share legend svg{color:var(--soft)}
+.profile-share .member-check{padding-block:3px}
+.personal-workspace .profile-help{gap:7px;color:var(--soft);font-size:12px}
+.personal-workspace .personal-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.personal-workspace .personal-links:empty{display:none}
+.personal-links a{display:flex;align-items:center;gap:10px;padding:14px var(--gutter);border-radius:.3rem;border:1px solid var(--stroke);background:white;min-width:0;color:#36465d;overflow-wrap:anywhere;font-size:13px;font-weight:530}
+.personal-links a:hover{background:#fff9f5;color:var(--hot)}
+.personal-links a svg{width:16px;height:16px;color:#647993;flex:none}
+.personal-links a svg:last-child{margin-inline-start:auto;color:#8a9aad}
+[dir=rtl] .personal-links a svg:last-child{transform:rotate(180deg)}
+.personal-workspace .member-panel .personal-links{gap:0;border-top:1px solid #ebeff5}
+.personal-workspace .member-panel .personal-links a{border:0;min-height:48px}
+.personal-workspace .personal-preview .personal-links{grid-template-columns:minmax(0,1fr)}
+.personal-preview .personal-links a+a{border-top:1px solid #edf1f6;border-radius:0 0 .3rem .3rem}
+.personal-workspace .certification-record{padding:18px var(--gutter);gap:15px}
+.personal-workspace .certification-record>header{flex:1 1 100%;padding:0}
+.personal-workspace .certification-identity>div:last-child{min-width:0}
+.personal-workspace .certification-symbol{background:#ebf2ff;border:0;color:#326bd1}
+.personal-workspace .personal-merchant{display:flex;gap:12px;align-items:center;padding:18px var(--gutter);font-size:13px;color:var(--soft);line-height:1.7}
+.personal-workspace .company-form{max-width:none}
+.personal-workspace .company-form>label:first-child{max-width:340px}
+.personal-workspace .company-form>label:first-child+p{font-size:12px;margin-top:-8px}
+.personal-workspace .company-form .company-documents>div{gap:12px}
+.personal-workspace .company-documents .company-file{background:#fbfcfe;border-color:#c9d4e4}
+.personal-workspace .company-documents .company-file:hover{background:#fff9f4;border-color:var(--accent)}
+.personal-workspace .company-form .company-file .document-sample{background:#f1f5fa}
+.personal-workspace .company-file .document-label{line-height:1.55;white-space:normal}
+.personal-workspace .company-form footer{padding-top:14px;border-top:1px solid #ebeff4}
+
+/* Account security */
+.personal-security .member-panel .member-error,.personal-security .security-email,.personal-security .security-email span{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.personal-security .member-panel .member-error{justify-content:space-between}
+.personal-security .personal-status{padding:16px var(--gutter) 20px;line-height:1.6;font-size:13px;color:var(--soft)}
+.personal-security .member-panel:has(>.security-email){padding:19px var(--gutter)}
+.personal-security .security-email{max-width:100%}
+.personal-security .security-email>svg{color:var(--soft)}
+.personal-security .security-email span{font-size:12px;gap:4px;padding:3px 7px;border-radius:.3rem;background:#e7f7f1}
+.personal-security .security-email bdi{min-width:0}
+.personal-security .member-panel>.security-bind,.personal-security .member-panel>.security-password{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:14px}
+.personal-security .member-form>button,.personal-security .security-bind>p{grid-column:1/-1;justify-self:end}
+.personal-security .security-bind>p{grid-row:2;justify-self:start}
+.personal-security .security-bind .auth-code{grid-template-columns:minmax(0,1fr) fit-content(52%);gap:7px}
+.personal-security .security-bind .auth-code button{min-height:37px;font-size:12px;line-height:1.4;padding:6px 10px}
+.personal-security .auth-connections{display:grid;grid-template-columns:minmax(0,1fr);gap:0;padding:6px var(--gutter) 10px}
+.personal-security .auth-connections .connection-item{padding:14px 0;border:0;gap:12px;border-radius:0;min-height:68px}
+.personal-security .connection-item+.connection-item{border-top:1px solid #ecf0f4}
+.personal-security .connection-item>.auth-brand{height:32px;width:32px;padding:6px;border-radius:.3rem;background:#f4f6f9}
+.personal-security .connection-item>div{min-width:0}
+.personal-security .connection-item>button{min-width:76px}
+.personal-security .auth-connections .connection-prompt{margin:10px 0 4px;border-radius:.3rem}
+.personal-security .auth-connections>p{padding-block:12px}
+
+/* Messages and support tickets */
+.personal-mail .mail-toolbar{padding:14px var(--gutter);gap:10px;border-color:#ebeff5}
+.personal-mail .mail-tabs button{gap:7px;padding:7px 12px}
+.personal-mail .mail-tabs bdi{font-size:12px;line-height:1.45}
+.personal-mail .mail-tabs button[aria-pressed=true]{color:var(--hot);background:var(--tint)}
+:is(.personal-mail,.personal-notices) .inbox-item{gap:14px;padding:17px var(--gutter);background:white}
+:is(.personal-mail,.personal-notices) .mail-icon{margin-top:2px;color:#7586a0;background:#f2f5fa}
+:is(.personal-mail,.personal-notices) .unread .mail-icon{color:var(--hot);background:var(--tint)}
+:is(.personal-mail,.personal-notices) .mail-content>header{align-items:baseline;gap:4px 12px}
+:is(.personal-mail,.personal-notices) .mail-content h3{display:flex;align-items:baseline;gap:7px;font-weight:560;margin:0;min-width:0;color:#35445b;overflow-wrap:anywhere}
+:is(.personal-mail,.personal-notices) .unread h3{color:var(--ink);font-weight:640}
+:is(.personal-mail,.personal-notices) .mail-content h3 i{align-self:flex-start;margin-top:8px}
+:is(.personal-mail,.personal-notices) .mail-content h3 button{min-width:0}
+.personal-message-text{margin-top:6px}
+.personal-message-text button{font-size:12px;line-height:1.6;min-height:28px;color:var(--hot);font-weight:550}
+.personal-message-text button:hover{text-decoration:underline}
+:is(.personal-mail,.personal-notices) .mail-content footer{margin-top:7px;gap:6px 14px}
+:is(.personal-mail,.personal-notices) .mail-content footer>span{color:#5f718b;background:#f1f5f9;border-radius:.3rem;font-size:12px;line-height:1.5;padding:2px 6px;margin-inline-end:auto}
+.personal-notices>summary svg{flex:none}
+.personal-notices>summary::after{flex:none}
+.personal-support>header h2>svg{color:#647993}
+.personal-support>header h2 .account-unread{background:var(--tint);color:#bc461f}
+.personal-support>header>div{flex:1 1 150px;min-width:0}
+.personal-support .ticket-compose{margin-top:16px;padding:18px var(--gutter);border-block:1px solid #e8eef5;background:#f8fafc}
+.personal-support .ticket-compose .personal-field-label{width:100%}
+.personal-support .ticket-compose footer>span{flex:1 1 240px}
+.personal-support .ticket-item>summary{grid-template-columns:minmax(0,1fr) auto auto 16px;gap:20px;padding:16px var(--gutter)}
+.personal-support .ticket-heading{grid-column:1;grid-row:1;min-width:0}
+.personal-support .ticket-heading strong bdi{min-width:0;overflow-wrap:anywhere}
+.personal-support .ticket-state{grid-column:2;grid-row:1;justify-self:start}
+.personal-support .ticket-item>summary time{grid-column:3;grid-row:1;direction:ltr}
+.personal-support .ticket-item>summary>svg{grid-column:4;grid-row:1}
+.personal-support .ticket-body{padding:0 var(--gutter) 17px}
+.personal-support .ticket-entry{padding:14px 16px}
+.personal-support .ticket-entry.answer{border-inline-start:2px solid #5bb998}
+.personal-support .ticket-entry>header{gap:6px}
+.personal-support .ticket-entry>header time{direction:ltr}
+
+@container personal (max-width:780px){
+ .personal-workspace .profile-editor-layout{grid-template-columns:minmax(0,1fr);gap:14px}
+ .personal-workspace .personal-preview .personal-links{grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))}
+ .personal-preview .personal-links a+a{border-top:0}
+ .personal-security .member-panel>.security-password,.personal-security .member-panel>.security-bind{grid-template-columns:minmax(0,1fr)}
+ .personal-security .security-bind>p{grid-row:auto}
+ .personal-security .member-panel:has(>.security-email){display:grid;justify-content:stretch;gap:12px}
+}
+@container personal (580px < width <= 780px){
+ .personal-workspace .company-documents>div:has(>div:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container personal (max-width:580px){
+ .personal-workspace .member-panel>header,.personal-support>header{padding-top:15px}
+ .personal-workspace .member-panel>.member-form{margin-block:14px 16px}
+ .personal-workspace .member-form .panel-pair{grid-template-columns:minmax(0,1fr);gap:12px}
+ .personal-workspace .member-form footer>button:only-child,.personal-security .member-form>button{width:100%;min-height:38px}
+ .personal-workspace .profile-share{gap:8px 14px}
+ .personal-workspace .company-form>label:first-child{max-width:none}
+ .personal-workspace .company-form .company-documents>div{grid-template-columns:minmax(0,1fr);gap:9px}
+ .personal-workspace .company-documents .company-file{display:grid;grid-template-columns:76px minmax(0,1fr);align-items:center;gap:4px 10px;padding:10px}
+ .personal-workspace .company-file :is(img,.document-sample){grid-row:1/3;align-self:center;height:60px}
+ .personal-workspace .company-file .document-label{align-self:end}
+ .personal-workspace .company-file small{align-self:start}
+ .personal-security .connection-item>button{max-width:40%;min-width:0}
+ .personal-security .member-panel:has(>.security-email){padding-block:16px}
+ .personal-mail .mail-toolbar{gap:7px;padding-block:10px}
+ .personal-mail .mail-tabs button{padding:7px 9px}
+ :is(.personal-mail,.personal-notices) .mail-content>header{display:grid;grid-template-columns:minmax(0,1fr)}
+ :is(.personal-mail,.personal-notices) .mail-content>header time{justify-self:start}
+ :is(.personal-mail,.personal-notices) .mail-content footer button{min-height:32px}
+ .personal-support .ticket-item>summary{grid-template-columns:minmax(0,1fr) auto 16px;gap:8px 12px}
+ .personal-support .ticket-heading{grid-row:1;grid-column:1/3}
+ .personal-support .ticket-item>summary>svg{grid-row:1;grid-column:3}
+ .personal-support .ticket-state{grid-row:2;grid-column:1}
+ .personal-support .ticket-item>summary time{grid-row:2;grid-column:2/-1;justify-self:end}
+ .personal-support .ticket-entry{padding:12px}
+ .personal-support .ticket-entry>header time{flex-basis:100%;text-align:start}
+ .personal-support .ticket-compose footer>span{flex-basis:100%}
+}
+@container personal (max-width:355px){
+ .personal-workspace .avatar-editor{gap:10px}
+ .personal-workspace .avatar-editor>.public-avatar{--size:46px}
+ .personal-security .security-bind .auth-code{grid-template-columns:minmax(0,1fr)}
+ .personal-security .security-bind .auth-code button{max-width:none}
+ .personal-mail .mail-tabs{gap:1px}
+ .personal-mail .mail-tabs button{padding-inline:6px;gap:4px}
+ .personal-support .ticket-item>summary time,.personal-support .ticket-state{font-size:11px}
+}

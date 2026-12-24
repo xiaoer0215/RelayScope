@@ -1,6 +1,6 @@
 import {tr} from "./i18n"
 import {useEffect,useId,useRef,useState} from "react"
-import {ArrowRight,ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Ellipsis,MessageSquareText,PenLine,Scale,Star} from "lucide-react"
+import {ArrowRight,ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Ellipsis,MessageSquareText,Scale,Star} from "lucide-react"
 import {get,messageFor,timestamp} from "./api"
 import {Link,urlFor,useApp} from "./state"
 import {pageSteps} from "./catalog"
@@ -8,7 +8,7 @@ import {type Provider} from "./data"
 import type {ReviewReply} from "./access"
 import type {Review} from "./community"
 import {hasReviewContent,reviewContentMessage} from "./review-policy"
-import {environmentDigest,StarsSummary,useCommunity,useStats} from "./community-context"
+import {StarsSummary,useCommunity,useStats} from "./community-context"
 import {LoginPrompt,useMemberAction} from "./member-forms"
 import {Button} from "./ui/button"
 import {PhotoField,ReviewPhotos} from "./member-media"
@@ -56,8 +56,7 @@ function Editor({service,done}:{service:string,done:()=>void}){
       fail(tr(reviewContentMessage))
       return
     }
-    const environment=await environmentDigest()
-    if(await send("reviews",{service,stars,images,body:text.trim(),environment,expectedMember:account?.member?.id},tr("评价已发布"))){
+    if(await send("reviews",{service,stars,images,body:text.trim(),expectedMember:account?.member?.id},tr("评价已发布"))){
       rate(0);write("");setImages([]);preview(0);done()
     }
   }}>
@@ -85,11 +84,9 @@ export function ServiceReviews({p}:{p:Provider}){
   const {account}=useCommunity()
   const {r,go}=useApp()
   const [revision,bump]=useState(0)
-  const [writing,setWriting]=useState(false)
   const path=(reviewsPage:number)=>urlFor({...r,section:"reviews",review:"",reply:"",reviewsPage})
   const location=[p.id,r.reviewsPage,r.review,r.reply,account?.member?.id].join("/")
   const refreshReviews=()=>{
-    setWriting(false)
     if(r.review||r.reviewsPage>1)go(path(1))
     else bump(n=>n+1)
   }
@@ -99,13 +96,9 @@ export function ServiceReviews({p}:{p:Provider}){
       <div className="review-links">
         <Link className="read-link" to="account-rules?section=reviews"><Scale size={14}/>{tr("社区守则")}</Link>
         {account?.member&&<Link className="read-link" to="account/reviews">{tr("我的评价")}<ArrowRight size={14}/></Link>}
-        {account?.member&&<Button type="button" size="sm" variant={writing?"outline":"default"} aria-expanded={writing}
-          aria-controls={writing?"review-editor":undefined} onClick={()=>setWriting(!writing)}>
-          <PenLine aria-hidden="true"/>{writing?tr("收起"):tr("写评价")}
-        </Button>}
       </div>
     </header>
-    {account?.member?writing&&<Editor key={account.member.id+"/"+p.id} service={p.id} done={refreshReviews}/>:
+    {account?.member?<Editor key={account.member.id+"/"+p.id} service={p.id} done={refreshReviews}/>:
       <LoginPrompt compact text={tr("登录后可打分并撰写评价")} next={next}/>}
     <ReviewList key={location} p={p} revision={revision} path={path}/>
   </section>

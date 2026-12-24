@@ -4,6 +4,8 @@
 .official span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .official:hover,.jump-new:hover,.identity-meta button:hover,.list-provider a:hover{color:var(--hot)}
 .official svg{opacity:.75}
+.official-paused{background:#f2f4f7;color:#536276;cursor:pointer;white-space:normal}
+.official-paused:is(:hover,[aria-expanded=true]){background:#e8edf4;color:#344157}
 .heat-count,.stars-summary{color:#4e5969}
 .heat-count svg{color:#ed7043;fill:#fff1e7}
 .stars-summary svg{color:#e89521}
@@ -46,16 +48,16 @@
 .identity-card .integrity-stamp{width:96px;height:96px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4px;transform:rotate(-10deg);border:3px solid currentColor;outline:1px solid currentColor;outline-offset:-7px;border-radius:50%;color:#20252d}
 .identity-card .integrity-stamp span{font-size:13px;line-height:20px;width:106%;text-align:center;font-weight:750;background:white;border-block:2px solid currentColor;white-space:nowrap}
 @media(max-width:370px){.identity-card[data-official=false]{gap:11px;padding:13px}.identity-card .integrity-stamp{width:80px;height:80px;gap:2px}.identity-card .integrity-stamp span{font-size:11px}}
-.identity-card[data-official=true] [data-slot=popover-title] svg{color:#b67809}
+.identity-card[data-official=true] [data-slot=popover-title] svg{color:#ad6b06;--seal-check:#fff}
 .identity-card [data-slot=popover-description]{color:#536276;line-height:1.75;font-size:13px;overflow-wrap:anywhere}
-.identity-name .official-seal,.identity-name button.dishonest-mark.integrity-seal{display:inline-flex;align-items:center;position:relative;gap:5px;min-height:32px;padding:4px 10px;line-height:20px;font-size:12.5px;font-weight:650;max-width:100%;border-radius:.3rem}
-.official-seal{overflow:hidden;isolation:isolate;background:linear-gradient(113deg,#fff8df,#ffe49c);color:#794300;border:1px solid #edc364;box-shadow:inset 0 1px #fff9e0}
-.official-seal svg{width:19px;height:19px;color:#955700;fill:#aa6603;flex:none}
-.official-seal svg path:last-child{stroke:#fffae6;stroke-width:2.9;fill:none}
-.official-seal::after{content:"";position:absolute;width:32%;inset-block:-24%;left:-45%;transform:skewX(-20deg);pointer-events:none;background:linear-gradient(90deg,transparent,#fffdf0bf,transparent)}
-@keyframes gold-sweep{0%,61%{left:-45%}94%,100%{left:120%}}
-@media(prefers-reduced-motion:no-preference){.official-seal::after{animation:gold-sweep 4.6s ease-in-out infinite}}
-:is(.integrity-seal,.official-seal):focus-visible{outline:2px solid #346bc0;outline-offset:3px}
+.identity-name .official-seal,.identity-name .stopped-seal,.identity-name button.dishonest-mark.integrity-seal{display:inline-flex;align-items:center;position:relative;gap:5px;min-height:32px;padding:4px 10px;line-height:20px;font-size:12.5px;font-weight:650;max-width:100%;border-radius:.3rem}
+.identity-name .stopped-seal{background:#fff;color:#ad490c;border:1px solid #de813e;font-size:13px}
+.identity-name .stopped-seal svg{flex:none;stroke-width:2.4}
+.identity-name .stopped-seal:is(:hover,[aria-expanded=true]){color:#933d09;background:#fff6eb}
+.identity-name .official-seal{gap:6px;padding-inline:11px;background:linear-gradient(125deg,#2b3b52,#141f32);color:#ffdf94;border:0;box-shadow:none;overflow:hidden;font-size:13px;font-weight:700;letter-spacing:.01em}
+.official-seal svg{width:18px;height:18px;flex:none}
+.identity-name .official-seal:is(:hover,[aria-expanded=true]){color:#ffe8ad;background:linear-gradient(125deg,#344967,#182942)}
+:is(.integrity-seal,.official-seal,.stopped-seal):focus-visible{outline:2px solid #346bc0;outline-offset:3px}
 .provider-heading{display:flex;gap:3px 6px;flex-wrap:wrap;align-items:center;min-width:0}
 .provider-heading>a{display:block;flex-shrink:1;min-width:0;max-width:100%;overflow:hidden}
 .related-card h3 a:after{content:"";position:absolute;inset:0}

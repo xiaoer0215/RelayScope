@@ -1,12 +1,16 @@
 import {CommerceFields} from "./commerce-ui"
 import {emptyCommerce,methodText} from "./commerce"
 import {tr} from "./i18n"
-import {useRef,useState} from "react"
-import {ArrowRight,CheckCircle2,Globe2,KeyRound,ScanSearch,ShieldCheck,Eye,EyeOff,UserRound} from "lucide-react"
-import {models,protocols,providers,ratioText,sitePath,type Model} from "./data"
+import {useEffect,useRef,useState} from "react"
+import {messageFor,post} from "./api"
+import {ArrowRight,CheckCircle2,Globe2,KeyRound,ScanSearch,ShieldCheck,Eye,EyeOff,UserRound,Plus,Trash2} from "lucide-react"
+import {models,protocols,providers,ratioText,sitePath,type Model,type Protocol} from "./data"
+import {GroupModelFields} from "./group-model-fields"
+import {manualGroup,nextGroupId,reviewCandidates,type ReviewGroup} from "./ops/review-groups"
+import type {SuggestedGroup} from "./contracts"
 import {Link} from "./state"
 import {useCommunity} from "./community-context"
-import type {Detection} from "./community"
+import type {Detection,ModelReadStatus} from "./community"
 import {mode} from "./config"
 import {MemberBlock,ProbeAdvice,stringField,useMemberAction} from "./member-forms"
 import {Button} from "./ui/button"
@@ -14,10 +18,97 @@ import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
 import {Crumbs} from "./shared"
 
-export function DetectedProfile({data,catalog=models}:{data:Detection,catalog?:Model[]}){
+const modelReadLabel:Record<ModelReadStatus,string>={
+  available:"已返回型号",empty:"未返回型号",denied:"访问被拒绝",
+  unavailable:"读取失败",disabled:"未启用",oversized:"目标站点响应过大"
+}
+type ModelSupplement={
+  review?:boolean
+  busy:boolean
+  setReading:(reading:boolean)=>void
+  update:(next:Detection&{previewId:string})=>void
+  fail:(message:string)=>void
+}
+function GroupModels({data,actions}:{data:Detection,actions:ModelSupplement}){
+  const all=data.accountRead?.unlinked??[]
+  const groups=all.filter(item=>!item.models.length&&all.filter(other=>other.name===item.name).length===1)
+  const [selected,select]=useState("")
+  const [protocol,choose]=useState("")
+  const group=groups.find(item=>item.name===selected)??groups[0]
+  const key=useRef<HTMLInputElement>(null)
+  const request=useRef<AbortController|null>(null)
+  const [authorized,allow]=useState(false)
+  useEffect(()=>{
+    const input=key.current
+    const parent=input?.closest("details.review-lookup")
+    const clear=()=>{if(input)input.value="";allow(false)}
+    const close=()=>{if(!parent?.hasAttribute("open"))clear()}
+    window.addEventListener("pagehide",clear)
+    parent?.addEventListener("toggle",close)
+    return ()=>{
+      window.removeEventListener("pagehide",clear)
+      parent?.removeEventListener("toggle",close)
+      if(request.current){request.current.abort();actions.setReading(false)}
+      if(input)input.value=""
+    }
+  },[actions.setReading])
+  if(!group||!data.previewId)return null
+  function reset(){
+    if(key.current)key.current.value=""
+    allow(false)
+  }
+  async function read(){
+    if(!key.current||!authorized||actions.busy||request.current||!group.protocol&&!protocol)return
+    if(!key.current.value.trim()){actions.fail(tr("请填写本次 API Key"));key.current.focus();return}
+    const controller=request.current=new AbortController()
+    const input={domain:data.domain,previewId:data.previewId,group:group.name,protocol:group.protocol||protocol,token:key.current.value.trim(),authorized}
+    reset()
+    actions.fail("")
+    actions.setReading(true)
+    try{
+      const next=await post<Detection&{previewId:string}>(actions.review?"ops/review/models":"detect/account-models",input,controller.signal)
+      if(!controller.signal.aborted)actions.update(next)
+    }catch(error){
+      if(!controller.signal.aborted)actions.fail(messageFor(error))
+    }finally{
+      input.token=""
+      request.current=null
+      if(!controller.signal.aborted)actions.setReading(false)
+    }
+  }
+  return <details className="mt-3 min-w-0 rounded-md border bg-white p-3 text-xs" onToggle={event=>{if(!event.currentTarget.open)reset()}}>
+    <summary className="cursor-pointer font-medium">{tr("用分组令牌补读型号")}</summary>
+    <fieldset className="mt-3 grid min-w-0 gap-2.5" disabled={actions.busy}>
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <label className="grid! min-w-0 items-stretch! gap-1.5!">{tr("令牌分组")}
+          <NativeSelect className="w-full min-w-0 max-w-full" value={group.name} onChange={e=>{reset();select(e.target.value);choose("")}}>
+            {groups.map(g=><option key={g.name} value={g.name}>{g.name}</option>)}
+          </NativeSelect>
+        </label>
+        <label className="grid! min-w-0 items-stretch! gap-1.5!">{tr("接口协议")}
+          <NativeSelect className="w-full min-w-0 max-w-full" disabled={!!group.protocol} value={group.protocol||protocol} onChange={e=>{reset();choose(e.target.value)}}>
+            <option value="" disabled>{tr("请选择接口协议")}</option>
+            {Object.entries(protocols).map(([id,entry])=><option key={id} value={id}>{tr(entry.title)}</option>)}
+          </NativeSelect>
+        </label>
+      </div>
+      <label className="grid! min-w-0 items-stretch! gap-1.5!">{tr("令牌密钥")}
+        <Input ref={key} type="password" maxLength={4096} autoComplete="new-password"
+          onChange={()=>allow(false)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void read()}}}/>
+      </label>
+      <label className="member-check flex items-start gap-2 leading-5"><input className="mt-1 shrink-0" type="checkbox" checked={authorized} onChange={e=>allow(e.target.checked)}/>
+        <span>{tr("我确认令牌属于所选分组，授权向 {{domain}} 查询型号列表。令牌仅用一次，不保存。",{domain:data.domain})}</span>
+      </label>
+      <Button type="button" size="sm" className="justify-self-start" disabled={!authorized||!(group.protocol||protocol)||actions.busy} onClick={()=>void read()}>{actions.busy?tr("正在读取…"):tr("读取可用型号")}</Button>
+    </fieldset>
+  </details>
+}
+
+export function DetectedProfile({data,catalog=models,supplement}:{data:Detection,catalog?:Model[],supplement?:ModelSupplement}){
   const hasGroups=!!(data.groups.length||data.accountRead?.groups||data.accountRead?.unlinked?.length)
   const showEmpty=!hasGroups&&!data.unmatched.length&&data.platform!=="未识别"
-  const missingModels=data.accountRead?.unlinked?.some(g=>!g.models.length)
+  const missingModels=data.accountRead?.unlinked?.filter(g=>!g.models.length).length??0
+  const sources=data.accountRead?.sources
   const modelSource=data.accountRead?.modelSource
   // Some upstream deployments return a review placeholder as a public group.
   // It is not a usable route and should never be presented as a detected group.
@@ -29,30 +120,96 @@ export function DetectedProfile({data,catalog=models}:{data:Detection,catalog?:M
     {!!data.paymentMethods?.length&&<p>{tr("支付方式")} · {data.paymentMethods.map(m=>methodText[m]).join(" / ")}</p>}
     {data.rechargeRatio!==undefined&&<p>{tr("充值比例")} <bdi dir="ltr">1 : {data.rechargeRatio}</bdi> · {tr("官网公开配置")}</p>}
     {data.accountRead&&<p className="account-detect-result"><ShieldCheck size={15}/>{tr("账号分组")} · {tr("共 {{count}} 个分组，{{rates}} 个有倍率。",{count:data.accountRead.groups,rates:data.accountRead.rates})}</p>}
+    {sources&&data.accountRead&&<p className="flex flex-wrap gap-x-3 gap-y-1">
+      <b>{tr("已读取型号的分组 {{count}} / {{total}}",{count:data.accountRead.groups-missingModels,total:data.accountRead.groups})}</b>
+      {missingModels>0&&<><span>{tr("模型广场")} · {tr(modelReadLabel[sources.plaza])}</span>
+        {sources.channels&&<span>{tr("可用渠道")} · {tr(modelReadLabel[sources.channels])}</span>}</>}
+    </p>}
+    {missingModels>0&&data.platform==="Sub2API"&&<>
+      {!sources&&<p>{tr("此结果缺少型号来源，请重新读取分组和型号。")}</p>}
+      {sources&&<p>{tr("部分分组缺少型号。可请站方开放模型广场或可用渠道，也可用对应分组的 API Key 补读。")}</p>}
+      {supplement&&sources&&<GroupModels key={data.previewId} data={data} actions={supplement}/>}
+    </>}
     {detectedGroups.map(g=><div key={g.id}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong><small>{tr(protocols[g.protocol].title)}</small>
       <p>{g.modelIds.map(id=>catalog.find(m=>m.id===id)?.name??id).join("、")}</p></div>)}
-    {missingModels&&<p>{tr(modelSource==="disabled"?"站方未开放模型广场，分组名称与倍率已读取，型号列表暂不可获取。":
-      modelSource==="denied"?"站方未允许该账号读取模型广场，已保留读取到的分组和倍率。":
-      modelSource==="unavailable"?"模型广场暂未返回可用数据，已保留读取到的分组和倍率。":
-      "分组名称与倍率已读取，站方未返回的型号列表保留为空。")}</p>}
+    {missingModels>0&&data.platform!=="Sub2API"&&!sources&&<p>{tr("分组名称与倍率已读取，站方未返回的型号列表保留为空。")}</p>}
     {data.accountRead?.unlinked?.map((g,i)=><div key={"unlinked"+i}><b>{g.name}</b><strong>{tr(ratioText(g.ratio))}</strong>
-      <small>{tr(!g.models.length?"分组已读取":g.reason==="protocol-unavailable"?"协议未提供":"型号未关联")}</small>
+      <small>{tr(!g.models.length?(sources||data.platform==="Sub2API"?"未返回型号":"分组已读取"):g.reason==="protocol-unavailable"?"协议未提供":"型号未关联")}</small>
       {!!g.models.length&&<p>{g.models.join("、")}{g.reason==="protocol-unavailable"&&<> · {tr("该分组未声明调用协议，暂未建立可调用路由。")}</>}</p>}</div>)}
     {data.unmatched.length>0&&<p>{tr("尚未收录的型号")} · {data.unmatched.join("、")}</p>}
     {!!data.announcements?.length&&<details className="mt-3 text-xs"><summary className="cursor-pointer">{tr("公告")} · {data.announcements.length}</summary>
       {data.announcements.map((announcement,i)=><p key={i}>{announcement}</p>)}</details>}
     {data.info.filter(info=>info!=="未读取到可关联的公开分组，提交后由管理人员核对。"&&
-      !(missingModels&&modelSource&&["站方未开放模型广场。","站方要求登录后查看模型广场，未读取非公开内容。"].includes(info))&&
+      !((sources||missingModels&&modelSource)&&["站方未开放模型广场。","站方要求登录后查看模型广场，未读取非公开内容。"].includes(info))&&
       (data.platform!=="未识别"||!info.includes("自研"))).map((info,i)=><p key={i}>{tr(info)}</p>)}
-    {showEmpty&&<p>{tr("没有读取到可公开展示的完整分组。你仍可提交，由平台核对后发布。")}</p>}
+    {showEmpty&&<p>{tr("请补充接入分组和支持的型号，提交后由平台核对。")}</p>}
   </section>
 }
+
+function missingGroups(data:Detection){
+  const missing:ReviewGroup[]=reviewCandidates(data,models,[]).map((group,i)=>({...group,id:"g"+(i+1)}))
+  if(!missing.length&&!data.groups.length)missing.push(manualGroup("g1"))
+  return missing
+}
+
+type SupplementProps={data:Detection,groups:ReviewGroup[],update:(groups:ReviewGroup[])=>void,index:number,select:(index:number)=>void,busy:boolean}
+function SupplementGroups({data,groups,update,index,select,busy}:SupplementProps){
+  const group=groups[index]
+  const source=data.accountRead?.unlinked?.find(g=>g.name===group?.use)
+  const change=(patch:Partial<ReviewGroup>)=>update(groups.map(g=>g===group?{...g,...patch}:g))
+  if(!group)return null
+  return <fieldset id="submission-groups" className="account-detect scroll-mt-20" disabled={busy}>
+    <legend>{tr("补充分组与型号")}</legend>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {groups.length>1&&<NativeSelect className="min-w-0 flex-[1_1_180px]" aria-label={tr("选择分组")} value={index} onChange={e=>select(Number(e.target.value))}>
+        {groups.map((g,i)=><option value={i} key={g.id}>{g.name||tr("分组")+" "+(i+1)} · {tr("支持型号")} {g.modelIds.length}</option>)}
+      </NativeSelect>}
+      <Button type="button" size="sm" variant="outline" disabled={groups.length+data.groups.length>=40} onClick={()=>{
+        update([...groups,manualGroup(nextGroupId(groups))]);select(groups.length)
+      }}><Plus/>{tr("添加分组")}</Button>
+      {!source&&groups.length>1&&<Button type="button" size="sm" variant="ghost" onClick={()=>{
+        update(groups.filter(g=>g!==group));select(Math.max(0,index-1))
+      }}><Trash2/>{tr("移除")}</Button>}
+    </div>
+    <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,.7fr)]">
+      <label>{tr("分组名称")}<Input value={group.name} readOnly={!!source} maxLength={32} onChange={e=>change({name:e.target.value})}/></label>
+      <label>{tr("接口协议")}<NativeSelect className="[&_select]:h-[37px]" value={group.protocol} disabled={!!source?.protocol} onChange={e=>change({protocol:e.target.value as Protocol})}>
+        <option value="" disabled>{tr("请选择接口协议")}</option>
+        {Object.entries(protocols).map(([id,p])=><option key={id} value={id}>{tr(p.title)}</option>)}
+      </NativeSelect></label>
+      <label>{tr("分组倍率")}<Input type="number" min={0} max={999} step="any" readOnly={source?.ratio!=null} placeholder={tr("未公布")} value={group.ratio??""} onChange={e=>change({ratio:e.target.value===""?null:Number(e.target.value)})}/></label>
+    </div>
+    <GroupModelFields key={group.id} catalog={models} value={group} change={change}/>
+    {groups.length>1&&<p>{tr("只需勾选已确认支持的型号，其余已读取的分组将交由平台核对。")}</p>}
+  </fieldset>
+}
+
 export function Submit(){
   const {account}=useCommunity()
-  const {send,busy,fail}=useMemberAction()
+  const {send,busy:sending,fail}=useMemberAction()
+  const [readingModels,setReadingModels]=useState(false)
+  const busy=sending||readingModels
   const [commerce,setCommerce]=useState(emptyCommerce)
   const [site,change]=useState("")
-  const [detected,setProfile]=useState<Detection>()
+  const [detected,displayProfile]=useState<Detection>()
+  const [groups,editGroups]=useState<ReviewGroup[]>([])
+  const [groupIndex,selectGroup]=useState(0)
+  function setProfile(next?:Detection){
+    displayProfile(next)
+    editGroups(next?missingGroups(next):[])
+    selectGroup(0)
+  }
+  function supplementModels(next:Detection){
+    const completed=new Set(next.groups.map(g=>g.name))
+    const unlinked=missingGroups(next)
+    const updated=groups.filter(g=>!completed.has(g.name)).map(g=>{
+      const fresh=unlinked.find(row=>row.use===g.use)
+      return fresh?{...g,protocol:fresh.protocol||g.protocol,modelIds:g.modelIds.length?g.modelIds:fresh.modelIds}:g
+    })
+    displayProfile(next)
+    editGroups(updated)
+    selectGroup(0)
+  }
   const [publicProfile,setPublicProfile]=useState<Detection>()
   const [submitted,finish]=useState("")
   const [applicationId,setApplicationId]=useState("")
@@ -127,6 +284,7 @@ export function Submit(){
       <MemberBlock title={tr("官网资料")} note={account?.member?tr("申请记录将保存在 {{id}}。仅完成归属认证的站长可管理站点。未通过认证或由他人取得管理权时，站点不再显示在你的管理列表中。",{id:account.profile?.id??tr("用户")}):tr("无需登录即可提交，审核结果可通过选填的联系邮箱沟通。")}>
         <form className="member-form" autoComplete="off" onSubmit={async e=>{
           e.preventDefault()
+          if(busy)return
           const fields=new FormData(e.currentTarget)
           if(!detected){
             let url:URL
@@ -166,7 +324,29 @@ export function Submit(){
               return
             }
             const name=stringField(fields,"name")
+            const suggestedGroups:SuggestedGroup[]=[]
+            const names=new Set(detected.groups.map(g=>g.name))
+            const invalid=(i:number,message:string)=>{
+              selectGroup(i)
+              fail(message)
+              requestAnimationFrame(()=>document.getElementById("submission-groups")?.scrollIntoView({block:"center"}))
+            }
+            for(const [index,g] of groups.entries()){
+              if(!g.modelIds.length&&g.use)continue
+              if(!g.name.trim()||!g.protocol||!g.modelIds.length){
+                invalid(index,tr("请填写分组名称、选择协议并勾选至少一个支持的型号。"))
+                return
+              }
+              if(names.has(g.name.trim())){invalid(index,tr("分组名称与标识不能重复"));return}
+              names.add(g.name.trim())
+              suggestedGroups.push({name:g.name.trim(),protocol:g.protocol,ratio:g.ratio,modelIds:g.modelIds,autoAddModels:g.autoAddModels})
+            }
+            if(!names.size){
+              invalid(0,tr("请填写分组名称、选择协议并勾选至少一个支持的型号。"))
+              return
+            }
             const result=await send<{id:string}>("applications",{
+              suggestedGroups:suggestedGroups.length?suggestedGroups:undefined,
               dedicated:credential==="account"&&entrusted?{username:upstreamUser.trim(),password:upstreamPassword,authorized:true}:undefined,
               dedicatedToken:credential==="token"&&probeToken?{group:tokenGroup.trim(),token:probeToken,authorized:tokenAuthorized}:undefined,
               commerce,domain:detected.domain,manual:manual&&!detected.previewId||undefined,previewId:detected.previewId,name,summary:stringField(fields,"summary"),applicantRole:stringField(fields,"applicantRole"),
@@ -191,7 +371,7 @@ export function Submit(){
                 <label>{tr("专用账号密码")}<span className="probe-password"><Input name="upstreamPassword" type={visible?"text":"password"} value={upstreamPassword} maxLength={160} autoComplete="new-password" onChange={e=>{clearAccountPreview();setUpstreamPassword(e.target.value)}} placeholder={tr("专用账号密码")}/>
                   <button type="button" aria-label={visible?tr("隐藏密码"):tr("显示密码")} onClick={()=>reveal(!visible)}>{visible?<EyeOff size={16}/>:<Eye size={16}/>}</button></span></label>
               </div>
-              <p>{tr("仅用于本次读取分组与倍率，勾选授权后才会保存。")}</p>
+              <p>{tr("本次读取分组、倍率和型号，勾选授权后才会保存账号。")}</p>
               <label className="member-check"><input type="checkbox" checked={entrusted} disabled={!upstreamUser.trim()||!upstreamPassword} onChange={e=>{
                 entrust(e.target.checked)
                 if(!e.target.checked&&detected?.accountRead){setUpstreamUser("");setUpstreamPassword("");reveal(false)}
@@ -212,10 +392,11 @@ export function Submit(){
               <label className="member-check"><input type="checkbox" checked={tokenAuthorized} disabled={!tokenGroup.trim()||!probeToken} onChange={e=>authorizeToken(e.target.checked)}/>{tr("我已获站方授权，允许平台加密保存该分组令牌，审核通过后读取模型并持续探测。调用会消耗额度，结果将公开。")}</label>
             </>}
           </fieldset>}
-          {detected&&(!manual||detected.accountRead)&&<div ref={preview} className="min-w-0 scroll-mt-20"><DetectedProfile data={detected}/></div>}
+          {detected&&(!manual||detected.accountRead)&&<div ref={preview} className="min-w-0 scroll-mt-20"><DetectedProfile data={detected} supplement={{busy,setReading:setReadingModels,update:supplementModels,fail}}/></div>}
           {mode==="demo"&&<p className="note-text">{tr("样例环境不接收目标网站账号密码。")}</p>}
           {detected&&<>
             <label>{tr("展示名称")}<Input required name="name" maxLength={36} defaultValue={detected.name}/></label>
+            <SupplementGroups data={detected} groups={groups} update={editGroups} index={groupIndex} select={selectGroup} busy={busy}/>
             <CommerceFields value={commerce} change={setCommerce} detected={detected}/>
             <p className="note-text">{tr("为避免他人冒用客服身份，公开联系方式仅限完成站长认证后在站长中心填写。提交收录无需认证。")}</p>
             <label>{tr("服务介绍")}<textarea name="summary" required maxLength={250} rows={3} defaultValue={detected.summary}/></label>

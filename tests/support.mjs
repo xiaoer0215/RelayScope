@@ -35,7 +35,7 @@ async function browser(app,{acceptPolicies=true}={}){
   let csrf=""
   async function request(path,payload,status=200,headers={}){
     const authentication=["account/register","account/login","account/email/login","account/password/reset"].includes(path)||
-      path==="account/email/request"&&payload?.purpose!=="bind"||path==="account/oauth/start"&&payload?.intent!=="link"
+      path==="account/email/request"&&payload?.purpose!=="bind"||path==="account/oauth/start"&&payload?.intent!=="link"&&payload?.intent!=="confirm"
     if(acceptPolicies&&authentication&&payload&&typeof payload==="object"&&!Object.hasOwn(payload,"policiesAccepted"))payload={...payload,policiesAccepted:true}
     if(path==="account/register"&&payload?.policiesAccepted===true&&!Object.hasOwn(payload,"email")&&mailboxes.has(app)){
       const email=random().slice(0,24)+"@qa.example"

@@ -12,6 +12,7 @@ import {siteHost} from "../../src/ownership-host.ts"
 import type {CheckBrief} from "../../src/verification.ts"
 import {requireMember} from "../members.ts"
 import {reportIdentity} from "../../src/report-provider.ts"
+import {refreshSummaryScores} from "../historical-scores.ts"
 
 // Persist a directory identity only. Custom addresses and their path prefixes are never recorded.
 async function association(tx:Executor,base:string){
@@ -97,8 +98,10 @@ export function registerShares(app:FastifyInstance,db:Database){
     const joins=service?" JOIN services s ON s.service_id=v.service_id AND s.domain=v.bound_domain AND s.active=1":" LEFT JOIN services s ON s.service_id=v.service_id AND s.domain=v.bound_domain AND s.active=1"
     const rows=await db.rows("SELECT p.brief,v.expires_at,s.service_id FROM run_visibility v JOIN private_runs p ON p.run_id=v.run_id"+joins+" WHERE v.is_shared=1 AND (v.expires_at=0 OR v.expires_at>?)"+(service?" AND s.service_id=?":"")+" ORDER BY p.tested_at DESC,p.run_id DESC LIMIT "+(service?"10":"24"),service?[Date.now(),service]:[Date.now()])
     reply.header("Cache-Control","private, no-store")
-    const reports=rows.map(r=>{
-      const brief=JSON.parse(String(r.brief)) as CheckBrief
+    const summaries=rows.map(r=>JSON.parse(String(r.brief)) as CheckBrief)
+    await refreshSummaryScores(db,summaries,"personal")
+    const reports=rows.map((r,index)=>{
+      const brief=summaries[index]
       const {id,model,score,scoreKind,ability,verdict,testedAt,kind,group}=brief
       return {id,model,score,scoreKind,ability,verdict,testedAt,kind,group,expiresAt:Number(r.expires_at)||undefined,permanent:Number(r.expires_at)===0,service:String(r.service_id??"自定义接口"),...reportIdentity(brief),modelAlias:brief.modelAlias}
     })

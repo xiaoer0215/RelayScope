@@ -71,7 +71,7 @@ export function SubmittedToken({item,changed=false,onConnected}:{item:Submission
       data.worker?tr("已接入，正在安排首次探测"):tr("已接入专用令牌"))
     if(result)onConnected?.()
   }
-  return <section className="submitted-token">
+  return <section className="submitted-token [&_bdi]:wrap-anywhere">
     <div className="flex flex-wrap items-center gap-2">
       <KeyRound size={16}/><strong>{tr("专用探测令牌")}</strong>
       <span>{tr("令牌分组")} · <bdi>{item.tokenGroup}</bdi></span>
@@ -86,7 +86,7 @@ export function SubmittedToken({item,changed=false,onConnected}:{item:Submission
     {allowed&&changed&&<p>{tr("请先保存官网、接入地址与分组，再为已保存的配置接入令牌。")}</p>}
     {allowed&&!changed&&token&&<code dir="ltr" className="block select-all break-all">{token}</code>}
     {allowed&&!changed&&preview&&group&&<>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 min-w-0 [&_label]:max-w-full">
         <label>{tr("探测型号")}<NativeSelect value={model} disabled={busy} onChange={e=>{select(e.target.value);consent(false)}}>
           {preview.models.map(id=>{
             const value=data.models.find(m=>m.id===id)

@@ -10,6 +10,7 @@ dist/
 *.db-wal
 *.db-shm
 *.sqlite*
+!compose.sqlite.yaml
 *.install.json
 *.install.json.*.tmp
 *.zip

@@ -68,16 +68,22 @@ export function paintCertificate(canvas:HTMLCanvasElement,qr:HTMLCanvasElement,r
   const identity=[provider?.name??tr(r.custom?"自定义接口":r.service),group?.name,group&&r.custom?tr("用户自选"):""].filter(Boolean).join(" · ")
   const incomplete=u&&(u.completeRequests??u.reportedRequests)<u.totalRequests
   const actual=e.detectors?.filter(d=>d.status!=="skipped")??[]
-  const matrix=actual.map<{label:string,detail:string,status:DetectorStatus,missing?:boolean,samplingFailure?:boolean}>(d=>{
+  const matrix=actual.map<{label:string,detail:string,status:DetectorStatus|"observation",missing?:boolean}>(d=>{
     const numeric=d.id==="numeric"&&n
     const detail=numeric?n.candidates[0]&&n.usedSamples?n.candidates[0].label+" · "+formatWeight(n.topWeight):tr(n.reason):
       d.id==="tokenizer"&&e.tokenizer?tokenizerNote(e):
       d.passed!==undefined&&d.total?tr("通过 {{passed}} / {{total}} 项",{passed:d.passed,total:d.total}):tr(d.summary)
     return {label:tr(d.label),detail,status:d.status,missing:d.id==="tokenizer"&&!!missingTokenizerUsage(e.calls)}
   })
-  if(!matrix.length)for(const row of r.details.items.filter(x=>x.max>0))matrix.push({label:tr(row.name),detail:row.points+" / "+row.max,status:row.points===row.max?"passed":"warning"})
-  if(e.injection)matrix.push({label:tr("注入大小"),detail:injectionNote(e.injection),samplingFailure:e.injection.state==="failed",
-    status:e.injection.state==="failed"&&!r.details.skippedSections?"failed":e.injection.tokens===undefined?"insufficient":e.injection.tokens<50?"passed":"warning"})
+  if(!matrix.length)for(const row of r.details.items.filter(x=>x.max>0)){
+    if(row.key==="injection"&&e.injection||row.key==="tools"&&e.toolCheck)continue
+    matrix.push({label:tr(row.name),detail:row.points+" / "+row.max,status:row.points===row.max?"passed":"warning"})
+  }
+  if(e.injection){
+    const legacy=r.details.items.find(item=>item.key==="injection")
+    matrix.push({label:tr("注入大小"),detail:injectionNote(e.injection),
+      status:!legacy?"observation":!legacy.known?"insufficient":legacy.points===legacy.max?"passed":"warning"})
+  }
   else if(e.prefix?.count)matrix.push({label:tr("额外输入检测"),detail:prefixMessage(e.prefix),status:e.prefix.state==="elevated"?"warning":e.prefix.state==="normal"?"passed":"insufficient"})
   if(e.toolCheck)matrix.push({label:tr("工具调用"),detail:toolConclusion(e.toolCheck),status:e.toolCheck.state==="passed"?"passed":e.toolCheck.state==="invalid"?"failed":"insufficient"})
   if(e.pelican)matrix.push({label:tr("鹈鹕测试"),detail:tr(rideVerdicts[e.pelican.assessment?.verdict??"unknown"])+" · "+tr("实际输出")+" "+(e.pelican.call?.usage?.outputTokens??"—")+" Token",status:e.pelican.assessment?.verdict==="clear"?"passed":"warning"})
@@ -150,12 +156,12 @@ export function paintCertificate(canvas:HTMLCanvasElement,qr:HTMLCanvasElement,r
   ctx.restore()
   draw(tr("实测证据"),62,gridY-14,21,ink,690,470)
   draw("EVIDENCE   /   "+matrix.length,1138,gridY-14,14,faint,620,350,"right")
-  const labels={passed:"通过",failed:"未通过",warning:"需要复核",insufficient:"证据不足",skipped:"未检测"}
-  matrix.forEach(({label,detail,status,missing,samplingFailure},i)=>{
-    const x=i%2?608:60,y=gridY+Math.floor(i/2)*102,color=status==="passed"?green:status==="failed"?red:orange
+  const labels={passed:"通过",failed:"未通过",warning:"需要复核",insufficient:"证据不足",skipped:"未检测",observation:"仅观察"}
+  matrix.forEach(({label,detail,status,missing},i)=>{
+    const x=i%2?608:60,y=gridY+Math.floor(i/2)*102,color=status==="observation"?faint:status==="passed"?green:status==="failed"?red:orange
     rect(x,y,532,88,panel);ctx.fillStyle=color;ctx.fillRect(x+16,y+18,4,18)
     draw(label,x+31,y+34,18,ink,650,324)
-    draw(tr(samplingFailure?"采样失败":missing&&status==="insufficient"?"用量不全":labels[status]),x+511,y+34,15,color,620,155,"right")
+    draw(tr(missing&&status==="insufficient"?"用量不全":labels[status]),x+511,y+34,15,color,620,155,"right")
     draw(detail,x+30,y+66,16,faint,500,480)
   })
   rect(60,sealY,1080,186,panel)

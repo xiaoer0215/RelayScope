@@ -63,7 +63,7 @@ async function fixture(t,overrides={}){
     if(overrides.pause)await overrides.pause
     return Response.json({...release,...overrides.release},{status:overrides.http??200})
   }
-  const config={run,fetcher,workspace,authorize:overrides.authorize??(async()=>true),log:(...args)=>events.push(args)}
+  const config={run,fetcher,workspace,driver:overrides.driver,authorize:overrides.authorize??(async()=>true),log:(...args)=>events.push(args)}
   const updater=createUpdater(config)
   const server=updateServer(updater)
   const socketPath=process.platform==="win32"?"\\\\.\\pipe\\relayscope-"+randomUUID():join(workspace,"test.sock")
@@ -151,6 +151,20 @@ test("版本按数字比较，忙时拒绝第二次更新，干净构建后只�
   await restarted.recover()
   assert.deepEqual(restarted.status(),status)
   assert.equal((await send(target)).code,422)
+})
+
+test("SQLite 更新和回退沿用原部署的覆盖文件，不引入 MySQL 密钥或依赖",async t=>{
+  const {updater,send,calls,switches}=await fixture(t,{driver:"sqlite",waitError:true})
+  assert.equal((await send(target)).code,202)
+  await updater.finished()
+  assert.equal((await send()).data.state,"rolled-back")
+  assert.deepEqual(switches().map(call=>call.tag),[nextTag,oldTag])
+  const expected=["compose","-f","compose.yaml","-f","compose.sqlite.yaml","-f","deploy/compose.update.yaml"]
+  for(const {args} of calls.filter(call=>call.args?.[0]==="compose")){
+    assert.deepEqual(args.slice(0,expected.length),expected)
+    if(args.includes("up"))assert.ok(args.includes("--no-deps"))
+  }
+  assert.throws(()=>createUpdater({driver:"other"}),/Unsupported deployment database/)
 })
 
 test("远端非正式发布、标签移动、不安全文件及三处版本声明不符时停止构建",async t=>{

@@ -6,6 +6,7 @@ import {syncBuiltinESMExports} from "node:module"
 import dns from "node:dns/promises"
 import https from "node:https"
 import {admin,browser,instance,member,random} from "./support.mjs"
+import {migrate} from "../server/schema.ts"
 
 const service={name:"试用站",id:"lab",domain:"lab.example",access:"https://api.lab.example",revision:0,active:true,summary:"测试",topics:["综合接入"],intro:"示例",color:"#445566",notice:"测试",area:"未提供",registration:"邮件",groups:[
   {id:"g1",name:"通用接入",use:"测试",ratio:1,protocol:"openai",modelIds:["gpt"],rpm:null,concurrency:null}]}
@@ -43,7 +44,7 @@ async function fixture(t,schema){
       const reply=(text="模拟回复",statusCode=200)=>{
         const res=Object.assign(new EventEmitter(),{statusCode,headers:{"content-type":"application/json"},destroy(){}})
         receive(res)
-        res.emit("data",Buffer.from(JSON.stringify({model:alias,choices:[{message:{content:text},finish_reason:"stop"}]})))
+        res.emit("data",Buffer.from(JSON.stringify(typeof text==="object"?text:{model:alias,choices:[{message:{content:text},finish_reason:"stop"}]})))
         res.emit("end")
       }
       const next=responses.shift()
@@ -113,17 +114,29 @@ test("限额试用审核后按人发放，重复并发领取不多占名额，�
   assert.equal(requests.length,0)
 })
 
+test("试用凭据须由原登录账号使用，并校验请求来源",async t=>{
+  const {first,second,guest,publish,requests}=await fixture(t,"trial_login")
+  const item=await publish()
+  await first("account/redeem",item)
+  const {token}=await first("account/trial-token",item)
+  await guest("trial",say,401)
+  await guest("trial",say,401,headers(token))
+  await second("trial",say,401,headers(token))
+  await first("trial",say,403,{...headers(token),"csrf-token":""})
+  assert.equal(requests.length,0)
+  assert.equal((await first("account")).usage[0].callsLeft,2)
+})
+
 test("站内调用和 API 共用额度，末次并发仅放行一次，不允许覆盖商家的地址和型号",async t=>{
-  const {first,second,guest,trial,publish,requests,responses,alias}=await fixture(t,"trial_calls")
+  const {first,second,trial,publish,requests,responses,alias}=await fixture(t,"trial_calls")
   const item=await publish({...trial,calls:1})
   for(const user of [first,second])await user("account/redeem",item)
   const {token}=await first("account/trial-token",item)
-  await guest("trial",say,401)
-  await guest("trial",{...say,model:"mini",base:"https://other.example"},400,headers(token))
+  await first("trial",{...say,model:"mini",base:"https://other.example"},400,headers(token))
   await first("account/trial",{...item,...say,confirmed:false},400)
   const pending=Promise.withResolvers()
   responses.push(reply=>pending.resolve(reply))
-  const call=guest("trial",say,200,headers(token))
+  const call=first("trial",say,200,headers(token))
   const finish=await pending.promise
   await first("account/trial",{...item,...say,confirmed:true},409)
   assert.deepEqual(requests,[{host:"api.lab.example",path:"/v1/chat/completions",model:alias,
@@ -132,29 +145,29 @@ test("站内调用和 API 共用额度，末次并发仅放行一次，不允许
   assert.deepEqual(await call,{text:"模拟回复",callsLeft:0})
   assert.equal((await first("account")).usage[0].callsLeft,0)
   await first("account/trial-token",item,409)
-  await guest("trial",say,409,headers(token))
+  await first("trial",say,409,headers(token))
   assert.equal((await second("offers"))[0].callsLeft,1)
   assert.deepEqual(await second("account/trial",{...item,...say,confirmed:true}),{text:"模拟回复",callsLeft:0})
   assert.equal(requests.length,2)
 })
 
 test("上游失败、空回复和回显密钥都不扣减试用次数，重试成功只扣一次",async t=>{
-  const {first,guest,trial,publish,requests,responses}=await fixture(t,"trial_refund")
+  const {first,trial,publish,requests,responses}=await fixture(t,"trial_refund")
   const item=await publish()
   await first("account/redeem",item)
   const pass=await first("account/trial-token",item)
   responses.push(reply=>reply("上游内部报错",502),reply=>reply("  "),reply=>reply(trial.token))
   for(let i=0;i<3;i++){
-    const response=await guest("trial",say,502,headers(pass.token))
+    const response=await first("trial",say,502,headers(pass.token))
     assert.deepEqual(response,{error:"本次试用未完成，请稍后再试"})
     assert.deepEqual(await first("account/trial-token",item),pass)
   }
-  assert.deepEqual(await guest("trial",say,200,headers(pass.token)),{text:"模拟回复",callsLeft:1})
+  assert.deepEqual(await first("trial",say,200,headers(pass.token)),{text:"模拟回复",callsLeft:1})
   assert.equal(requests.length,4)
 })
 
 test("到达截止时刻后不再展示、领取、取回令牌或继续调用",async t=>{
-  const {first,second,guest,trial,publish,requests}=await fixture(t,"trial_deadline")
+  const {first,second,trial,publish,requests}=await fixture(t,"trial_deadline")
   const expiresAt=Date.now()+60000
   const item=await publish({...trial,expiresAt})
   await first("account/redeem",item)
@@ -164,13 +177,13 @@ test("到达截止时刻后不再展示、领取、取回令牌或继续调用",
   await second("account/redeem",item,409)
   await first("account/trial-token",item,409)
   await first("account/trial",{...item,...say,confirmed:true},409)
-  await guest("trial",say,409,headers(token))
+  await first("trial",say,409,headers(token))
   assert.equal((await first("account")).usage[0].expiresAt,expiresAt)
   assert.equal(requests.length,0)
 })
 
 test("隐藏分组或停用领取人后停止试用，恢复原授权前不会访问上游",async t=>{
-  const {db,first,second,guest,ops,publish,requests}=await fixture(t,"trial_scope")
+  const {db,first,second,ops,publish,requests}=await fixture(t,"trial_scope")
   const item=await publish()
   const {id:memberId}=(await first("account")).member
   await first("account/redeem",item)
@@ -181,19 +194,21 @@ test("隐藏分组或停用领取人后停止试用，恢复原授权前不会�
   assert.deepEqual(await first("offers"),[])
   await second("account/redeem",item,409)
   await first("account/trial-token",item,409)
-  await guest("trial",say,409,headers(token))
+  await first("trial",say,409,headers(token))
   await setGroup(true)
   assert.equal((await second("offers"))[0].remaining,1)
   await ops("ops/members",{id:memberId,enabled:false})
-  await guest("trial",say,409,headers(token))
+  await first("trial",say,401,headers(token))
   assert.equal(requests.length,0)
   await ops("ops/members",{id:memberId,enabled:true})
-  assert.deepEqual(await guest("trial",say,200,headers(token)),{text:"模拟回复",callsLeft:1})
+  await first("trial",say,401,headers(token))
+  await second("account/redeem",item)
+  assert.deepEqual(await second("account/trial",{...item,...say,confirmed:true}),{text:"模拟回复",callsLeft:1})
   assert.equal(requests.length,1)
 })
 
 test("仅发布者可撤回，撤回中止正在执行的请求并使所有试用令牌失效",async t=>{
-  const {db,first,second,seller,guest,publish,requests,responses}=await fixture(t,"trial_stop")
+  const {db,first,second,seller,publish,requests,responses}=await fixture(t,"trial_stop")
   const item=await publish()
   await first("account/redeem",item)
   const {token}=await first("account/trial-token",item)
@@ -203,16 +218,119 @@ test("仅发布者可撤回，撤回中止正在执行的请求并使所有试�
     signal.addEventListener("abort",()=>req.emit("error",Error("cancelled")),{once:true})
     pending.resolve(signal)
   })
-  const call=guest("trial",say,502,headers(token))
+  const call=first("trial",say,502,headers(token))
   const signal=await pending.promise
   await seller("account/withdraw",item)
   assert.equal(signal.aborted,true)
   await call
   await first("account/trial-token",item,409)
   await second("account/redeem",item,409)
-  await guest("trial",say,409,headers(token))
+  await first("trial",say,409,headers(token))
   assert.equal(requests.length,1)
   assert.equal((await db.rows("SELECT ciphertext FROM offers"))[0].ciphertext,null)
   assert.equal((await db.rows("SELECT ciphertext FROM trial_passes"))[0].ciphertext,null)
   assert.equal((await first("account")).usage[0].stage,"revoked")
+})
+
+test("新额度福利作为额度卡密发布，登录用户可每月领取且保留每次记录",async t=>{
+  const {db,first,publish}=await fixture(t,"trial_monthly_claims")
+  const cardOffer={...common,kind:"credit",amount:125,cards:["MONTH-A","MONTH-B"],claimPolicy:"monthly"}
+  const item=await publish(cardOffer)
+  const [listed]=await first("offers")
+  assert.equal(listed.kind,"voucher")
+  assert.equal(listed.amount,125)
+  await first("account/redeem",item)
+  const originalClaim=(await first("offers"))[0]
+  assert.equal(originalClaim.claimable,false)
+  await first("account/redeem",item,409)
+  await first("account/voucher",{id:item.id,claimId:originalClaim.claimId})
+  const earlier=Date.now()-40*86400000
+  await db.run("UPDATE offer_usage SET used_at=? WHERE offer_id=?",[earlier,item.id])
+  await db.run("UPDATE offer_claims SET used_at=? WHERE offer_id=?",[earlier,item.id])
+  assert.equal((await first("offers"))[0].claimable,true)
+  await first("account/redeem",item)
+  const newer=await first("account")
+  assert.equal(newer.usage.length,2)
+  assert.equal(newer.usage[0].title,cardOffer.title)
+  assert.ok(newer.usage[0].claimId&&newer.usage[1].claimId)
+  assert.notEqual(newer.usage[0].claimId,newer.usage[1].claimId)
+  const original=(await first("account/voucher",{id:item.id,claimId:originalClaim.claimId})).code
+  const second=(await first("account/voucher",{id:item.id})).code
+  assert.notEqual(original,second)
+  assert.deepEqual([original,second].sort(),cardOffer.cards.sort())
+  assert.equal((await first("account")).member.credit,0)
+  assert.equal((await db.rows("SELECT COUNT(*) AS n FROM offer_claims WHERE offer_id=?",[item.id]))[0].n,2)
+})
+
+test("上游提示额度耗尽时自动停用在线试用并撤销所有令牌",async t=>{
+  const {db,first,trial,publish,responses}=await fixture(t,"trial_quota_exhausted")
+  const item=await publish({...trial,calls:2})
+  await first("account/redeem",item)
+  const pass=await first("account/trial-token",item)
+  responses.push(reply=>reply("上游余额不足",402))
+  const result=await first("trial",say,409,headers(pass.token))
+  assert.match(result.error,/额度已用尽/)
+  assert.equal((await db.rows("SELECT stage,ciphertext FROM offers WHERE offer_id=?",[item.id]))[0].stage,"revoked")
+  assert.equal((await db.rows("SELECT ciphertext FROM trial_passes WHERE offer_id=?",[item.id]))[0].ciphertext,null)
+  assert.equal((await db.rows("SELECT ciphertext FROM offer_claims WHERE offer_id=?",[item.id]))[0].ciphertext,null)
+  await first("trial",say,409,headers(pass.token))
+})
+
+test("临时限流保留活动，只有结构化的额度耗尽错误才会停止试用",async t=>{
+  const {first,second,trial,publish,responses,requests}=await fixture(t,"trial_quota_response")
+  const item=await publish({...trial,calls:2})
+  await first("account/redeem",item)
+  const ask={...item,...say,confirmed:true}
+  responses.push(reply=>reply({error:{code:"rate_limit_exceeded",message:"too many requests"}},429),
+    reply=>reply("余额不足，insufficient_quota 是错误码"),
+    reply=>reply({error:{code:"insufficient_quota",message:"quota exceeded"}},429))
+  await first("account/trial",ask,502)
+  assert.equal((await first("offers"))[0].callsLeft,2)
+  assert.equal((await first("account/trial",ask)).callsLeft,1)
+  assert.equal((await second("offers"))[0].remaining,1)
+  assert.match((await first("account/trial",ask,409)).error,/额度已用尽/)
+  assert.deepEqual(await first("offers"),[])
+  await second("account/redeem",item,409)
+  assert.equal(requests.length,3)
+})
+
+test("每月领取的试用分开计数，历史名额只允许原账号使用",async t=>{
+  const {db,first,second,trial,publish,requests}=await fixture(t,"trial_monthly_calls")
+  const item=await publish({...trial,claimPolicy:"monthly"})
+  await first("account/redeem",item)
+  const original=(await first("account")).usage[0]
+  await first("account/redeem",item,409)
+  const earlier=Date.now()-40*86400000
+  await db.run("UPDATE offer_usage SET used_at=? WHERE offer_id=?",[earlier,item.id])
+  await db.run("UPDATE offer_claims SET used_at=? WHERE offer_id=?",[earlier,item.id])
+  await first("account/redeem",item)
+  const ask={...item,...say,confirmed:true,claimId:original.claimId}
+  await second("account/trial",ask,409)
+  await second("account/trial-token",{...item,claimId:original.claimId},404)
+  assert.equal((await first("account/trial",ask)).callsLeft,1)
+  assert.deepEqual((await first("account")).usage.map(row=>row.callsLeft),[2,1])
+  assert.equal((await first("offers"))[0].callsLeft,2)
+  assert.equal((await first("account/trial",{...item,...say,confirmed:true})).callsLeft,1)
+  assert.deepEqual((await first("account")).usage.map(row=>row.callsLeft),[1,1])
+  assert.equal(requests.length,2)
+})
+
+test("升级旧版领取记录后卡密和剩余次数不变，再次迁移不会重复回填",async t=>{
+  const {db,first,publish}=await fixture(t,"trial_migrate_claims")
+  const trial=await publish()
+  const card=await publish({...common,kind:"voucher",cards:["LEGACY-A","LEGACY-B"]})
+  for(const item of [trial,card])await first("account/redeem",item)
+  await first("account/trial",{...trial,...say,confirmed:true})
+  const voucher=await first("account/voucher",card),pass=await first("account/trial-token",trial)
+  await db.run("DELETE FROM offer_claims")
+  await db.run("DELETE FROM schema_log WHERE version_num>=41")
+  await migrate(db)
+  await migrate(db)
+  const {usage}=await first("account")
+  assert.equal(usage.length,2)
+  const claim=item=>({...item,claimId:usage.find(row=>row.id===item.id).claimId})
+  assert.ok(claim(card).claimId&&claim(trial).claimId)
+  assert.deepEqual(await first("account/voucher",claim(card)),voucher)
+  assert.deepEqual(await first("account/trial-token",claim(trial)),pass)
+  assert.equal((await first("account/trial",{...claim(trial),...say,confirmed:true})).callsLeft,0)
 })

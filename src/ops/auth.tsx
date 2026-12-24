@@ -1,17 +1,20 @@
 import {useEffect,useState} from "react"
-import {LockKeyhole,Mail,ShieldCheck} from "lucide-react"
+import {ExternalLink,LockKeyhole,Mail,ShieldCheck} from "lucide-react"
 import {get,messageFor} from "../api"
-import {tr} from "../i18n"
+import {newTabProps,href,tr} from "../i18n"
 import {callbackPath,challengeActions,identityProviders,providerNames,type AuthPanel,type ChallengeAction} from "../sign-in-policy"
 import {Input} from "../ui/input"
 import {Button} from "../ui/button"
 import {NativeSelect} from "../ui/native-select"
 import {Block,useOps} from "./context"
+import {isPageHidden} from "../page-visibility"
 
 const actionLabels:Record<ChallengeAction,string>={register:"注册",login:"用户登录",reset:"找回密码",verify:"模型验真",pelican:"鹈鹕测试"}
-function Toggle({name,checked,label=tr("启用")}:{name:string,checked:boolean,label?:string}){
-  return <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium">
-    <input type="checkbox" className="size-4 shrink-0 accent-primary" name={name} defaultChecked={checked}/>{label}
+const actionPaths:Record<ChallengeAction,string>={register:"register",login:"login",reset:"login?next=account&method=reset",verify:"verify",pelican:"verify?tab=pelican"}
+function Toggle({name,checked,label=tr("启用"),change}:{name:string,checked:boolean,label?:string,change?:(value:boolean)=>void}){
+  return <label className="inline-flex min-w-0 cursor-pointer items-center gap-2 text-sm font-medium wrap-anywhere">
+    <input type="checkbox" className="size-4 shrink-0 accent-primary" name={name}
+      {...(change?{checked,onChange:(e:React.ChangeEvent<HTMLInputElement>)=>change(e.target.checked)}:{defaultChecked:checked})}/>{label}
   </label>
 }
 function SecretField({label,name,saved}:{label:string,name:string,saved:boolean}){
@@ -19,11 +22,15 @@ function SecretField({label,name,saved}:{label:string,name:string,saved:boolean}
     placeholder={saved?tr("已保存，留空保持不变"):tr("尚未配置")}/></label>
 }
 function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=>void}){
-  const {save,busy}=useOps()
+  const {save,busy,data}=useOps()
   const {mail,turnstile,providers}=value
   const [port,changePort]=useState(mail.port)
   const [secure,setSecure]=useState(mail.secure)
-  return <form className="ops-form" autoComplete="off" onSubmit={async e=>{
+  const [protection,changeProtection]=useState(turnstile.enabled)
+  const [actions,changeActions]=useState(turnstile.actions)
+  const [mailOn,changeMail]=useState(mail.enabled)
+  const [siteKey,changeSiteKey]=useState(turnstile.siteKey)
+  return <form className="ops-form auth-options grid min-w-0 items-start gap-(--work-gap) @min-[1000px]/admin:grid-cols-2" autoComplete="off" onSubmit={async e=>{
     e.preventDefault()
     const form=e.currentTarget,fields=new FormData(form)
     const text=(key:string)=>String(fields.get(key)??"")
@@ -31,14 +38,14 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
       revision:value.revision,
       emailRegistration:fields.has("emailRegistration"),
       mail:{enabled:fields.has("mail"),host:text("host"),port,secure,user:text("user"),from:text("from"),password:text("smtpPassword")},
-      turnstile:{enabled:fields.has("turnstile"),siteKey:text("siteKey"),secret:text("privateKey"),actions:challengeActions.filter(k=>fields.has("challenge-"+k))},
+      turnstile:{enabled:protection,siteKey,secret:text("privateKey").trim(),actions},
       providers:Object.fromEntries(identityProviders.map(id=>[id,{enabled:fields.has(id),clientId:text(id+"Id"),secret:text(id+"Secret")}]))
     },tr("登录与安全设置已保存。"))
     if(result)update(result)
     else for(const input of form.querySelectorAll<HTMLInputElement>('input[type="password"]'))input.value=""
   }}>
     {!value.keyReady&&<p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm">{tr("请先配置独立的 AUTH_KEY。")}</p>}
-    <Block title={tr("邮箱验证码")} hint={tr("用于邮箱登录、找回密码和绑定邮箱，也可为注册发送验证码。")} action={<Toggle name="mail" checked={mail.enabled}/>}>
+    <Block title={tr("邮箱验证码")} hint={tr("用于邮箱登录、找回密码和绑定邮箱，也可为注册发送验证码。")} action={<Toggle name="mail" checked={mailOn} change={changeMail}/>}>
       <div className="form-grid">
         <div className="full flex flex-wrap items-center gap-x-5 gap-y-1 rounded-md bg-slate-50 px-3 py-2.5">
           <Toggle name="emailRegistration" checked={value.emailRegistration??mail.enabled} label={tr("邮箱注册")}/>
@@ -65,20 +72,38 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
         <p className="ops-help"><Mail size={16}/>{tr("更换主机或用户名时，请重新填写密码。")}</p>
       </div>
     </Block>
-    <Block title="Cloudflare Turnstile" hint={tr("仅勾选的操作需要人机验证。开启前，请在 Cloudflare 中添加本站域名。")} action={<Toggle name="turnstile" checked={turnstile.enabled}/>}>
+    <Block title="Cloudflare Turnstile" hint={tr("仅勾选的操作需要人机验证。开启前，请在 Cloudflare 中添加本站域名。")} action={<Toggle name="turnstile" checked={protection} change={changeProtection}/>}>
       <div className="form-grid">
-        <label>{tr("站点密钥")}<Input defaultValue={turnstile.siteKey} name="siteKey" dir="ltr" maxLength={128} placeholder="Site Key"/></label>
+        <label>{tr("站点密钥")}<Input value={siteKey} onChange={e=>changeSiteKey(e.target.value)} name="siteKey" dir="ltr" maxLength={128} placeholder="Site Key"/></label>
         <SecretField label={tr("私钥")} name="privateKey" saved={turnstile.hasSecret}/>
-        <fieldset className="full flex flex-wrap gap-x-6 gap-y-3">
+        <fieldset className="full grid min-w-0 gap-2 protected-actions">
           <legend className="mb-2 text-sm font-medium">{tr("保护范围")}</legend>
-          {challengeActions.map(k=><Toggle key={k} name={"challenge-"+k} checked={turnstile.actions.includes(k)} label={tr(actionLabels[k])}/>)}
+          <div className="min-w-0 divide-y rounded-md border">
+            {challengeActions.map(k=>{
+              const enabled=protection&&actions.includes(k)
+              const pending=enabled!==(turnstile.enabled&&turnstile.actions.includes(k))||
+                enabled&&(siteKey.trim()!==turnstile.siteKey||k==="reset"&&mailOn!==mail.enabled)
+              const needsMail=k==="reset"&&enabled&&!mailOn
+              const status=needsMail?tr("需开启邮箱验证码"):pending?tr("待保存"):enabled?tr("已启用"):tr("未启用")
+              return <div key={k} className="flex min-w-0 flex-wrap items-center justify-between gap-1 px-3 py-2">
+                <Toggle name={"challenge-"+k} checked={actions.includes(k)} label={tr(actionLabels[k])}
+                  change={checked=>changeActions(current=>checked?[...current,k]:current.filter(item=>item!==k))}/>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs wrap-anywhere">
+                  <span className={pending||needsMail?"text-amber-700":enabled?"text-emerald-700":"text-slate-500"}>{status}</span>
+                  {!isPageHidden(actionPaths[k],data.settings.branding.hiddenPages)&&<a href={href(actionPaths[k])} {...newTabProps()} className="inline-flex min-h-7 items-center gap-1 text-slate-600 hover:underline"
+                    aria-label={tr("查看前台")+" · "+tr(actionLabels[k])}>{tr("查看前台")}<ExternalLink size={13}/></a>}
+                </div>
+              </div>
+            })}
+          </div>
+          <p className="text-xs leading-5 text-slate-600">{tr("保存后，对应表单会显示人机验证。注册或登录任一项开启时，快捷登录也需验证。")}</p>
         </fieldset>
       </div>
     </Block>
     <Block title={tr("快捷登录")} hint={tr("在各平台配置下方回调地址。首次授权会创建独立账号，不会按同名邮箱合并。")}>
-      <div className="grid divide-y">
-        {identityProviders.map(id=><section key={id} className="min-w-0">
-          <header className="flex items-center justify-between gap-3 px-5 pt-5">
+      <div className="auth-providers grid grid-cols-[repeat(auto-fit,minmax(min(100%,310px),1fr))] gap-3 p-(--work-pad)">
+        {identityProviders.map(id=><section key={id} className="min-w-0 rounded-md border border-border">
+          <header className="flex flex-wrap items-center justify-between gap-3 px-3.5 pt-3.5">
             <h3 className="flex items-center gap-2 text-sm"><ShieldCheck size={16}/>{providerNames[id]}</h3>
             <Toggle name={id} checked={providers[id].enabled} label={tr("启用 {{name}}",{name:providerNames[id]})}/>
           </header>
@@ -92,7 +117,7 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
         </section>)}
       </div>
     </Block>
-    {value.keyReady&&<div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 rounded-md border bg-white px-4 py-3 shadow-sm">
+    {value.keyReady&&<div className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-md border bg-white px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-sm">
       <p className="ops-help min-w-0"><LockKeyhole className="shrink-0" size={15}/>{tr("密钥加密保存，后台不回显。")}</p>
       <Button type="submit" disabled={busy}>{busy?tr("正在保存…"):tr("保存设置")}</Button>
     </div>}

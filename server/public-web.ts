@@ -1,12 +1,14 @@
+import {publicAnnouncement,recentAnnouncements} from "./announcements.ts"
 import {builtResource} from "./preview.ts"
 import {readFileSync} from "node:fs"
 import type {FastifyInstance} from "fastify"
 import type {ServiceRecord} from "../src/contracts.ts"
 import {defaultBranding} from "../src/config.ts"
-import {reportIdentity} from "../src/report-provider.ts"
+import {isPageHidden} from "../src/page-visibility.ts"
+import {reportDisclaimer,reportIdentity,reportTitle} from "../src/report-provider.ts"
 import {verdicts,type Verdict} from "../src/verification.ts"
 import {tools,toolsDescription} from "../src/tool-catalog.ts"
-import {defaultLanguage,languages,pathParts,privatePages,publicPages,publicPath,redirectParams,ruleRedirect,siteRoute,type Language} from "../src/public-paths.ts"
+import {defaultLanguage,languages,pathParts,privatePages,publicPages,publicPath,providerPageName,redirectParams,ruleRedirect,siteRoute,type Language} from "../src/public-paths.ts"
 import {rate} from "./auth.ts"
 import {configuration,getModels} from "./repository.ts"
 import {publicProfileText} from "./public-profile-text.ts"
@@ -16,7 +18,7 @@ const escape=(text:string)=>text.replaceAll("&","&amp;").replaceAll("<","&lt;").
 const json=(data:unknown)=>JSON.stringify(data).replaceAll("<","\\u003c").replaceAll(">","\\u003e").replaceAll("&","\\u0026")
 const localeCodes=Object.keys(languages) as Language[]
 const guideNames=new Set(["basics","ratio","responses","google","anthropic","openai"])
-const accountNames=new Set(["overview","favorites","verifications","wallet","listings","reviews","messages","support","benefits","security","merchant","publish","probe","business","profile","company"])
+const accountNames=new Set(["overview","favorites","verifications","wallet","listings","reviews","messages","support","benefits","security","merchant","publish","probe","business","profile","company","replies"])
 const legacyPages=new Map([["sitemap.php","sitemap.xml"],["robots.php","robots.txt"],["index.html",""],["index.php",""],["home",""],["sites.php","providers"],["sites.html","providers"],["submit.php","submit"],["submit.html","submit"],["progress.html","account/listings"],["progress.php","account/listings"]])
 const slugs=Object.keys(publicPages).map(key=>key==="home"?"":key)
 const isPrivate=(key:string)=>Object.hasOwn(privatePages,key)
@@ -120,7 +122,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const {mode,revision,settings:{branding,lines}}=await configuration(db)
     if(mode!=="live"||!branding.indexable||!branding.sitemap||!origin)return
     const {listed,models}=await index(revision)
-    const paths=[...slugs,...[...models.keys()].map(id=>"model/"+id),...listed.map(siteRoute)]
+    const paths=[...slugs.filter(path=>!isPageHidden(path,branding.hiddenPages)),...(isPageHidden("models",branding.hiddenPages)?[]:[...models.keys()].map(id=>"model/"+id)),...listed.map(siteRoute)]
     const header='<?xml version="1.0" encoding="UTF-8"?>\n'
     const ns=' xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     const {source,args}=reportSource(db,lines[0].id)
@@ -142,6 +144,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
   app.get("/*",{config:rate(180)},async(req,reply)=>{
     const url=new URL("http://local.invalid"+req.raw.url)
     const {path,lang}=pathParts(url.pathname)
+    if(path==="setup")return reply.redirect(publicPath("ops",lang))
     const params=url.searchParams
     const {keys,dictionaries,template}=resources()
     const dict=dictionaries.get(lang)!
@@ -164,7 +167,7 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       const home=publicPath("",lang),providers=publicPath("providers",lang)
       const initial='<main class="not-found-server"><strong>404</strong><p>'+escape(title)+"</p><nav>"+
         '<a href="'+escape(home)+'">'+escape(translate("Return to the main page."))+"</a>"+
-        '<a href="'+escape(providers)+'">'+escape(translate("Visit the service provider"))+"</a>"+
+        (isPageHidden("providers",branding.hiddenPages)?"":'<a href="'+escape(providers)+'">'+escape(translate("Visit the service provider"))+"</a>")+
         "</nav></main><noscript><p>"+escape(description)+"</p></noscript>"
       const html=template.replace("<html lang=\"zh-CN\">","<html lang=\""+lang+"\" dir=\""+(lang==="ar"?"rtl":"ltr")+"\">")
         .replace(/<!--(metadata|initial)-->/g,(_,slot)=>slot==="metadata"?metadata:initial)
@@ -178,10 +181,12 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       return xml?reply.type("application/xml; charset=utf-8").send(xml):missingResource()
     }
     const redirect=(dest:string,query="")=>reply.redirect(publicPath(dest,lang)+query,301)
-    if(legacyPages.has(path))return redirect(legacyPages.get(path)!,redirectParams(params,false))
+    const {revision,mode,settings:{branding:b,lines}}=await configuration(db)
+    const legacyPath=legacyPages.get(path)
+    if(isPageHidden((legacyPath??path)+url.search,b.hiddenPages))return missingPage()
+    if(legacyPath!==undefined)return redirect(legacyPath,redirectParams(params,false))
     const ruleTarget=ruleRedirect(path)
     if(ruleTarget)return redirect(ruleTarget)
-    const {revision,mode,settings:{branding:b,lines}}=await configuration(db)
     const {listed,models,sites}=await index(revision)
     const legacy=path.match(/^(?:site\/(\d+)(?:\.html)?|(?:site|claim|go)\.php)$/)
     if(legacy){
@@ -190,15 +195,18 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       const [row]=await db.rows<{service_id:string}>("SELECT service_id FROM legacy_records WHERE kind='sites' AND source_id=?",[oldId])
       const target=row&&sites.get(row.service_id)
       if(!target||target.simulated)return missingPage()
-      if(path==="claim.php")return redirect("account/merchant","?group="+encodeURIComponent(target.id))
+      if(path==="claim.php")return isPageHidden("account/merchant",b.hiddenPages)?missingPage():redirect("account/merchant","?group="+encodeURIComponent(target.id))
       return redirect(siteRoute(target),redirectParams(params,true))
     }
     const [key,id,domain,...extra]=(path||"home").split("/")
     if(extra.length||key!=="site"&&domain!==undefined)return missingPage()
     if(key!=="site"&&key!=="model"&&!isPublic(key)&&!isPrivate(key))return missingPage()
-    if(id&&!(["site","model","guide","account","report","check"].includes(key)))return missingPage()
+    if(id&&!(["site","model","guide","account","report","check","announcements"].includes(key)))return missingPage()
     if(key==="account"&&id&&!accountNames.has(id)||key==="guide"&&id&&!guideNames.has(id))return missingPage()
     if((key==="report"||key==="check")&&!/^[a-z0-9_-]{1,70}$/.test(id??""))return missingPage()
+    const notice=key==="announcements"&&id?await publicAnnouncement(db,id):undefined
+    if(key==="announcements"&&id&&!notice)return missingPage()
+    if(notice)reply.header("Cache-Control","no-store")
     const site=key==="site"?sites.get(id):undefined
     const model=key==="model"?models.get(id):undefined
     if(key==="site"&&!site||key==="model"&&!model)return missingPage()
@@ -224,11 +232,11 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const tested=publicReport?new Date(Number(publicReport.testedAt)):undefined
     const day=tested?.toLocaleDateString(lang,{timeZone:"Asia/Shanghai",year:"numeric",month:"short",day:"numeric"})
     const result=publicReport&&Object.hasOwn(verdicts,publicReport.verdict)?translate(verdicts[publicReport.verdict]):undefined
-    const name=publicReport?[identity?.name??translate("自定义接口"),target?.name??translate("自定义模型"),translate("公开验真报告"),day].join(" · "):
-      pagePath==="positions"?translate(publicPages.positions):site?site.name+" · "+site.domain:model?model.name:key==="home"?local("subtitle"):translate({...publicPages,...privatePages}[key as keyof typeof publicPages])
-    const title=name+" · "+b.name
-    const description=publicReport?tidy([name,result,identity?.domain!==identity?.name&&identity?.domain].filter(Boolean).join(" · ")):
-      key==="tools"?translate(toolsDescription):site?tidy(site.name+" ("+site.domain+") · "+(site.summary||local("description"))):key==="home"?local("description"):tidy(name+" · "+local("description"))
+    const name=publicReport?[identity?.name??translate("自定义接口"),target?.name??translate("自定义模型"),translate(reportTitle)].join(" · "):
+      notice?notice.title+" · "+translate(publicPages.announcements):pagePath==="positions"?translate(publicPages.positions):site?providerPageName(site.name,translate):model?model.name:key==="home"?local("subtitle"):translate({...publicPages,...privatePages}[key as keyof typeof publicPages])
+    const title=name+(site&&lang.startsWith("zh")?"丨":" · ")+b.name
+    const description=publicReport?tidy([name,day,result,identity?.domain!==identity?.name&&identity?.domain].filter(Boolean).join(" · ")):
+      notice?tidy(notice.body):key==="tools"?translate(toolsDescription):site?tidy(site.name+" ("+site.domain+") · "+(site.summary||local("description"))):key==="home"?local("description"):tidy(name+" · "+local("description"))
     const robots=canIndex?"index,follow":"noindex,nofollow"
     const reportMetadata=key==="check"&&req.headers.accept==="application/json"
     if(reportMetadata&&!publicReport)return reply.header("X-Robots-Tag",robots).type("application/json").send("null")
@@ -240,31 +248,36 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       '<meta name="application-name" content="'+escape(b.name)+'">',
       '<meta name="keywords" content="'+escape([...new Set([site?.name,site?.domain,model?.name,identity?.name,identity?.domain,target?.name,local("keywords")].filter(Boolean))].join(", "))+'">',
       '<meta property="og:site_name" content="'+escape(b.name)+'">',
-      '<meta property="og:type" content="'+(publicReport?"article":"website")+'">',
+      '<meta property="og:type" content="'+(publicReport||notice?"article":"website")+'">',
       '<meta property="og:title" content="'+escape(title)+'">',
       '<meta property="og:description" content="'+escape(description)+'">',
       '<meta property="og:locale" content="'+lang.replace("-","_")+'">'
     ]
+    if(key==="supplier")head.push('<meta name="hidden-pages" content="'+escape(b.hiddenPages.join(" "))+'">')
     if(canIndex){
       head.push('<link rel="canonical" href="'+escape(canonical)+'">','<meta property="og:url" content="'+escape(canonical)+'">')
       for(const code of [...localeCodes,"x-default"] as const)head.push('<link rel="alternate" hreflang="'+code+'" href="'+escape(origin+publicPath(pagePath,code==="x-default"?defaultLanguage:code))+'">')
-      const webpage={"@context":"https://schema.org","@type":publicReport?"Report":key==="home"?"WebSite":key==="providers"||key==="models"||key==="tools"?"CollectionPage":"WebPage",name:key==="home"?b.name:name,url:canonical,description,inLanguage:lang,
+      const webpage={"@context":"https://schema.org","@type":publicReport?"Report":notice?"Article":key==="home"?"WebSite":key==="providers"||key==="models"||key==="tools"?"CollectionPage":"WebPage",name:key==="home"?b.name:name,url:canonical,description,inLanguage:lang,
         ...(site?{about:{"@type":"Organization",name:site.name,url:"https://"+site.domain}}:{}),
+        ...(notice?{headline:notice.title,datePublished:new Date(Number(notice.createdAt)).toISOString()}:{}),
         ...(tested?{headline:name,datePublished:tested.toISOString(),publisher:{"@type":"Organization",name:b.name,url:origin},
           about:[
             ...(identity?.name?[{"@type":"Organization",name:identity.name,...(identity.domain?{url:"https://"+identity.domain}:{}),...(linked?{mainEntityOfPage:origin+publicPath(siteRoute(linked),lang)}:{})}]:[]),
-            {"@type":"Thing",name:target?.name??translate("自定义模型"),...(target?{url:origin+publicPath("model/"+target.id,lang)}:{})}
+            {"@type":"Thing",name:target?.name??translate("自定义模型"),...(target&&!isPageHidden("models",b.hiddenPages)?{url:origin+publicPath("model/"+target.id,lang)}:{})}
           ]}:{})}
       if(reportMetadata)return reply.header("X-Robots-Tag",robots).send(webpage)
       head.push('<script type="application/ld+json">'+json(webpage)+'</script>')
     }
     const links=(dest:string,title:string)=>'<a href="'+escape(publicPath(dest,lang))+'">'+escape(title)+'</a>'
-    const navigation=Object.entries(publicPages).map(([k,v])=>links(k==="home"?"":k,translate(v))).join(" · ")
-    const children=key==="providers"||key==="home"?listed.slice(0,key==="home"?20:1000).map(item=>links(siteRoute(item),item.name)):key==="models"?[...models.values()].map(item=>links("model/"+item.id,item.name)):[]
-    if(key==="tools")for(const tool of tools)children.push('<a href="'+escape(tool.url)+'" rel="noreferrer">'+escape(translate(tool.name))+'</a>')
+    const navigation=Object.entries(publicPages).filter(([key])=>!isPageHidden(key,b.hiddenPages)).map(([k,v])=>links(k==="home"?"":k,translate(v))).join(" · ")
+    const children=key==="providers"||key==="home"?listed.slice(0,key==="home"?30:1000).map(item=>links(siteRoute(item),item.name)):key==="models"?[...models.values()].map(item=>links("model/"+item.id,item.name)):[]
+    if(key==="announcements"&&!notice&&canIndex){
+      for(const row of await recentAnnouncements(db))children.push(links("announcements/"+row.id,row.title))
+    }
+    if(key==="tools")for(const tool of tools)children.push('<a href="'+escape(tool.url)+'" target="_blank" rel="noopener noreferrer" title="'+escape(translate("在新标签页打开"))+'">'+escape(translate(tool.name))+'</a>')
     if(linked)children.push(links(siteRoute(linked),linked.name))
-    if(target)children.push(links("model/"+target.id,target.name))
-    const crawl=canIndex?'<main class="wrap crawl-page"><nav>'+navigation+'</nav><h1>'+escape(name)+'</h1><p>'+escape(description)+'</p>'+children.map(anchor=>"<div>"+anchor+"</div>").join("")+"</main>":""
+    if(target&&!isPageHidden("models",b.hiddenPages))children.push(links("model/"+target.id,target.name))
+    const crawl=canIndex?'<main class="wrap crawl-page"><nav>'+navigation+'</nav><h1>'+escape(name)+'</h1><p>'+escape(notice?.body??description)+'</p>'+(publicReport?'<p>'+escape(translate(reportDisclaimer))+'</p>':'')+children.map(anchor=>"<div>"+anchor+"</div>").join("")+"</main>":""
     const initial='<div class="boot startup" role="status"><strong dir="auto">'+escape(b.name)+'</strong><span>'+escape(translate("正在加载评测数据…"))+'</span></div>'+
       '<noscript>'+(crawl||escape(name))+'</noscript>'
     const html=template.replace('<html lang="zh-CN">','<html lang="'+lang+'" dir="'+(lang==="ar"?"rtl":"ltr")+'">')

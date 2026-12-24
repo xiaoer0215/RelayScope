@@ -1,7 +1,7 @@
 import {useRef,useState,useEffect} from "react"
 import {Award,BadgeCheck,Clipboard,Copy,Download,FileJson,Moon,ShieldAlert,Sun,X,CodeXml,ZoomIn,ZoomOut} from "lucide-react"
 import {Button} from "./ui/button"
-import {brandName,tr} from "./i18n"
+import {newTabProps,brandName,tr} from "./i18n"
 import type {CheckResult} from "./verification"
 import {badgeSvg,certificateConclusion,certificateEvidence,certificateUrl,paintCertificate,paintQR} from "./certificate-art"
 import {timestamp} from "./api"
@@ -65,8 +65,8 @@ export function CertificateButton({report:r}:{report:CheckResult}){
       </header>
       <div tabIndex={0} className="certificate-scroll" data-zoom={zoom} data-dark={dark}><canvas ref={canvas} aria-label={r.evidence.requested+" · "+certificateConclusion(r)}/></div>
       <div className="certificate-proof"><canvas ref={qr} aria-label={tr("扫码核对原报告及有效状态")}/><section>
-        <b>{tr("核验链接")}</b><a dir="ltr" href={url} target="_blank" rel="noreferrer">{url}</a>
-        <a className="certificate-badge" href={url} target="_blank" rel="noreferrer"><img alt={tr("验真徽章")} src={"data:image/svg+xml,"+encodeURIComponent(badgeSvg(r))}/></a>
+        <b>{tr("核验链接")}</b><a dir="ltr" href={url} {...newTabProps()}>{url}</a>
+        <a className="certificate-badge" href={url} {...newTabProps()}><img alt={tr("验真徽章")} src={"data:image/svg+xml,"+encodeURIComponent(badgeSvg(r))}/></a>
         <span>{tr("签章仅验证平台记录，无法证明上游官方身份。")}</span></section></div>
       <footer>
         <Button onClick={()=>void action("png")}><Download/>{tr("下载高清 PNG")}</Button>

@@ -6,6 +6,7 @@ import {createServer} from "node:http"
 import {createConnection} from "node:net"
 import {dirname,isAbsolute,join} from "node:path"
 import {once} from "node:events"
+import {parseEnv} from "node:util"
 
 const repository="xiaoer0215/RelayScope"
 const versionPattern=/^(?:0|[1-9]\d{0,7})\.(?:0|[1-9]\d{0,7})\.(?:0|[1-9]\d{0,7})$/
@@ -14,7 +15,6 @@ const digest=/^sha256:[a-f0-9]{64}$/
 const maxBody=512
 const stateDir="/var/lib/relayscope-update"
 const approval="/etc/relayscope-update/approved.json"
-const compose=["compose","-f","compose.yaml","-f","deploy/compose.update.yaml"]
 
 class Rejected extends Error {
   constructor(code){super("Update declined");this.code=code}
@@ -128,7 +128,11 @@ async function buildImage(run,target,workspace,authorize){
   }finally{await rm(cwd,{recursive:true,force:true})}
 }
 
-export function createUpdater({run=command,fetcher=fetch,authorize=approved,workspace=stateDir,log=console.info}={}){
+export function createUpdater({run=command,fetcher=fetch,authorize=approved,workspace=stateDir,log=console.info,driver="mysql"}={}){
+  if(driver!=="sqlite"&&driver!=="mysql")throw Error("Unsupported deployment database")
+  // An explicit -f ignores COMPOSE_FILE. Preserve the original SQLite override
+  // for inspection, replacement and recovery without accepting arbitrary files.
+  const compose=["compose","-f","compose.yaml",...(driver==="sqlite"?["-f","compose.sqlite.yaml"]:[]),"-f","deploy/compose.update.yaml"]
   const file=join(workspace,"status.json")
   let status={state:"idle"},busy=false,completion=Promise.resolve()
   async function publish(state,{version,commit},previous){
@@ -266,7 +270,8 @@ async function main(){
     await unlink(path)
   }
   process.umask(0o077)
-  const updater=createUpdater()
+  const {DB_CLIENT}=parseEnv(await readFile(".env","utf8"))
+  const updater=createUpdater({driver:DB_CLIENT||"mysql"})
   const server=updateServer(updater)
   server.listen(path)
   await once(server,"listening")

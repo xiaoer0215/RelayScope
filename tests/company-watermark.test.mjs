@@ -97,7 +97,7 @@ test("企业证件上传支持 3 MiB PNG 的完整 JSON 请求，超限时拒绝
 
 test("上传预览只返回临时水印副本，正式提交复用同一字节且预览阶段不落库",async t=>{
   const {app,db,env}=await instance(t,"live","company_preview",{PUBLIC_ORIGIN:"https://www.uocode.com"})
-  const user=await member(app,"PreviewDocuments")
+  const user=await member(app,"PreviewDocs")
   const payload=await companyApplication(user)
   const preview=await user("account/company/preview",{
     expectedMember:payload.expectedMember,field:"license",materials:payload.materials.license
@@ -126,7 +126,7 @@ test("上传预览只返回临时水印副本，正式提交复用同一字节�
 
 test("旧申请在授权查看时只升级一次，未授权请求不读取或更新材料，审核后清除",async t=>{
   const {app,db,env}=await instance(t,"live","old_marked_docs")
-  const user=await member(app,"OldDocumentReader")
+  const user=await member(app,"OldDocReader")
   const reviewer=await admin(app)
   const payload=await companyApplication(user)
   const result=await user("account/company",payload)

@@ -8,7 +8,7 @@
   document.addEventListener("input",remember,true)
   document.addEventListener("change",remember,true)
   function protectedPage(){
-    return edited||document.hidden||document.querySelector("dialog[open],#verification-progress,[aria-busy=true],form fieldset:disabled,[contenteditable]:focus")||
+    return edited||document.hidden||document.querySelector("dialog[open],[role=dialog],[role=alertdialog],#verification-progress,[aria-busy=true],form fieldset:disabled,[contenteditable]:focus")||
       [...document.querySelectorAll('input[type=password],input[type=file],textarea')].some(el=>el.value)
   }
   async function check(){

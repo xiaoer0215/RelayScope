@@ -46,9 +46,6 @@
 .drawing-lab .ride-assessment small{margin-inline:0}
 .drawing-lab .ride-checks dd{font-weight:550}
 @media(max-width:420px){.ride-viewer{padding:0 6px 6px}.ride-tools{gap:5px}.ride-output .drawing-actions{gap:6px 10px}}
-.candidate-row .candidate-track.is-green i,.point-row[data-lost=false] .score-meter i{background:#14956a}
-.candidate-row .candidate-track.is-orange i,.point-row[data-lost=true] .score-meter i{background:#e0912e}
-.candidate-row .candidate-track.is-red i{background:#cf4141}
 .prefix-report p{margin-top:6px}
 
 .seal-result,.certificate-preview header,.certificate-preview footer,.certificate-proof,.certificate-proof section,.certificate-preview header nav,.certificate-preview h2{display:flex;align-items:center;gap:10px}

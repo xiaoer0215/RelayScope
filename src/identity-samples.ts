@@ -64,6 +64,9 @@ export function formatWeight(value:number){
   if(!Number.isFinite(value)||value<0||value>1)return "—"
   if(value>0&&value<.0001)return "<0.01%"
   const rounded=Math.round(value*10000)
+  for(const threshold of [5000,8000]){
+    if(rounded===threshold&&value>threshold/10000)return ">"+threshold/100+"%"
+  }
   for(const threshold of [6000,9000,9990,10000]){
     if(rounded===threshold&&value<threshold/10000)return threshold===10000?">99.99%":"<"+threshold/100+"%"
   }

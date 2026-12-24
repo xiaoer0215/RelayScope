@@ -35,7 +35,9 @@ export type CompanyMaterials={representative:string,agent:string,delegated:boole
 export type ReviewAction="normal"|"reduced"|"excluded"
 export const actionLabels={normal:"正常计分",reduced:"降权计分（50%）",excluded:"不计入评分"} as const
 export const ratingWeight=(value?:ReviewAction)=>value==="excluded"?0:value==="reduced" ? 0.5 : 1
-export type ReviewReply={id:string,parent?:string,body:string,at:number,official:boolean,card:ProfileCard}
+export type ReviewViewer={mine:boolean,reported:boolean,appeal?:string}
+export type ReviewReply={id:string,parent?:string,body:string,at:number,official:boolean,card:ProfileCard,viewer?:ReviewViewer}
 export type RiskItem={id:string,member:string,total:number,streak:number,status:"open"|"closed",updatedAt:number,note:string}
-export type ReviewFlag={id:string,review:string,version:number,service:string,member:string,author:string,reason:string,body:string,stars:number,status:"open"|"closed",createdAt:number,note:string,action:ReviewAction}
+type ReportDetails={id:string,review:string,version:number,service:string,member:string,author:string|null,reason:string,body:string,status:"open"|"closed",createdAt:number,note:string}
+export type ReviewFlag=ReportDetails&({reply:null,stars:number,action:ReviewAction}|{reply:string,stars:null,action:null})
 export type HeatReview={service:string,name:string,domain:string,heat:number,offenses:number,createdAt?:number,imposedAt?:number,reason?:string,alertId?:string,dayLabel?:string,beforeYesterday?:number,yesterday?:number,today?:number,penalty?:"first"|"repeat"|null}

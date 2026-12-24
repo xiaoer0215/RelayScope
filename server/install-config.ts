@@ -4,9 +4,11 @@ import {randomUUID} from "node:crypto"
 import {z} from "zod"
 import {openAuthData,sealAuthData} from "./auth-settings.ts"
 
+export const installationMode=z.enum(["live","demo"])
+const mode=installationMode.optional()
 export const databaseChoice=z.discriminatedUnion("driver",[
-  z.object({driver:z.literal("sqlite")}).strict(),
-  z.object({driver:z.literal("mysql"),connection:z.object({
+  z.object({driver:z.literal("sqlite"),mode}).strict(),
+  z.object({driver:z.literal("mysql"),mode,connection:z.object({
     host:z.string().trim().min(1).max(253).regex(/^[\w.:-]+$/),
     port:z.number().int().min(1).max(65535),
     database:z.string().trim().min(1).max(64),
@@ -24,6 +26,8 @@ function credentialEnvironment(env:NodeJS.ProcessEnv){
   return {...env,AUTH_KEY_FILE:resolve(dirname(sqlitePath(env)),"local-auth_key.key")}
 }
 export function selectedEnvironment(env:NodeJS.ProcessEnv,choice:DatabaseChoice):NodeJS.ProcessEnv{
+  if(choice.mode)env={...env,DATA_MODE:choice.mode}
+  if(env.DATA_MODE==="demo")env={...env,PROBE_WORKER:"0",DIRECTORY_WEB_CHECKS:"0"}
   if(choice.driver==="sqlite")return {...env,DB_CLIENT:"sqlite",SQLITE_PATH:sqlitePath(env)}
   if(!choice.connection)return {...env,DB_CLIENT:"mysql"}
   const {host,port,user,database,password}=choice.connection

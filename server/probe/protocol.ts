@@ -1,5 +1,5 @@
 import {toolReader,type ToolRound,type ToolCall} from "./tool-protocol.ts"
-import {capacityError} from "./capacity.ts"
+import {capacityError,quotaExhausted} from "./capacity.ts"
 import {completeUsage,drawingTokenLimit} from "../../src/usage.ts"
 import type {Protocol} from "../../src/data.ts"
 import {protocolPath} from "../../src/endpoint.ts"
@@ -66,7 +66,7 @@ export function streamReader(protocol:Protocol,readCall=false){
   const hasUrl=(item:unknown)=>typeof item==="string"&&/^https?:\/\/[^\s/]+/i.test(item)
   let model="",text="",structure=false,ended=false,complete=false,incremental=false,upstreamError=false
   let pending="",data:string[]=[],usageOK=false
-  let modelChanged=false,truncated=false,capacityBlocked=false
+  let modelChanged=false,truncated=false,capacityBlocked=false,quotaBlocked=false
   function identifier(value:unknown){
     if(typeof value!=="string"||!value.trim())return
     if(model&&model!==value&&(!canonicalModel(model)||canonicalModel(model)!==canonicalModel(value)))modelChanged=true
@@ -84,6 +84,7 @@ export function streamReader(protocol:Protocol,readCall=false){
     if(row.error||row.type==="error"||row.type==="response.failed"||row.status==="failed"||row.response?.status==="failed"||
       row.code&&row.code!=="0"&&row.code!==200&&row.code!=="200"&&typeof row.message==="string"&&!row.choices&&!row.candidates&&!row.output){
       capacityBlocked ||=capacityError(row.error??row.response?.error??row)
+      quotaBlocked ||=quotaExhausted(row.error??row.response?.error??row)
       upstreamError=true
       return
     }
@@ -200,6 +201,7 @@ export function streamReader(protocol:Protocol,readCall=false){
     get frameLength(){return pending.length},
     get usage(){return Object.keys(usage).length?completeUsage(protocol,usage):undefined},
     get capacityBlocked(){return capacityBlocked},
+    get quotaBlocked(){return quotaBlocked},
     get terminal(){return upstreamError||ended&&(protocol!=="google"||usageOK)},
     json(raw:string){event(raw,true)},
     push(chunk:string){

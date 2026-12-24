@@ -4,7 +4,8 @@ import type {PlatformConfig} from "./config.ts"
 import type {Sample} from "./health.ts"
 import type {CheckBrief,Suite} from "./verification.ts"
 
-export type GroupRecord=Omit<Group,"models">&{modelIds:string[]}
+export type GroupRecord=Omit<Group,"models">&{modelIds:string[],autoAddModels?:boolean}
+export type SuggestedGroup=Pick<GroupRecord,"name"|"protocol"|"ratio"|"modelIds"|"autoAddModels">
 export type ServiceRecord=Omit<Provider,"models"|"groups"|"protocols">&{
   groups:GroupRecord[],active:boolean,revision:number
 }
@@ -15,6 +16,7 @@ export type PublicIndex={
   measurements:Measurement[],checks:CheckBrief[],currentWeb?:Record<string,WebReading>
 }
 export type Submission={
+  suggestedGroups?:SuggestedGroup[],
   id:string,name:string,domain:string,summary:string,group:string,ratio:number|null,detected?:Detection,submittedBy?:string,
   contacts?:Provider["contacts"],commerce?:Provider["commerce"],hasDedicated?:boolean,hasDedicatedToken?:boolean,tokenGroup?:string,applicantRole?:"owner"|"user",contactEmail?:string,message?:string,
   protocol:GroupRecord["protocol"],modelIds:string[],stage:"pending"|"approved"|"rejected",note:string,createdAt:number

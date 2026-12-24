@@ -16,7 +16,23 @@ export function Avatar({card,official=false}:{card:ProfileCard,official?:boolean
 export function Badges({card,official=false}:{card:ProfileCard,official?:boolean}){
   if(official||card.official)return <span className="identity-seal" data-kind="staff"><BadgeCheck aria-hidden="true"/>{tr("官方")}</span>
   return <>
-    {card.webmaster==="verified"&&<span className="identity-seal" data-kind="site"><BadgeCheck/>{tr("认证站长")}</span>}
+    {card.webmaster==="verified"&&<Popover>
+    <PopoverTrigger className="identity-seal" data-kind="site" aria-label={tr("认证站长 · 查看认证说明")}>
+      <span className="webmaster-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="9.3" cy="6.4" r="4.6"/>
+          <path d="M2 18.6a7.2 7.2 0 0 1 10.8-6.2 7.2 7.2 0 0 0-1.1 8.4H4a2 2 0 0 1-2-2.2Z"/>
+          <circle cx="17.6" cy="16.9" r="5.9"/>
+          <path d="m15.1 14.4 2.5 5 2.5-5" fill="none" stroke="var(--owner-blue)" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>
+      </span>
+      <span>{tr("认证站长")}</span>
+    </PopoverTrigger>
+    <PopoverContent align="start" sideOffset={7} collisionPadding={12} className="owner-verification-note">
+      <strong>{tr("站点归属认证")}{card.sites?.length===1&&<> · <bdi dir="ltr">{card.sites[0].domain}</bdi></>}</strong>
+      <p>{tr("此标识仅表示站点归属已核实，不代表平台对服务质量、资金安全或持续运营提供担保。认证站点仍可能调整或停止服务，请先充分了解风险，并以小额使用为宜。")}</p>
+    </PopoverContent>
+    </Popover>}
     {card.merchant?<span className="identity-seal" data-kind="business"><BadgeCheck/>{tr("认证商家")}</span>:
       card.company&&<span className="identity-seal" data-kind="company"><Building2/>{tr("企业认证")}</span>}
   </>

@@ -1,4 +1,5 @@
 import {certificateIssuer} from "./certificate.ts"
+import {currentReport,refreshSummaryScores} from "../historical-scores.ts"
 import {correctedUsage} from "../../src/usage.ts"
 import {scheduledPlan} from "../../src/verification-plan.ts"
 import type {VerificationProgress} from "../../src/endpoint.ts"
@@ -6,6 +7,7 @@ import {runChannel} from "./channel.ts"
 import {referenceLibrary,reportWithStats} from "../fingerprint/library.ts"
 import {activeBank} from "../fingerprint/repository.ts"
 import {putSlot} from "../sample-days.ts"
+import {recordWebsiteObservation} from "./website-outages.ts"
 import {outcome,decodeOutcome} from "../../src/sample-series.ts"
 import type {FastifyInstance,FastifyRequest} from "fastify"
 import {z} from "zod"
@@ -36,7 +38,8 @@ export async function findCheck(tx:Executor,id:string,req:FastifyRequest,ops=fal
   const custom=await personalReport(tx,id,req,ops)
   if(custom){
     custom.evidence.usage=correctedUsage(custom.evidence.protocol,custom.evidence.usage)
-    return reportWithStats(tx,custom)
+    const report=await reportWithStats(tx,custom)
+    return ops?currentReport(report):report
   }
   const [privateRow]=await tx.rows("SELECT viewer_hash FROM user_checks WHERE run_id=?",[id])
   const own=!!(req.session.viewerId&&privateRow?.viewer_hash===digest(req.session.viewerId))
@@ -51,7 +54,8 @@ export async function findCheck(tx:Executor,id:string,req:FastifyRequest,ops=fal
   if(!check||!ops&&!own&&!services[0]?.active)throw new AppError(404,"报告已撤下或不存在")
   const evidence=publicEvidence(check.evidence)
   evidence.usage=correctedUsage(evidence.protocol,evidence.usage)
-  return reportWithStats(tx,{...check,evidence})
+  const report=await reportWithStats(tx,{...check,evidence})
+  return ops?currentReport(report):report
 }
 export async function verify(target:TargetRoute,env:NodeJS.ProcessEnv,token:string|undefined,signal:AbortSignal,bank?:Awaited<ReturnType<typeof activeBank>>){
   if(!token)throw new AppError(400,"本次检测需要临时令牌")
@@ -97,6 +101,7 @@ export async function writeSample(tx:Executor,input:MeasurementWrite,replace=fal
   }
   await putSlot(tx,keys,outcome(input.code,input.nonempty,input.target==="web"?input.latencyMs:undefined))
   await tx.run("UPDATE app_config SET revision=revision+1 WHERE config_id=1")
+  if(input.target==="web")await recordWebsiteObservation(tx,input.service,input.line,keys[1],JSON.parse(payload).status)
   return true
 }
 export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
@@ -106,9 +111,15 @@ export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.P
   const issue=certificateIssuer(env)
   app.get("/api/v1/verification/:id",async(req,reply)=>{
     const {id}=z.object({id:z.string().min(1).max(70)}).parse(req.params)
-    const report=await findCheck(db,id,req)
+    const original=await findCheck(db,id,req)
     const {verify}=z.object({verify:z.string().max(128).optional()}).parse(req.query)
     reply.header("Cache-Control","private, no-store")
+    const report=currentReport(original)
+    // A valid old seal must display exactly the score and evidence that it binds.
+    if(verify&&report!==original){
+      const certificate=issue(original,verify)
+      if(certificate?.verified)return {...original,certificate}
+    }
     return {...report,certificate:issue(report,verify)}
   })
   app.get("/api/v1/verification/:id/history",async req=>{
@@ -117,8 +128,9 @@ export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.P
     const current=await findCheck(db,id,req)
     if(current.private||current.custom||!current.published)return {entries:[],more:false}
     const mode=(await configuration(db)).mode
-    const rows=await db.rows("SELECT c.run_id AS id,c.tested_at AS testedAt,s.score,s.verdict FROM model_checks c JOIN report_scores s ON c.run_id=s.run_id LEFT JOIN user_checks u ON u.run_id=c.run_id LEFT JOIN target_history h ON h.service_id=c.service_id AND h.group_id=c.group_id AND h.model_id=c.model_id WHERE c.service_id=? AND c.group_id=? AND c.model_id=? AND c.line_id=? AND c.is_published=1 AND u.run_id IS NULL AND c.origin<>'user'"+(mode==="live"?" AND c.origin<>'demo'":"")+" AND (h.valid_from IS NULL OR c.tested_at>=h.valid_from) AND (c.tested_at<? OR (c.tested_at=? AND c.run_id<?)) ORDER BY c.tested_at DESC,c.run_id DESC LIMIT 11 OFFSET "+(page-1)*10,[current.service,current.group,current.model,current.line,current.testedAt,current.testedAt,current.id])
-    return {entries:rows.slice(0,10),more:rows.length>10}
+    const rows=await db.rows<{id:string,score:number|null,suite:string,testedAt:number,verdict:string}>("SELECT c.run_id AS id,c.tested_at AS testedAt,s.score,s.verdict,s.version_label AS suite FROM model_checks c JOIN report_scores s ON c.run_id=s.run_id LEFT JOIN user_checks u ON u.run_id=c.run_id LEFT JOIN target_history h ON h.service_id=c.service_id AND h.group_id=c.group_id AND h.model_id=c.model_id WHERE c.service_id=? AND c.group_id=? AND c.model_id=? AND c.line_id=? AND c.is_published=1 AND u.run_id IS NULL AND c.origin<>'user'"+(mode==="live"?" AND c.origin<>'demo'":"")+" AND (h.valid_from IS NULL OR c.tested_at>=h.valid_from) AND (c.tested_at<? OR (c.tested_at=? AND c.run_id<?)) ORDER BY c.tested_at DESC,c.run_id DESC LIMIT 11 OFFSET "+(page-1)*10,[current.service,current.group,current.model,current.line,current.testedAt,current.testedAt,current.id])
+    await refreshSummaryScores(db,rows,"platform")
+    return {entries:rows.slice(0,10).map(({suite,...entry})=>entry),more:rows.length>10}
   })
   app.get("/api/v1/verification",async req=>{
     const scope=checkScope.parse(req.query)
@@ -132,24 +144,47 @@ export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.P
   })
   app.get("/api/v1/my-checks",async(req,reply)=>{
     reply.header("Cache-Control","private, no-store")
-    const {page}=z.object({page:z.coerce.number().int().min(1).max(10000).optional()}).strict().parse(req.query)
+    const {page,scope,q}=z.object({
+      page:z.coerce.number().int().min(1).max(10000).optional(),
+      scope:z.enum(["all","public","private"]).default("all"),q:z.string().trim().max(100).default("")
+    }).strict().parse(req.query)
     if(req.session.memberId)await requireMember(db,req)
     if(!req.session.viewerId)return page?{entries:[],more:false}:[]
     const key=digest(req.session.viewerId),now=Date.now()
     const offset=((page??1)-1)*15
-    // Page the merged stream first so a busy month cannot hide earlier reports.
-    const rows=await db.rows<{id:string,custom:number}>(`SELECT id,testedAt,custom FROM (
-      SELECT p.run_id AS id,p.tested_at AS testedAt,1 AS custom FROM private_runs p
-        LEFT JOIN run_visibility v ON v.run_id=p.run_id
-        WHERE p.viewer_hash=? AND v.run_id IS NOT NULL AND (v.expires_at IS NULL OR v.expires_at=0 OR v.expires_at>?)
-      UNION ALL
-      SELECT c.run_id AS id,c.tested_at AS testedAt,0 AS custom FROM model_checks c
-        JOIN report_scores s ON c.run_id=s.run_id JOIN user_checks u ON c.run_id=u.run_id
-        WHERE u.viewer_hash=?
-      ) AS recent ORDER BY testedAt DESC,id DESC LIMIT 16 OFFSET `+offset,[key,now,key])
+    // Filter each source before paging. Older user_checks never have a share link.
+    const sources:string[]=[],args:(string|number)[]=[]
+    for(const custom of [true,false]){
+      if(!custom&&scope==="public")continue
+      const alias=custom?"p":"c"
+      const where=[custom?"p.viewer_hash=?":"u.viewer_hash=?"]
+      args.push(key)
+      let joins=custom?"private_runs p JOIN run_visibility v ON v.run_id=p.run_id":
+        "model_checks c JOIN report_scores r ON c.run_id=r.run_id JOIN user_checks u ON c.run_id=u.run_id"
+      if(custom){
+        where.push("(v.expires_at IS NULL OR v.expires_at=0 OR v.expires_at>?)")
+        args.push(now)
+        if(scope!=="all")where.push(scope==="public"?"v.is_shared=1":"v.is_shared=0")
+      }
+      if(q){
+        const field=(column:string,name:string)=>db.driver==="mysql"
+          ?"JSON_UNQUOTE(JSON_EXTRACT("+column+",'$."+name+"'))":"json_extract("+column+",'$."+name+"')"
+        joins+=custom?" LEFT JOIN services s ON s.service_id=v.service_id AND s.active=1 AND s.domain=v.bound_domain":
+          " LEFT JOIN services s ON s.service_id=c.service_id"
+        joins+=" LEFT JOIN catalog_models m ON m.model_id="+alias+".model_id"
+        const fields=[alias+".run_id",alias+".model_id","s.domain",field("s.profile","name"),field("m.profile","name"),field("m.profile","alias")]
+        if(custom)fields.push(field("p.brief","providerName"),field("p.brief","domain"),field("p.brief","modelAlias"))
+        const term="%"+q.toLowerCase().replace(/[!%_]/g,"!$&")+"%"
+        where.push("("+fields.map(column=>"LOWER("+column+") LIKE ? ESCAPE '!'").join(" OR ")+")")
+        args.push(...fields.map(()=>term))
+      }
+      sources.push("SELECT "+alias+".run_id AS id,"+alias+".tested_at AS testedAt,"+Number(custom)+" AS custom FROM "+joins+" WHERE "+where.join(" AND "))
+    }
+    const rows=await db.rows<{id:string,custom:number}>("SELECT id,testedAt,custom FROM ("+sources.join(" UNION ALL ")+") AS recent ORDER BY testedAt DESC,id DESC LIMIT 16 OFFSET "+offset,args)
     const selected=rows.slice(0,15)
     const legacyIds=selected.filter(r=>!Number(r.custom)).map(r=>r.id)
-    const legacy=legacyIds.length?await db.rows<{id:string}>("SELECT c.run_id AS id,c.service_id AS service,c.group_id AS groupId,c.model_id AS model,c.line_id AS line,c.tested_at AS testedAt,s.verdict,s.score,s.ability FROM model_checks c JOIN report_scores s ON c.run_id=s.run_id JOIN user_checks u ON c.run_id=u.run_id WHERE u.viewer_hash=? AND c.run_id IN ("+legacyIds.map(()=>"?").join(",")+")",[key,...legacyIds]):[]
+    const legacy=legacyIds.length?await db.rows<{id:string,score:number|null,suite:string}>("SELECT c.run_id AS id,c.service_id AS service,c.group_id AS groupId,c.model_id AS model,c.line_id AS line,c.tested_at AS testedAt,s.verdict,s.score,s.ability,s.version_label AS suite FROM model_checks c JOIN report_scores s ON c.run_id=s.run_id JOIN user_checks u ON c.run_id=u.run_id WHERE u.viewer_hash=? AND c.run_id IN ("+legacyIds.map(()=>"?").join(",")+")",[key,...legacyIds]):[]
+    await refreshSummaryScores(db,legacy,"platform")
     const custom=await personalSummaries(db,key,selected.filter(r=>Number(r.custom)).map(r=>r.id))
     const byId=new Map([...legacy,...custom].map(row=>[row.id,row]))
     const entries=selected.flatMap(row=>byId.get(row.id)??[])

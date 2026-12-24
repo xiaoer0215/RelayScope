@@ -2,7 +2,7 @@ import {tr} from "./i18n"
 import {Fragment,useSyncExternalStore,useMemo,useState,useRef,type KeyboardEvent} from "react"
 import { ArrowRight,ArrowUpRight,ChevronLeft,ChevronRight,Clock3,Info,Search } from "lucide-react"
 import { protocols,requestPath,sitePath,type Group,type Model,type Provider } from "./data"
-import {monitorRevision,onWebChange,siteApiOverview,historyFor,overviewFor,latestFor,descriptions,periods,dateTime,rangeLabel,clock,snapshot,percent,interval,type Status,type Overview,type OverviewBucket,type Period,type Target,type Bucket,type History,type SiteApiOverview} from "./health"
+import {defaultPeriod,hoursPerBucket,monitorRevision,onWebChange,siteApiOverview,historyFor,overviewFor,latestFor,descriptions,periods,dateTime,rangeLabel,clock,snapshot,percent,interval,type Status,type Overview,type OverviewBucket,type Period,type Target,type Bucket,type History,type SiteApiOverview} from "./health"
 import {slowWebsiteMs,verySlowWebsiteMs} from "./sample-series"
 import {stampLabel} from "./api"
 import {Link,useApp} from "./state"
@@ -21,10 +21,12 @@ export function StatusDot({status,prefix=""}:{status:Status,prefix?:string}){
   return <span className={"status-text "+status}><i/>{prefix}{tr(descriptions[status])}</span>
 }
 export function Legend(){
-  return <div className="history-legend">{(Object.keys(descriptions) as Status[]).map(status=>
-    <StatusDot key={status} status={status}/>)}</div>
+  return <div className="history-legend">
+    <StatusDot status="normal"/><StatusDot status="degraded"/><StatusDot status="down"/>
+    <span className="status-text unscheduled"><i/>{tr("未采样")}</span>
+  </div>
 }
-export function useHistory(p:Provider,g:Group|undefined,target:Target,period:Period="day",model:Model|undefined=g?.models[0]){
+export function useHistory(p:Provider,g:Group|undefined,target:Target,period:Period=defaultPeriod[target],model:Model|undefined=g?.models[0]){
   const {r}=useApp()
   const generation=useSyncExternalStore(onWebChange,()=>monitorRevision)
   return useMemo(()=>historyFor(p,g,target,period,model),[p,g,target,period,model,r.line,generation])
@@ -40,7 +42,7 @@ export function WebsiteLegend(){
     <span className="normal"><i/>&lt; {slowWebsiteMs/1000} s</span>
     <span className="degraded"><i/>{slowWebsiteMs/1000}–&lt;{verySlowWebsiteMs/1000} s</span>
     <span className="down"><i/>≥ {verySlowWebsiteMs/1000} s / {tr("异常")}</span>
-    <span className="unknown"><i/>{tr("未采样")}</span>
+    <span className="unscheduled"><i/>{tr("未采样")}</span>
   </div>
 }
 export function websiteBreakdown(s:Pick<Overview,"successful"|"coverage"|"qualified"|"slow"|"failed">){
@@ -51,13 +53,14 @@ export function bucketDetail(b:OverviewBucket,web=false){
   if(!b.expected)return tr("该时段没有安排探测")
   if(!b.coverage)return tr("该时段没有采样记录")
   const detail=web?websiteBreakdown(b):b.successful+"/"+b.coverage+tr(" 成功")+(b.failed?tr(" · 失败 ")+b.failed+tr(" 次"):"")
-  return detail+(b.coverage<b.expected?" · "+(b.expected-b.coverage)+tr(" 次缺测"):"")+(b.latencyMs?" · "+(b.coverage>1?tr("最慢")+" ":"")+b.latencyMs+" ms":"")
+  return detail+(b.coverage<b.expected?" · "+tr("缺测 {{count}} 次",{count:b.expected-b.coverage}):"")+(b.latencyMs?" · "+(b.coverage>1?tr("最慢")+" ":"")+b.latencyMs+" ms":"")
 }
 function bucketLabel(bucket:OverviewBucket){
+  if(!bucket.coverage)return bucket.expected?tr("缺测"):tr("未安排")
   if(!bucket.failed&&bucket.slow)return tr("官网响应较慢")
   return tr(descriptions[bucket.status])
 }
-export function Timeline({history,onSelect,name,active=-1,large=false}:{history:Pick<Overview,"buckets"|"target">,onSelect:(index:number)=>void,name:string,active?:number,large?:boolean}){
+export function Timeline({history,onSelect,name,active=-1,highlighted=-1,large=false,onHighlight}:{history:Pick<Overview,"buckets"|"target">,onSelect:(index:number)=>void,name:string,active?:number,highlighted?:number,large?:boolean,onHighlight?:(index:number)=>void}){
   const [hover,setHover]=useState(-1)
   const [align,setAlign]=useState(50)
   const [below,setBelow]=useState(false)
@@ -65,6 +68,10 @@ export function Timeline({history,onSelect,name,active=-1,large=false}:{history:
   const {buckets}=history
   const web=history.target==="web"
   const b=buckets[hover]
+  function highlight(index:number){
+    setHover(index)
+    onHighlight?.(index)
+  }
   function focus(i:number){
     const bounds=bar.current?.getBoundingClientRect()
     if(!bounds)return
@@ -72,35 +79,41 @@ export function Timeline({history,onSelect,name,active=-1,large=false}:{history:
     const x=Math.min(window.innerWidth-128,Math.max(128,bounds.left+offset))
     setBelow(bounds.top<(web?146:85))
     setAlign((x-bounds.left)/bounds.width*100)
-    setHover(i)
+    highlight(i)
   }
   function keydown(e:KeyboardEvent<HTMLDivElement>){
-    if(!["ArrowLeft","ArrowRight","Home","End"," ","Enter"].includes(e.key))return
+    if(e.key==="Escape"){highlight(-1);return}
+    if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"," ","Enter"].includes(e.key))return
     e.preventDefault()
     const current=hover>=0?hover:active>=0?active:buckets.length-1
-    if(e.key==="Enter"||e.key===" "){onSelect(current);return}
-    focus(e.key==="Home"?0:e.key==="End"?buckets.length-1:Math.max(0,Math.min(buckets.length-1,current+(e.key==="ArrowRight"?1:-1))))
+    if(e.key==="Enter"||e.key===" "){highlight(-1);onSelect(current);return}
+    focus(e.key==="Home"?0:e.key==="End"?buckets.length-1:Math.max(0,Math.min(buckets.length-1,current+(e.key==="ArrowRight"||e.key==="ArrowUp"?1:-1))))
   }
+  const preview=hover>=0?hover:highlighted
   const position=b?hover:active>=0?active:buckets.length-1
   const current=buckets[position]??buckets.at(-1)!
   return <div className={"timeline"+(large?" large":"")} ref={bar}
     role="slider" aria-label={name+tr(" 历史，按方向键浏览，回车查看记录")}
     aria-valuenow={position+1} aria-valuemin={1} aria-valuemax={buckets.length}
     aria-valuetext={rangeLabel(current.start,current.end)+" "+bucketLabel(current)+" "+bucketDetail(current,web)}
-    tabIndex={0} onPointerLeave={()=>setHover(-1)} onKeyDown={keydown}
-    onFocus={e=>{if(e.currentTarget.matches(":focus-visible"))focus(position)}} onBlur={()=>setHover(-1)}>
-    {buckets.map((t,i)=><span key={t.start} className={t.status+(i===active?" active":"")+(i===hover?" hovered":"")}
-      data-segment={i} onPointerEnter={()=>focus(i)} onClick={()=>{setHover(-1);onSelect(i)}}><i/></span>)}
+    tabIndex={0} onPointerLeave={()=>highlight(-1)} onKeyDown={keydown}
+    onFocus={e=>{if(e.currentTarget.matches(":focus-visible"))focus(position)}} onBlur={()=>highlight(-1)}>
+    {buckets.map((t,i)=><span key={t.start} className={t.status+(i===active?" active":"")+(i===preview?" hovered":"")}
+      data-schedule={t.coverage?undefined:t.expected?"missed":"unscheduled"}
+      data-segment={i} onPointerEnter={e=>{if(e.pointerType!=="touch")focus(i)}} onClick={()=>{highlight(-1);onSelect(i)}}><i/></span>)}
+    {buckets.some(t=>t.coverage>0)&&<span aria-hidden="true" className="timeline-sheen" style={{maskSize:100/buckets.length+"% 100%"}}/>}
     {b&&<div className={"segment-tip"+(below?" below":"")} style={{left:align+"%"}} role="tooltip">
       <strong>{rangeLabel(b.start,b.end)} · {bucketLabel(b)}</strong><span>{bucketDetail(b,web)}</span>
       {web&&b.coverage>0&&<div>{tr("在线率")} {percent(b.uptime)} · {tr("达标 / 采样")} {b.qualified}/{b.coverage}</div>}
     </div>}
   </div>
 }
-export function PeriodPicker({includeDay=true}:{includeDay?:boolean}){
+export function PeriodPicker({includeDay=true,paired=false}:{includeDay?:boolean,paired?:boolean}){
   const {r,patch}=useApp()
-  return <div className="period-picker" aria-label={tr("时间范围")}>
-    {(Object.entries(periods) as [Period,string][]).filter(([key])=>includeDay||key!=="day").map(([k,v])=><button key={k} aria-pressed={r.period===k} onClick={()=>patch({period:k,bucket:-1})}>{tr(v)}</button>)}
+  const automatic=paired&&!r.fixedPeriod
+  return <div role="group" className="period-picker" aria-label={tr("时间范围")}>
+    {paired&&<button aria-pressed={automatic} onClick={()=>patch({fixedPeriod:false,bucket:-1})}>{tr("默认")}</button>}
+    {(Object.entries(periods) as [Period,string][]).filter(([key])=>includeDay||key!=="day").map(([k,v])=><button key={k} aria-pressed={!automatic&&r.period===k} onClick={()=>patch({period:k,bucket:-1})}>{tr(v)}</button>)}
   </div>
 }
 export function Monitor(){
@@ -121,7 +134,7 @@ export function Monitor(){
       <div className="monitor-actions"><PeriodPicker/></div>
     </div>
     <div className="monitor-filters">
-      <div className="target-picker">{(["api","web"] as const).map(k=><button key={k} aria-pressed={k===r.target} onClick={()=>patch({target:k,health:""})}>{k==="api"?tr("API 调用"):tr("官网访问")}</button>)}</div>
+      <div className="target-picker">{(["api","web"] as const).map(k=><button key={k} aria-pressed={k===r.target} onClick={()=>patch({target:k,health:""})}>{k==="api"?tr("API 调用"):tr("在线率")}</button>)}</div>
       <div className="search-box"><Search size={16}/><Input type="search" value={r.q} maxLength={70} aria-label={tr("搜索服务商或监测模型")} placeholder={tr("搜索服务商或模型")} onChange={e=>patch({q:e.target.value})}/></div>
     </div>
     <div className="monitor-hints">
@@ -130,16 +143,16 @@ export function Monitor(){
       </div>
       <span className="as-of"><Clock3 size={14}/>{tr(stampLabel())} {snapshot}</span>
     </div>
-    {!isApi&&<WebsiteLegend/>}
+    {isApi?<Legend/>:<WebsiteLegend/>}
     {shown.length?<div className="monitor-table">
       <div className="monitor-head"><span>{tr("服务商")}</span><span>{isApi?tr("监测分组 / 模型"):tr("官网状态")}</span><span>{tr("最近一次")}</span><span>{tr("近")} {tr(periods[r.period])}{tr("记录")}</span><span>{rateLabel}</span><span>{countLabel}</span></div>
       {visible.map(item=>{
-        const {p,group:g,model,h}=item,path=monitorPath(p,g,r.target,r.period,-1,model)
+        const {p,group:g,model,h}=item,range=r.fixedPeriod?r.period:undefined,path=monitorPath(p,g,r.target,range,-1,model)
         return <div key={p.id} className="monitor-line">
-          <Link to={sitePath(p,g,model)+(g&&!isApi?"&target=web":"")} className="provider-name"><SiteMark p={p}/>{p.name}</Link>
-          <span className="subject">{isApi?g&&model?<>{g.name}<small>{model.name}</small></>:tr("暂无监测分组"):p.simulated?tr("样例官网未配置"):tr("官网连通性")}</span>
+          <Link to={sitePath(p,g,model)+(g&&!isApi?"&target=web":"")+(range?"&period="+range:"")} className="provider-name"><SiteMark p={p}/>{p.name}</Link>
+          <span className="subject">{isApi?g&&model?<>{g.name}<small>{model.name}</small></>:tr("暂无监测分组"):p.simulated?tr("样例官网未配置"):tr("在线率")}</span>
           <Link className="last" to={path}><StatusDot status={h.latest.status}/></Link>
-          <Timeline key={r.period+r.target+model?.id+g?.id} history={h} name={p.name+" "+labels[r.target]} onSelect={i=>go("#/"+monitorPath(p,g,r.target,r.period,i,model))}/>
+          <Timeline key={r.period+r.target+model?.id+g?.id} history={h} name={p.name+" "+labels[r.target]} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
           <span className="rate" title={isApi?undefined:websiteBreakdown(h)}><small>{rateLabel} </small>{percent(h.uptime)}</span>
           <span className="coverage" title={isApi?undefined:websiteBreakdown(h)}><small>{countLabel} </small>{h.qualified} / {h.coverage}</span>
           <Link className="channel-more" to={path} aria-label={tr("打开 ")+p.name+tr(" 监测记录")}><ChevronRight/></Link>
@@ -147,7 +160,7 @@ export function Monitor(){
       })}
     </div>:<NoResults title={tr("没有匹配的监测记录")} reset={()=>patch({q:"",health:""})}/>}
     <Pager info={info}/>
-    <div className="monitor-foot"><Info size={16}/><p>{tr("每格为")}{r.period==="day"?tr(" 1 小时"):r.period==="week"?tr(" 6 小时"):tr(" 24 小时")}{tr("，从左到右依次为较早至最近的记录。")}{isApi?tr("默认显示各站首个分组的首个模型。搜索可切换匹配的模型，其他分组可在服务商页查看。"):websiteRateNote}<Link to="about">{tr("监测说明")}</Link></p></div>
+    <div className="monitor-foot"><Info size={16}/><p>{tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})}{tr("，从左到右依次为较早至最近的记录。")}{isApi?tr("默认显示各站首个分组的首个模型。搜索可切换匹配的模型，其他分组可在服务商页查看。"):websiteRateNote}<Link newTab to="about">{tr("监测说明")}</Link></p></div>
   </section>
 }
 function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,model:Model,index:number}){
@@ -194,7 +207,7 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
             <TableCell>{/^\d{3}$/.test(s.code)?s.code:"—"}</TableCell>
           </TableRow>
           {open&&<TableRow className="sample-detail"><TableCell colSpan={3}>
-            <strong>{dateTime(s.time)} · {web?(p.simulated?tr("样例官网未配置"):tr("官网连通性")):protocols[g.protocol].title+" · "+model.alias}</strong>
+            <strong>{dateTime(s.time)} · {web?(p.simulated?tr("样例官网未配置"):tr("在线率")):protocols[g.protocol].title+" · "+model.alias}</strong>
             {!web&&<Link className="read-link evidence-link" to={"report/"+p.id+"?group="+g.id+"&probe="+model.id+"&period="+r.period+"&hour="+index+"&sample="+id}>{tr("查看检测报告")}<ArrowUpRight size={13}/></Link>}
             {!web&&<code className="probe-endpoint">{requestPath(g,model)}</code>}<p>{result}</p>
           </TableCell></TableRow>}
@@ -249,10 +262,10 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
   }
   return <section id="checks" className="evidence-block" tabIndex={-1}>
     <header className="station-heading">
-      <div><h2>{tr("检测记录")}</h2><span>{web?(p.simulated?tr("样例官网未配置"):tr("官网连通性")):"routes" in h?tr("全部分组")+" · "+tr("全部模型"):g.name+" · "+model.name} {tr("· 近")} {tr(periods[r.period])}</span></div>
+      <div><h2>{tr("检测记录")}</h2><span>{web?(p.simulated?tr("样例官网未配置"):tr("在线率")):"routes" in h?tr("全部分组")+" · "+tr("全部模型"):g.name+" · "+model.name} {tr("· 近")} {tr(periods[r.period])}</span></div>
       <div className="source-switch" role="group" aria-label={tr("检测记录类型")}>
         {!web&&"events" in h&&<button type="button" onClick={()=>patch({group:"",probe:"",section:"checks",bucket:active})}>{tr("全部分组")}</button>}
-        {(["api","web"] as const).map(k=><button key={k} aria-pressed={k===r.target} onClick={()=>patch({target:k,section:"checks"})}>{k==="api"?tr("API 调用"):tr("官网访问")}</button>)}
+        {(["api","web"] as const).map(k=><button key={k} aria-pressed={k===r.target} onClick={()=>patch({target:k,section:"checks"})}>{k==="api"?tr("API 调用"):tr("在线率")}</button>)}
       </div>
     </header>
     <div className="chosen-time" aria-live="polite">
@@ -264,7 +277,7 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
           </NativeSelect>
           <Button variant="outline" size="icon-sm" aria-label={tr("下一时段")} disabled={active===h.buckets.length-1} onClick={()=>patch({bucket:active+1,section:"checks"})}><ChevronRight/></Button>
         </div>
-        <StatusDot status={selected.status}/>
+        {selected.coverage?<StatusDot status={selected.status}/>:<span className={"status-text "+(selected.expected?"missed":"unscheduled")}><i/>{bucketLabel(selected)}</span>}
       </div>
       <span>{bucketDetail(selected,web)}{web&&selected.coverage>0&&<> · {tr("在线率")} {percent(selected.uptime)}</>}</span>
     </div>
@@ -297,7 +310,7 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
             <Button variant="outline" size="icon-sm" aria-label={tr("下一页")} disabled={events.page===events.pages} onClick={()=>move(events.page+1)}><ChevronRight/></Button>
           </div>
         </nav>}
-        <div className="monitor-foot"><Info size={15}/><p>{web?websiteRateNote:tr("有效采样只计算有结果的请求。")+tr("检测限于以上模型和分组，接口回复为空计为失败。")} <Link className="inline-block max-w-full" to="about">{tr("如何统计")}</Link></p></div>
+        <div className="monitor-foot"><Info size={15}/><p>{web?websiteRateNote:tr("有效采样只计算有结果的请求。")+tr("检测限于以上模型和分组，接口回复为空计为失败。")} <Link newTab className="inline-block max-w-full" to="about">{tr("如何统计")}</Link></p></div>
       </div>
     </div>}
   </section>

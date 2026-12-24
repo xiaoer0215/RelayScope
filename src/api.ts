@@ -4,7 +4,7 @@ import {installCatalog} from "./data"
 import {installMonitoring,snapshot} from "./health"
 import {loadBriefs} from "./verification"
 import type {PublicIndex,SessionStatus} from "./contracts"
-import {protectedActions,type AuthOptions} from "./sign-in-policy"
+import {protectedActions,type AuthOptions,type ReadChallenge} from "./sign-in-policy"
 
 let sessionPromise:Promise<SessionStatus>|undefined
 let readingSession:Promise<SessionStatus>|undefined
@@ -52,9 +52,9 @@ export function signInOptions(signal?:AbortSignal){
   })
 }
 export function isReviewAction(path:string){
-  return ["reviews","account/review-reply","account/review-flags","account/appeals"].includes(path)
+  return ["reviews","account/review-reply","account/site-reply","account/review-flags","account/appeals"].includes(path)
 }
-export async function post<T>(path:string,payload:unknown,signal?:AbortSignal):Promise<T>{
+export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,readChallenge?:ReadChallenge):Promise<T>{
   const actions=protectedActions(path,payload)
   const body=JSON.stringify(payload)
   if(payload&&typeof payload==="object")for(const field of ["token","username","password","code","cards","prompt","newPassword","materials"])delete (payload as Record<string,unknown>)[field]
@@ -70,7 +70,9 @@ export async function post<T>(path:string,payload:unknown,signal?:AbortSignal):P
     const {turnstile}=await signInOptions(signal)
     const action=turnstile&&actions.find(name=>turnstile.actions.includes(name))
     if(turnstile&&action){
-      try{headers["x-turnstile-token"]=await (await import("./turnstile")).requestProof(turnstile.siteKey,action,signal)}
+      const inline=readChallenge?.(turnstile.siteKey,action)
+      if(inline===null)throw new RequestError("请先完成人机验证。",400)
+      try{headers["x-turnstile-token"]=inline??await (await import("./turnstile")).requestProof(turnstile.siteKey,action,signal)}
       catch(error){
         if(signal?.aborted)throw error
         throw new RequestError(error instanceof DOMException&&error.name==="AbortError"?"人机验证已取消。":"人机验证失败，请重试。",400)

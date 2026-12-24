@@ -31,7 +31,7 @@ export function requestProof(siteKey:string,action:ChallengeAction,signal?:Abort
     signal?.addEventListener("abort",cancel,{once:true})
     root.render(<Dialog.Root open onOpenChange={open=>{if(!open)cancel()}}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-[200] bg-slate-950/40"/>
+        <Dialog.Backdrop className="fixed inset-0 z-[200] modal-backdrop"/>
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-[201] grid max-h-[90dvh] w-[min(360px,95vw)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-md border bg-white p-5 shadow-lg">
           <Dialog.Title className="flex items-center gap-2 text-base"><ShieldCheck size={18}/>Cloudflare Turnstile</Dialog.Title>
           <Dialog.Description className="text-sm text-slate-600">{tr("请先完成人机验证。")}</Dialog.Description>

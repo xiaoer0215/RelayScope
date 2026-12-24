@@ -1,4 +1,5 @@
 import {decodeOutcome,slotMs,successfulOutcome,normalizeWebsite,isWebsiteReading} from "./sample-series.ts"
+import {websiteAccess} from "./website-access.ts"
 import {activeLine,mode} from "./config.ts"
 import type {Measurement} from "./contracts.ts"
 import type { Provider,Group,Model } from "./data.ts"
@@ -14,7 +15,9 @@ export const interval=slotMs/60000
 export let end=Date.UTC(2026,11,17,12,0)
 const step=slotMs
 export const lengths={day:288,week:2016,month:8640}
-export const bucketCounts={day:24,week:28,month:30}
+export const bucketCounts={day:24,week:24,month:30}
+export const defaultPeriod:Record<Target,Period>={api:"week",web:"day"}
+export const hoursPerBucket=(period:Period)=>lengths[period]*interval/60/bucketCounts[period]
 type EventType="timeout"|"server"|"limit"|"gap"|"empty"
 // Offsets count backwards in five-minute steps from 11:55, Beijing time.
 type EventSpec=[stepsAgo:number,length:number,kind:EventType]
@@ -245,6 +248,31 @@ export function latestFor(p:Provider,g:Group|undefined,target:Target,model:Model
   return sample
 }
 
+// Each catalog run contains adjacent five-minute slots with the same outcome.
+// The open slot is separate and may already show a recovery.
+function* websiteRunsNewestFirst(key:string){
+  const current=currentWeb.get(key)
+  if(current)yield {first:current.time,last:current.time,status:current.status}
+  const runs=series.get(key)
+  if(runs?.length){
+    for(let i=runs.length-3;i>=0;i-=3){
+      const first=runs[i],last=first+(runs[i+1]-1)*step
+      yield {first,last,status:decodeOutcome(runs[i+2],true,first).status}
+    }
+    return
+  }
+  const samples=Array.from(received.get(key)?.values()??[]).sort((a,b)=>b.time-a.time)
+  for(const {time,status} of samples)yield {first:time,last:time,status}
+}
+
+export function webAccessStatus(p:Provider):"open"|"paused"|"stopped"{
+  if(mode!=="live"||p.simulated)return "open"
+  return websiteAccess(websiteRunsNewestFirst(sampleKey(p,undefined,"web",undefined)),end)
+}
+export function webAccessPaused(p:Provider):boolean{
+  return webAccessStatus(p)!=="open"
+}
+
 export type OverviewBucket=Omit<Bucket,"slices">
 export type Overview=Summary&Pick<History,"latest"|"target">&{buckets:OverviewBucket[]}
 const rollups=new Map<string,Overview>()
@@ -256,7 +284,7 @@ export type SiteApiOverview=Summary&{
 
 // One request belongs to one group/model pair. Sum the counts before computing
 // rates so simultaneous probes and routes with different schedules keep their weight.
-export function siteApiOverview(p:Provider,period:Period):SiteApiOverview{
+export function siteApiOverview(p:Provider,period:Period=defaultPeriod.api):SiteApiOverview{
   const routes:SiteApiOverview["routes"]=[]
   const seen=new Set<string>()
   const size=lengths[period]*step/bucketCounts[period]

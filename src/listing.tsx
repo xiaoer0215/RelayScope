@@ -2,7 +2,9 @@ import {BrandPrices} from "./brand-prices"
 import {RecordedRates} from "./commerce-ui"
 import {PriceControls} from "./price-view"
 import {tr} from "./i18n"
-import {WebsiteStatus} from "./web-status"
+import {WebsiteStatus,useWebsitePaused} from "./web-status"
+import {settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {useState} from "react"
 import {ArrowRight,ChevronLeft,ChevronRight,Globe2,Layers3,Search,ShieldCheck} from "lucide-react"
 import {familiesAt,planCount,ratioText,type Provider} from "./data"
@@ -48,6 +50,8 @@ function PublishedPlans({p}:{p:Provider}){
 }
 export function ListingContent({p,web}:{p:Provider,web:History}){
   const {r,patch}=useApp()
+  const paused=useWebsitePaused(p)
+  const canVerify=!isPageHidden("verify",settings.branding.hiddenPages)
   const families=familiesAt(p)
   const billing=[p.listing?.billing,p.listing?.quota?tr("免费额度 ")+p.listing.quota:""].filter(Boolean).join(" · ")
   const bucket=web.buckets[r.bucket]??web.buckets.at(-1)!
@@ -65,7 +69,7 @@ export function ListingContent({p,web}:{p:Provider,web:History}){
         {details.length>0&&<dl>{details.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       </div>
       <div className="listing-uptime">
-        <header><h2><Globe2 size={17}/>{tr("官网连通性")}</h2><PeriodPicker/></header>
+        <header><h2><Globe2 size={17}/>{tr("在线率")}</h2><PeriodPicker/></header>
         <WebsiteStatus site={p} h={web}/>
         {web.coverage>0&&<p><span>{tr(periods[r.period])} · {websiteBreakdown(web)}</span><b>{tr("在线率")} {percent(web.uptime)}</b></p>}
         <Timeline large name={p.name+tr(" 官网")} history={web} onSelect={bucket=>patch({bucket,section:"checks",target:"web"})} active={r.bucket}/>
@@ -74,23 +78,23 @@ export function ListingContent({p,web}:{p:Provider,web:History}){
       </div>
     </section>
     <section id="groups" className="plan-block" tabIndex={-1}>
-      <header className="station-heading"><div><h2>{tr("分组与倍率")}</h2><span>{planCount(p)} {tr("个分组")}</span></div><Link to="guide/ratio" className="read-link">{tr("倍率说明")}<ArrowRight size={14}/></Link></header>
+      <header className="station-heading"><div><h2>{tr("分组与倍率")}</h2><span>{planCount(p)} {tr("个分组")}</span></div><Link newTab to="guide/ratio" className="read-link">{tr("倍率说明")}<ArrowRight size={14}/></Link></header>
       {!!p.listing?.plans.length&&<PriceControls/>}
       <PublishedPlans p={p}/>
       <BrandPrices key={p.id} p={p}/>
     </section>
     <section id="identity" className="listing-check" tabIndex={-1}>
-      <div><h2><ShieldCheck size={18}/>{tr("模型验真")}</h2><p>{tr("暂无公开验真报告。可使用自己的接口地址和令牌发起个人验真。")}</p></div>
-      <Link className="primary-link" to={check}>{tr("发起验真")}<ArrowRight size={15}/></Link>
+      <div><h2><ShieldCheck size={18}/>{tr("模型验真")}</h2><p>{paused?tr("官网已连续至少 24 小时未通过在线检测，暂时无法接入或发起验真。检测恢复后将自动开放。"):canVerify?tr("暂无公开验真报告。可使用自己的接口地址和令牌发起个人验真。"):tr("暂无公开验真报告。")}</p></div>
+      {canVerify&&(paused?<Button type="button" variant="outline" disabled>{tr("暂停验真")}</Button>:<Link className="primary-link" to={check}>{tr("发起验真")}<ArrowRight size={15}/></Link>)}
     </section>
     <section id="checks" className="listing-record" tabIndex={-1}>
       <header className="station-heading"><div><h2>{tr("检测记录")}</h2><span>{tr("官网 ·")} {rangeLabel(bucket.start,bucket.end)}</span></div></header>
       {bucket.coverage>0&&<p>{bucketDetail(bucket,true)} · {tr("在线率")} {percent(bucket.uptime)}</p>}
       {bucket.coverage?<div className="listing-samples">{bucket.slices.filter(s=>s.status!=="unknown").map(s=><p key={s.time}>
-        <time>{dateTime(s.time)}</time><StatusDot status={s.status}/><span>{tr(s.note)}{s.latencyMs?" · "+s.latencyMs+" ms":""}</span></p>)}</div>:<p>{tr("该时段还没有官网连通性记录。")}</p>}
+        <time>{dateTime(s.time)}</time><StatusDot status={s.status}/><span>{tr(s.note)}{s.latencyMs?" · "+s.latencyMs+" ms":""}</span></p>)}</div>:<p>{tr("该时段还没有在线率记录。")}</p>}
     </section>
     <section id="access" className="listing-record" tabIndex={-1}>
-      <header className="station-heading"><h2>{tr("接入说明")}</h2><Link to="guide" className="read-link">{tr("接入指南")}<ArrowRight size={14}/></Link></header>
+      <header className="station-heading"><h2>{tr("接入说明")}</h2><Link newTab to="guide" className="read-link">{tr("接入指南")}<ArrowRight size={14}/></Link></header>
       <p>{tr("使用前请向服务商核对接口域名和分组权限。")}</p>
     </section>
   </>

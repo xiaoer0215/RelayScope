@@ -3,12 +3,12 @@ import {activeLine} from "./config.ts"
 import {checkFor} from "./verification.ts"
 import {rankings,siteTieBreak,wilson} from "./ranking.ts"
 import type {DirectoryStats} from "./community.ts"
-import {totalsFor,lastApiRecord,latestFor,type Sample,type Target,type Status,type Period} from "./health.ts"
+import {defaultPeriod,totalsFor,lastApiRecord,latestFor,type Sample,type Target,type Status,type Period} from "./health.ts"
 
 type RouteMatch={p:Provider,group:Group,model:Model}
 export type SiteMatch=(RouteMatch|{p:Provider,group:undefined,model:undefined})&{placement?:"ad"|"pin"}
 export type MetricOrder=""|"rate"|"verification"|"heat"|"rating"
-export type CatalogQuery=Query&{target:Target,health:Status|"",metric:MetricOrder,reverse:boolean}
+export type CatalogQuery=Query&{target:Target,period?:Period,health:Status|"",metric:MetricOrder,reverse:boolean}
 function placementOrder(a:string,b:string,priority:readonly string[]){
   const x=priority.indexOf(a),y=priority.indexOf(b)
   return (x<0?priority.length:x)-(y<0?priority.length:y)
@@ -60,7 +60,7 @@ export function catalogResults(query:CatalogQuery,source=providers,stats:Directo
       const value=query.metric==="rating"?stats[p.id]?.rating??null:
         query.metric==="heat"||!query.metric&&query.order==="heat"?stats[p.id]?.heat??0:
         query.metric==="verification"?group&&model?checkFor(p.id,group.id,model.id,activeLine)?.score??null:null:
-        totalsFor(p,group,query.target,"day",model).uptime
+        totalsFor(p,group,query.target,query.period??defaultPeriod[query.target],model).uptime
       scores.set(row,value)
     }
     orderDirectoryMetric(matches,scores,query.metric||"heat",query.reverse,placements,pins)
@@ -120,13 +120,14 @@ export function* reportResults(query:Query&{health:Status|""},source=providers):
 export function reportPath({p,group,model}:RouteMatch){
   return "report/"+p.id+"?group="+group.id+"&probe="+model.id
 }
-export function monitorPath(p:Provider,g:Group|undefined,target:Target,period:Period="day",bucket=-1,model:Model|undefined=g?.models[0]){
-  if(!g)return "site/"+p.id+"?target=web&period="+period+"&section=checks"+(bucket>=0?"&hour="+bucket:"")
+export function monitorPath(p:Provider,g:Group|undefined,target:Target,period?:Period,bucket=-1,model:Model|undefined=g?.models[0]){
+  const range=period?"&period="+period:""
+  if(!g)return "site/"+p.id+"?target=web"+range+"&section=checks"+(bucket>=0?"&hour="+bucket:"")
   // A sample belongs to the exact route measured, even when today's
   // configuration guide recommends a different protocol for that model.
   const path=target==="api"&&bucket>=0&&model?
     "site/"+p.id+"?group="+g.id+"&probe="+model.id:sitePath(p,g,model)
-  return path+"&target="+target+"&period="+period+(bucket>=0?"&section=checks&hour="+bucket:"")
+  return path+"&target="+target+range+(bucket>=0?"&section=checks&hour="+bucket:"")
 }
 
 export const pageSizes = [20,50,100]

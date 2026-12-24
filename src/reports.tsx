@@ -2,19 +2,21 @@ import {tr} from "./i18n"
 import {useMemo} from "react"
 import {ArrowRight,ChevronRight,Clock3,Info} from "lucide-react"
 import {groupModel,protocols,requestPath,sitePath,formatCount,defaults,type Provider} from "./data"
-import {historyFor,lastApiRecord,snapshot,dateTime,end} from "./health"
+import {historyFor,lastApiRecord,snapshot,dateTime,end,lengths,interval} from "./health"
 import {monitorPath,paginate,reportPath,reportResults} from "./catalog"
 import {SearchBox} from "./pages"
 import {Pager} from "./pagination"
 import {CopyButton,NoResults} from "./shared"
 import {StatusDot} from "./monitor"
-import {mode} from "./config"
+import {mode,settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {stampLabel} from "./api"
 import {Link,useApp} from "./state"
 import {ModelIcon,SiteMark} from "./visuals"
 
 export function Reports(){
   const {r,patch,go}=useApp()
+  const showLab=!isPageHidden("verify",settings.branding.hiddenPages)
   const filtered=!!(r.q.trim()||r.topic||r.family||r.variant||r.protocol||r.health&&r.health!=="unknown")
   const records=useMemo(()=>Array.from(reportResults(r.health==="unknown"?{...r,health:""}:r)).sort((a,b)=>b.record.time-a.record.time),[r])
   const info=paginate(records,r.num,r.size)
@@ -43,9 +45,9 @@ export function Reports(){
         </Link>)}
     </div><Pager info={info}/></>:filtered?
       <NoResults title={tr("没有匹配的检测报告")} reset={()=>patch({...defaults,health:""})}/>:
-      <NoResults title={tr("近 30 天暂无分组 API 检测记录")} description={tr("这里展示服务商各分组的 API 监测结果。个人验真请前往公开报告查看。")}
-        action={tr("公开验真报告")} reset={()=>go("#/verify?tab=reports")}/>}
-    <div className="monitor-foot"><Info size={15}/><p>{tr("同一模型在不同分组中的检测结果会分别列出。打开单次报告可回看对应时段，或前往")}<Link to="status">{tr("可用性监测")}</Link>{tr("查看长期表现。")}</p></div>
+      <NoResults title={tr("近 30 天暂无分组 API 检测记录")} description={showLab?tr("这里展示服务商各分组的 API 监测结果。个人验真请前往公开报告查看。"):""}
+        action={showLab?tr("公开验真报告"):tr("返回首页")} reset={()=>go(showLab?"#/verify?tab=reports":"#/")}/>}
+    {!isPageHidden("status",settings.branding.hiddenPages)&&<div className="monitor-foot"><Info size={15}/><p>{tr("同一模型在不同分组中的检测结果会分别列出。打开单次报告可回看对应时段，或前往")}<Link newTab to="status">{tr("可用性监测")}</Link>{tr("查看长期表现。")}</p></div>}
   </section>
 }
 
@@ -54,7 +56,7 @@ export function ProbeReport({p}:{p:Provider}){
   const g=p.groups.find(g=>g.id===r.group)??p.groups[0]
   const model=groupModel(g,r.probe)
   const last=r.bucket===-1?lastApiRecord(p,g,model):undefined
-  const period=last&&last.time<end-86400000?"month":r.period
+  const period=last&&last.time<end-lengths[r.period]*interval*60000?"month":r.period
   const h=useMemo(()=>historyFor(p,g,"api",period,model),[p,g,model,period,r.line])
   const index=h.buckets[r.bucket]?r.bucket:Math.max(0,h.buckets.findLastIndex(b=>b.slices.some(s=>s.status!=="unknown")))
   const samples=h.buckets[index].slices

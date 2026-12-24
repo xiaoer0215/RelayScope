@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import {randomUUID} from "node:crypto"
 import test from "node:test"
 import {admin,browser,instance,member,random} from "./support.mjs"
+import {digest} from "../server/auth.ts"
 
 const detail=id=>"ops/members/"+id
 const profile="ops/members/profile", password="ops/members/password", adjust="ops/members/adjust"
@@ -25,11 +26,16 @@ test("用户管理按权限和身份限制读写，只能编辑昵称和签名�
   await staff(adjust,change(id,"credit",250),403)
   await owner("ops/access",{id:staffId,role:"admin",permissions:["members"]})
   await owner("ops/access",{id:bossId,role:"superadmin"})
+  const self=await staff(detail(staffId))
+  await staff(profile,{id:staffId,version:self.version,nickname:"自己的昵称",signature:"管理账号签名"})
+  assert.equal((await staff("account")).profile.nickname,"自己的昵称")
+  await staff("ops/members",{id:staffId,enabled:false},403)
+  await staff("ops/members/public-id",{id:staffId,previous:self.publicId,publicId:"Max_45678"},403)
+  await staff(detail(bossId),undefined,403)
+  await staff(profile,{id:bossId,version:"0".repeat(64),nickname:"普通昵称",signature:""},403)
   for(const subject of [staffId,bossId]){
-    await staff(detail(subject),undefined,403)
     await staff(adjust,change(subject,"points",1),403)
     await staff(password,{id:subject,epoch:1,newPassword:random(),confirmed:true},403)
-    await staff(profile,{id:subject,version:"0".repeat(64),nickname:"普通昵称",signature:""},403)
   }
   await user("account/profile",{nickname:"旧昵称",signature:"个人简介",showNickname:false,showSignature:false,showJoined:true,showId:true,showAvatar:false})
   const snapshot=await staff(detail(id))
@@ -60,6 +66,52 @@ test("用户管理按权限和身份限制读写，只能编辑昵称和签名�
   await owner(adjust,change(id,"points",1),409)
   await owner(detail(id),undefined,409)
   await owner(password,{id,epoch:1,newPassword:random(),confirmed:true},409)
+})
+
+test("会员目录分页、检索和活动汇总涵盖两类验真，按权限隔离明细与隐私字段",async t=>{
+  const {db,app,owner,user,id}=await setup(t,"manageractivity")
+  const other=await member(app,"GreenBird"),staffId=(await other("account")).member.id
+  const [{viewer_id:viewer}]=await db.rows("SELECT viewer_id FROM members WHERE member_id=?",[id])
+  const key=digest(viewer)
+  const now=Date.now(),service="ops-activity"
+  await db.run("INSERT INTO services(service_id,ordinal_num,domain,active,profile,revision) VALUES(?,999999,'qa-records.example',1,'{}',1)",[service])
+  await db.run("INSERT INTO service_reviews(review_id,member_id,service_id,stars,body,stage,updated_at) VALUES(?,?,?,4,?,'approved',?)",[randomUUID(),id,service,"真实反馈",now])
+  const legacy=randomUUID()
+  await db.run("INSERT INTO model_checks(run_id,service_id,group_id,model_id,line_id,tested_at,is_published,origin,evidence) VALUES(?,?,'g1','m1','main',?,0,'user','sensitive-evidence')",[legacy,service,now-100])
+  await db.run("INSERT INTO user_checks(run_id,viewer_hash) VALUES(?,?)",[legacy,key])
+  const current=randomUUID(),expired=randomUUID()
+  for(const run of [current,expired]){
+    await db.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,'m2',?,?,?)",[run,key,now,JSON.stringify({score:88,domain:"sensitive-domain.example"}),"sensitive-report"])
+    await db.run("INSERT INTO run_visibility(run_id,is_shared,service_id,bound_domain,expires_at) VALUES(?,1,?,'qa-records.example',?)",[run,service,run===expired?now-1:0])
+  }
+  const directory=await owner("ops/members?page=2&size=10&q=riVer")
+  assert.deepEqual([directory.total,directory.page,directory.pages,directory.size],[1,1,1,10])
+  const [row]=directory.rows
+  assert.deepEqual([row.id,row.reviews,row.checks,row.sites,row.self],[id,1,2,0,false])
+  const activity=detail(id)+"/activity?kind="
+  const checks=await owner(activity+"checks"),reviews=await owner(activity+"reviews")
+  assert.deepEqual(checks.rows.map(r=>[r.id,r.service,r.model,r.score,r.published]),[[current,service,"m2",88,true],[legacy,service,"m1",null,false]])
+  assert.equal(checks.total,2)
+  assert.equal(reviews.rows[0].body,"真实反馈")
+  assert.equal(reviews.total,1)
+  assert.equal((await owner(detail(staffId)+"/activity?kind=reviews")).total,0)
+  assert.equal((await owner(detail(staffId)+"/activity?kind=checks")).total,0)
+  const output=JSON.stringify([directory,checks,reviews])
+  for(const hidden of [key,viewer,"sensitive-",expired,"password_hash","viewer_id","viewer_hash"])assert.ok(!output.includes(hidden))
+  await user(activity+"reviews",undefined,401)
+  await owner("ops/members?size=500",undefined,400)
+  await owner(activity+"unknown",undefined,400)
+  assert.equal((await owner("ops/members?q=%25")).total,0)
+  await owner("ops/access",{id:staffId,role:"admin",permissions:["members"]})
+  await other("account/operator",{})
+  const limited=await other("ops/members")
+  assert.equal(limited.rows.find(m=>m.id===staffId).self,true)
+  for(const m of limited.rows)for(const field of ["reviews","checks","sites"])assert.equal(Object.hasOwn(m,field),false)
+  await other(activity+"reviews",undefined,403)
+  await other(activity+"checks",undefined,403)
+  await owner("ops/access",{id:staffId,role:"admin",permissions:["members","reviews"]})
+  assert.equal((await other(activity+"reviews")).total,1)
+  await other(activity+"checks",undefined,403)
 })
 
 test("商家昵称的唯一一次修改机会由后台和用户中心共享，签名可独立修改",async t=>{

@@ -1,13 +1,15 @@
+import {useConfirm} from "../ui/confirm"
 import {tr} from "../i18n"
 import {LockKeyhole} from "lucide-react"
 import {GrantResult,ProbeFrequency} from "./probing"
 import {timestamp} from "../api"
 import {Block,Grid,Flag,useOps} from "./context"
 export function Grants(){
+ const confirmAction=useConfirm()
  const {data,busy,save}=useOps()
  const name=(service:string)=>data.services.find(p=>p.id===service)?.name??service
  const modelName=(id:string)=>data.models.find(m=>m.id===id)?.name??id
- return <>
+ return <div className="grid min-w-0 gap-(--work-gap) [&>.ops-block]:mb-0">
   <ProbeFrequency key={data.policy.revision}/>
   <Block title={tr("授权与探测")} hint={tr("按服务商、分组与型号管理。调整全局频率后，原授权范围继续生效。")}
     action={<Flag on={data.vaultEnabled}>{data.vaultEnabled?tr("托管已配置"):tr("托管未配置")}</Flag>}>
@@ -21,20 +23,20 @@ export function Grants(){
        <td>{valid?"API"+(row.website?tr(" + 官网"):"")+(row.suiteEnabled?tr(" + 验真"):""):"—"}{row.website&&<small>{row.website}</small>}</td>
        <td><Flag on={valid}>{row.revokedAt?tr("已撤销"):expired?tr("已过期"):row.consentedAt?tr("已授权"):tr("待确认")}</Flag>
          <small>{timestamp(row.revokedAt??row.consentedAt??row.createdAt)}</small></td>
-       <td className="ops-wrap"><GrantResult grant={row}/></td>
-       <td><div className="ops-links">
+       <td className="ops-wrap min-w-0 tabular-nums"><GrantResult grant={row}/></td>
+       <td><div className="ops-links items-center">
         {valid&&<button disabled={busy||!!row.nextRun&&row.nextRun>Date.now()} onClick={async()=>{
-          if(data.mode==="live"&&!confirm(tr("此次探测将使用供应商授权额度，确认执行？")))return
+          if(data.mode==="live"&&!await confirmAction(tr("此次探测将使用供应商授权额度，确认执行？")))return
           await save("run",{id:row.id},tr("已完成本次探测"))
         }}>{tr("立即探测")}</button>}
         {!row.revokedAt&&!expired&&<button className="danger" disabled={busy} onClick={async()=>{
-          if(!confirm(tr("确认撤销授权并清除托管内容？")))return
+          if(!await confirmAction(tr("确认撤销授权并清除托管内容？")))return
           await save("revoke",{id:row.id},tr("已撤销授权并清除托管内容"))
         }}>{tr("撤销")}</button>}
        </div></td>
       </tr>
     }}/>
-   <p className="ops-help ops-inline"><LockKeyhole size={14}/>{tr("后台不展示令牌、密文、撤销码或个人请求原文。")}</p>
+   <p className="ops-help ops-inline border-t border-ops-divider"><LockKeyhole size={14}/>{tr("后台不展示令牌、密文、撤销码或个人请求原文。")}</p>
   </Block>
- </>
+ </div>
 }

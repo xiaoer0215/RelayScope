@@ -2,6 +2,7 @@ import type {Database} from "./database.ts"
 import {getModels,recordChange} from "./repository.ts"
 import {defaultSuite,getSuites} from "./suites.ts"
 import {modelInput} from "./validation.ts"
+import {addNewGroupModels} from "./group-models.ts"
 
 // Public text model identifiers. Claude 5.6 checked against models.dev on 2026-12-22.
 // Each release has its own suite. Never infer identity baselines from a model name.
@@ -131,7 +132,7 @@ export async function installCatalogModels(db:Database){
     const removed=await tx.rows<{resource:string}>("SELECT DISTINCT resource FROM audit_events WHERE operation=?",["删除型号"])
     for(const {resource} of removed)ids.add(resource)
     const aliases=new Set([...known.map(m=>m.alias),...suites.flatMap(s=>s.aliases??[])].map(v=>v.toLowerCase()))
-    let count=0
+    const added=[]
     for(const [brand,family,vendor,type,items] of families){
       for(const [id,alias,name] of items){
         const alternate=brand==="claude"?alias.replace(/(\d)-(\d)$/,"$1.$2"):alias.toLowerCase()
@@ -140,15 +141,18 @@ export async function installCatalogModels(db:Database){
         const model=modelInput.parse({id,alias,name,brand,family,vendor,type})
         const suite=defaultSuite(model)
         if(alternate!==alias)suite.aliases=[alternate]
-        await tx.run("INSERT INTO catalog_models(model_id,position_num,profile) VALUES(?,?,?)",[id,known.length+count,JSON.stringify(model)])
+        await tx.run("INSERT INTO catalog_models(model_id,position_num,profile) VALUES(?,?,?)",[id,known.length+added.length,JSON.stringify(model)])
         await tx.run("INSERT INTO verification_suites(model_id,version_num,created_at,profile) VALUES(?,?,?,?)",[id,1,Date.now(),JSON.stringify(suite)])
-        count++
+        added.push(model)
         ids.add(id)
         aliases.add(alias.toLowerCase())
         aliases.add(alternate.toLowerCase())
       }
     }
-    if(count)await recordChange(tx,"系统","更新型号目录","2026-12-22","新增 "+count+" 个型号及独立验真方案",true)
-    return count
+    if(added.length){
+      await addNewGroupModels(tx,added,"系统")
+      await recordChange(tx,"系统","更新型号目录","2026-12-22","新增 "+added.length+" 个型号及独立验真方案",true)
+    }
+    return added.length
   })
 }

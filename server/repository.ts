@@ -7,6 +7,7 @@ import {retentionWindow,slotMs,inBeijing} from "../src/sample-series.ts"
 import {randomUUID} from "node:crypto"
 import {providers,models,serializeProvider,type Model} from "../src/data.ts"
 import {initialConfig,type PlatformConfig} from "../src/config.ts"
+import {normalizeHiddenPages} from "../src/page-visibility.ts"
 import type {ServiceRecord,GroupRecord,Submission,ActivityRecord,PublicIndex} from "../src/contracts.ts"
 import {type CheckBrief,type Evidence,type Scenario} from "../src/verification.ts"
 import {defaultSuite,attachSuite} from "./suites.ts"
@@ -37,6 +38,7 @@ export async function configuration(tx:Executor){
     if(value!==undefined)Object.assign(branding,{[key]:value})
   }
   if(branding.defaultTarget!=="web")branding.defaultTarget="api"
+  branding.hiddenPages=normalizeHiddenPages(branding.hiddenPages)
   const settings={lines:[{...initialConfig.lines[0],id:source.id}],weights,branding}
   return {revision:Number(row.revision),mode:row.mode_name,settings}
 }

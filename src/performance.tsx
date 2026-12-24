@@ -1,19 +1,30 @@
 import {tr} from "./i18n"
-import {WebsiteStatus} from "./web-status"
-import {useId,useState,type PointerEvent} from "react"
-import {Activity,ArrowDownRight,Globe2} from "lucide-react"
+import {useWebsiteReading,websiteReadingNote} from "./web-status"
+import {useEffect,useId,useState,type PointerEvent} from "react"
+import {Activity,ChevronDown,Clock3,Globe2,Info} from "lucide-react"
 import type {Group,Model,Provider} from "./data"
-import {dateTime,percent,rangeLabel,type History,type SiteApiOverview,type Target} from "./health"
-import {Legend,PeriodPicker,StatusDot,Timeline,WebsiteLegend,websiteBreakdown} from "./monitor"
+import {dateTime,hoursPerBucket,periods,percent,rangeLabel,type History,type SiteApiOverview,type Status,type Target} from "./health"
+import {Legend,PeriodPicker,StatusDot,Timeline,websiteBreakdown,WebsiteLegend,websiteRateNote} from "./monitor"
 import {useApp} from "./state"
-import {shortStamp,stampLabel} from "./api"
+import {inBeijing} from "./sample-series"
+import {activeLine} from "./config"
+import {monitorPoint} from "./grant-summary"
+import {Card} from "./ui/card"
+import {Popover,PopoverContent,PopoverTitle,PopoverTrigger} from "./ui/popover"
 
 export type FocusedService={p:Provider,g:Group,model:Model}
 type ChannelProps={h:History|SiteApiOverview,subject:string,onOpen:(target:Target,bucket:number)=>void}
 
-function AvailabilityPlot({h,onOpen}:ChannelProps){
+function AvailabilityPlot({h,onOpen,active,highlighted,onHighlight}:ChannelProps&{
+  active:number,highlighted:number,onHighlight:(index:number)=>void
+}){
   const id=useId()
   const [hot,setHot]=useState(-1)
+  const preview=(i:number)=>{
+    if(i===hot)return
+    setHot(i)
+    onHighlight(i)
+  }
   const n=h.buckets.length
   const values=h.buckets.map(b=>b.uptime)
   const observed=values.filter((v):v is number=>v!==null)
@@ -31,7 +42,7 @@ function AvailabilityPlot({h,onOpen}:ChannelProps){
     const rect=e.currentTarget.getBoundingClientRect()
     return Math.min(n-1,Math.max(0,Math.floor((e.clientX-rect.left)*n/rect.width)))
   }
-  return <div className="availability-chart" aria-hidden="true" onPointerMove={e=>setHot(index(e))} onPointerLeave={()=>setHot(-1)} onClick={e=>{setHot(-1);onOpen(h.target,index(e))}}>
+  return <div className="availability-chart" aria-hidden="true" onPointerMove={e=>preview(index(e))} onPointerLeave={()=>preview(-1)} onClick={e=>{preview(-1);onOpen(h.target,index(e))}}>
     {!observed.length?<span className="chart-unavailable">{tr("暂无有效样本")}</span>:<>
       <span className="chart-key">{label} · {bottom}% – 100%</span>
       <svg viewBox="0 0 1000 68" preserveAspectRatio="none" fill="none">
@@ -52,6 +63,12 @@ function AvailabilityPlot({h,onOpen}:ChannelProps){
           </g>
         })}
       </svg>
+      {[active,highlighted].map((index,slot)=>{
+        const value=values[index]
+        if(value==null||slot===1&&index===active)return null
+        return <span className="plot-point" key={slot} data-selected={slot===0}
+          style={{left:(index+.5)/n*100+"%",bottom:"calc((100% - 12px) * "+(4+(value-bottom)/(top-bottom)*60)/68+")"}}/>
+      })}
       {hovered&&<><i style={{left:(hot+.5)/n*100+"%"}}/>
         <div className="chart-callout" style={{left:"clamp(98px, "+(hot+.5)/n*100+"%, 100% - 98px)"}}>
           <strong>{rangeLabel(hovered.start,hovered.end)}</strong>
@@ -62,48 +79,91 @@ function AvailabilityPlot({h,onOpen}:ChannelProps){
   </div>
 }
 
-function ChannelCard({h,subject,onOpen,site}:ChannelProps&{site?:Provider}){
+function ChannelCard({h,subject,onOpen,status,compact}:ChannelProps&{
+  status:Status,compact:boolean
+}){
   const {r}=useApp()
+  const [highlight,preview]=useState(-1)
   const api=h.target==="api"
   const Icon=api?Activity:Globe2
+  const title=api?tr("API 调用"):tr("在线率")
+  const missed=h.expected-h.coverage
   const coverage=percent(h.expected?100*h.coverage/h.expected:null)
-  const metrics=api?
-    [[tr("可用率"),percent(h.uptime)],[tr("失败次数"),h.failed+tr(" 次")],[tr("采样覆盖"),coverage]]:
-    [[tr("在线率"),percent(h.uptime)],[tr("达标 / 采样"),h.qualified+" / "+h.coverage],[tr("慢响应"),String(h.slow)],[tr("失败"),String(h.failed)]]
+  const metrics=[[api?tr("可用率"):tr("在线率"),percent(h.uptime)]]
+  if(compact||!api)metrics.push([api?tr("成功 / 采样"):tr("达标 / 采样"),h.coverage?h.qualified+" / "+h.coverage:"—"])
+  if(!compact&&!api)metrics.push([tr("慢响应"),h.coverage?String(h.slow):"—"])
+  metrics.push([compact||!api?tr("失败"):tr("失败次数"),h.coverage?String(h.failed):"—"])
+  if(compact||api)metrics.push([tr("采样覆盖"),coverage])
   const latest=h.buckets.length-1
-  const active=r.target===h.target&&h.buckets[r.bucket]?r.bucket:-1
+  const active=h.buckets[r.bucket]&&r.target===h.target?r.bucket:-1
   return <article className={"channel-card "+h.target}>
-    <header>
-      <h3><Icon size={17}/>{api?tr("API 调用"):tr("官网连通性")}</h3>
-      {api&&<StatusDot status={h.status}/>}
-      <button onClick={()=>onOpen(h.target,active>=0?active:h.buckets.findLastIndex(b=>b.expected>0))} title={api?tr("查看")+subject+tr("检测记录"):websiteBreakdown(h)}>{h.coverage?<>{h.successful} / {h.coverage} {api?tr("次成功"):tr("次连通")}</>:tr("检测记录")} <ArrowDownRight size={14}/></button>
+    <header className="flex-wrap">
+      <div className="channel-label">
+        <h3 title={api?undefined:websiteRateNote}><Icon size={17}/>{title}</h3>
+        <StatusDot status={status}/>
+        {compact&&missed>0&&<span className="channel-missed">{tr("缺测 {{count}} 次",{count:missed})}</span>}
+      </div>
+      <span className="ms-auto text-[11px] text-[var(--overview-quiet)]">{tr("近")} {tr(periods[h.period])} · {tr("每格 {{hours}} 小时",{hours:hoursPerBucket(h.period)})}</span>
     </header>
-    {site&&h.target==="web"&&<WebsiteStatus site={site} h={h}/>}
-    <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    <AvailabilityPlot h={h} subject={subject} onOpen={onOpen}/>
-    <Timeline active={active} history={h} name={subject} onSelect={i=>onOpen(h.target,i)}/>
+    <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value}</bdi></dd></div>)}</dl>
+    {!compact&&<AvailabilityPlot h={h} subject={subject} onOpen={onOpen} active={active} highlighted={highlight} onHighlight={preview}/>}
+    <Timeline active={active} highlighted={highlight} history={h} name={subject}
+      onHighlight={preview} onSelect={i=>onOpen(h.target,i)}/>
     <div className="channel-axis"><span>{dateTime(h.buckets[0].start)}</span>
-      {!api&&h.expected>0?<span>{tr("采样覆盖")} {coverage}</span>:h.coverage<h.expected&&<span>{h.expected-h.coverage} {tr("次缺测")}</span>}
+      {!compact&&(!api&&h.expected>0?<span>{tr("采样覆盖")} {coverage}</span>:missed>0&&<span>{tr("缺测 {{count}} 次",{count:missed})}</span>)}
       <span>{dateTime(h.buckets[latest].end)}</span>
     </div>
-    {site&&<WebsiteLegend/>}
   </article>
 }
 
 export function Performance({p,api,web,open}:{p:Provider,api:SiteApiOverview,web:History,open:ChannelProps["onOpen"]}){
-  const {r}=useApp()
+  const [media]=useState(()=>window.matchMedia("(max-width:680px)"))
+  const [compact,setCompact]=useState(media.matches)
+  useEffect(()=>{
+    const resize=()=>setCompact(media.matches)
+    media.addEventListener("change",resize)
+    return ()=>media.removeEventListener("change",resize)
+  },[media])
+  const {reading,checkedAt}=useWebsiteReading(p,web)
+  const shared={compact,onOpen:open}
   return <section className="performance-block" id="performance" tabIndex={-1} aria-label={tr("服务运行概览")}>
-    <div className="performance-tools" data-snapshot={shortStamp()+" "+stampLabel()}>
-      <h2 className="text-base font-semibold">{tr("运行概览")} <span className="ms-1 text-xs font-normal text-[var(--soft)]">{tr("全部分组")} · {tr("全部模型")}</span></h2>
-      <div className="monitor-actions"><PeriodPicker/></div>
+    <div className="performance-tools">
+      <h2 className="text-base font-semibold">{tr("运行概览")} <span className="ms-1 text-xs font-normal text-[var(--soft)] max-[480px]:sr-only">{tr("全部分组")} · {tr("全部模型")}</span></h2>
+      <div className="monitor-actions"><PeriodPicker paired/></div>
     </div>
-    <div className="channel-comparison">
-      <ChannelCard key={api.period+p.id} h={api} subject={p.name+" "+tr("API 调用")+" · "+tr("全部分组")} onOpen={open}/>
-      <ChannelCard site={p} key={p.domain} h={web} subject={p.name+tr(" 官网")} onOpen={open}/>
-    </div>
-    <div className="channel-note">
-      <span>{tr("每格")} {r.period==="day"?1:r.period==="week"?6:24} {tr("小时 · 点选时间柱查看记录")}</span>
-      <Legend/>
-    </div>
+    <Card className="channel-comparison overflow-visible rounded-md py-0 ring-0">
+      <ChannelCard {...shared} key={api.period+p.id} h={api} status={api.status} subject={p.name+" "+tr("API 调用")+" · "+tr("全部分组")}/>
+      <ChannelCard {...shared} key={web.period+p.domain} h={web} status={reading.status} subject={p.name+tr(" 官网")}/>
+      {compact&&<>
+        <div className="channel-note">
+          <Legend/>
+          <Popover>
+            <PopoverTrigger className="grid size-7 shrink-0 place-items-center rounded-sm" aria-label={tr("采样说明")}><Info size={14}/></PopoverTrigger>
+            <PopoverContent align="end" collisionPadding={12} className="channel-help max-h-[var(--available-height)] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-4 text-xs leading-relaxed">
+              <PopoverTitle className="text-sm">{tr("采样说明")}</PopoverTitle>
+              <p>{tr("API 可用率为成功次数除以有效采样次数。缺测只影响覆盖率，API 返回 HTTP 200 但回复为空也计为失败。")}</p>
+              <p>{websiteRateNote}</p><WebsiteLegend/>
+              <p>{tr("采样覆盖是实际采样次数占计划次数的比例。浅蓝柱表示未采样，点选可区分缺测和未安排探测。")}</p>
+            </PopoverContent>
+          </Popover>
+        </div>
+        {reading.status!=="unknown"&&<details className="channel-latest">
+          <summary className="flex cursor-pointer flex-wrap items-center gap-1.5">
+            <Clock3 size={14}/><span>{tr("最近官网检测")}</span><b className={reading.status}>{tr(reading.note)}</b>
+            <span className="ms-auto inline-flex shrink-0 items-center gap-1">
+              <time dateTime={new Date(checkedAt).toISOString()}>{dateTime(inBeijing(checkedAt))}</time><ChevronDown size={14}/>
+            </span>
+          </summary>
+          <div>
+            <p><bdi>{monitorPoint(activeLine)}</bdi> · <bdi>UTC+8</bdi>
+              {/^[0-9]{3}$/.test(reading.code)&&<> · HTTP {reading.code}</>}
+              {reading.latencyMs&&<> · <bdi>{reading.latencyMs} ms</bdi></>}</p>
+            <p>{websiteReadingNote(reading)}</p>
+            <p>{websiteBreakdown(web)}</p>
+          </div>
+        </details>}
+      </>}
+    </Card>
+    {!compact&&<div className="channel-note"><Legend/></div>}
   </section>
 }

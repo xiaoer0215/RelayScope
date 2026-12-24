@@ -21,15 +21,20 @@ export async function scheduleDirectory(db:Database,kind:Kind,actor:string,only?
     const rows=await tx.rows<{service_id:string,domain:string,profile:string,prior:string,lease_until:number,due_at:number,completed_at:number,last_result:string|null}>(
       "SELECT s.service_id,s.domain,s.profile,j.domain AS prior,j.lease_until,j.due_at,j.completed_at,j.last_result FROM services s LEFT JOIN directory_jobs j ON j.service_id=s.service_id AND j.job_kind=? WHERE s.active=1"+(only?" AND s.service_id=?":""),only?[kind,only]:[kind])
     let added=0
+    const now=Date.now()
     for(const row of rows){
       if(JSON.parse(row.profile).simulated||!hostname.safeParse(row.domain).success)continue
       const interval=kind==="profile"&&row.last_result&&JSON.parse(row.last_result).outcome==="failed"?hour:profileInterval
+      // A website job never finishes permanently. Repair stopped legacy rows
+      // and out-of-range schedules without breaking another worker's lease.
+      const needsWebSchedule=kind==="web"&&(!row.due_at||row.due_at>now+hour)
+      const profileDue=periodic&&kind==="profile"&&Number(row.completed_at)<=now-interval
       if(!row.prior){
         await tx.run("INSERT INTO directory_jobs(service_id,domain,job_kind,due_at,lease_until) VALUES(?,?,?,?,0)",[row.service_id,row.domain,kind,1])
       }else if(row.domain!==row.prior){
         await tx.run("UPDATE directory_jobs SET domain=?,due_at=1,lease_until=0,last_result=NULL,completed_at=NULL WHERE service_id=? AND job_kind=?",[row.domain,row.service_id,kind])
-      }else if((force||periodic&&kind==="profile"&&Number(row.completed_at)<=Date.now()-interval)&&row.lease_until<=Date.now()&&(!row.due_at||row.due_at>Date.now())){
-        await tx.run("UPDATE directory_jobs SET due_at=1 WHERE service_id=? AND job_kind=? AND lease_until<=?",[row.service_id,kind,Date.now()])
+      }else if((force||needsWebSchedule||profileDue)&&row.lease_until<=now&&(!row.due_at||row.due_at>now)){
+        await tx.run("UPDATE directory_jobs SET due_at=1 WHERE service_id=? AND job_kind=? AND lease_until<=?",[row.service_id,kind,now])
       }else continue
       added++
     }
@@ -65,7 +70,7 @@ export async function runDirectory(db:Database,kind:Kind,signal:AbortSignal,only
         if(kind==="profile")result=await refreshProfile(db,id,domain,signal)
         else{
           const reading=await readWebsite(db,id,domain,signal,recheck)
-          // A detail page may already have checked this site partway through the hour.
+          // Manual retries and the worker share the same one-hour cooldown.
           if(reading)due=(reading.checkedAt??reading.time)+hour
           result=reading
         }
@@ -92,20 +97,20 @@ export async function directoryProgress(tx:Executor){
   return rows.map(r=>({id:r.service_id,domain:r.domain,kind:r.job_kind,next:Number(r.due_at),busy:Number(r.lease_until)>Date.now(),completed:Number(r.completed_at),result:r.last_result?JSON.parse(r.last_result):null}))
 }
 
-export function registerDirectoryJobs(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,worker:boolean){
+export function registerDirectoryJobs(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,worker:boolean|"web"){
   const stop=new AbortController()
   const enabled=env.DATA_MODE==="live"
-  const web=enabled&&worker&&env.DIRECTORY_WEB_CHECKS==="1"
+  const web=enabled&&worker!==false&&env.DIRECTORY_WEB_CHECKS==="1"
   let indexed=0,profileIndexed=0
   const running=new Map<Kind,Promise<void>>()
   function launch(kind:Kind){
     if(stop.signal.aborted||running.has(kind))return
     const task=async()=>{
-      if(kind==="web"&&Date.now()-indexed>300000){
+      if(kind==="web"&&(!indexed||Date.now()-indexed>=300000)){
         await scheduleDirectory(db,"web","系统")
         indexed=Date.now()
       }
-      if(web&&kind==="profile"&&Date.now()-profileIndexed>300000){
+      if(web&&kind==="profile"&&(!profileIndexed||Date.now()-profileIndexed>=300000)){
         await scheduleDirectory(db,"profile","系统",undefined,false,true)
         profileIndexed=Date.now()
       }
@@ -129,10 +134,10 @@ export function registerDirectoryJobs(app:FastifyInstance,db:Database,env:NodeJS
     launch("profile")
     return {added}
   })
-  if(enabled&&worker){
+  if(web||enabled&&worker===true){
     const tick=()=>{
       if(web)launch("web")
-      launch("profile")
+      if(worker===true)launch("profile")
     }
     const timer=setInterval(tick,20000)
     timer.unref()

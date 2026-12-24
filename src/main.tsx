@@ -1,15 +1,16 @@
 import {createRoot} from "react-dom/client"
 import { CircleAlert, CircleCheck, Plus, X } from "lucide-react"
-import {AccountPage,SignIn} from "./account"
+import {AccountPage,AccountMobileMenu,SignIn} from "./account"
 import {Submit} from "./submit"
 import {OfferList} from "./benefits"
-import {CommunityProvider} from "./community-context"
+import {CommunityProvider,useCommunity} from "./community-context"
 import {Scope,useNavigation,useApp,Link} from "./state"
 import {bootCatalog,messageFor} from "./api"
 import {LanguageMenu} from "./language-menu"
 import {tr} from "./i18n"
 import {pathParts} from "./public-paths"
 import {mode,settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {Verification,VerificationReport} from "./verify"
 import {Leaderboard} from "./leaderboard"
 import {Operations} from "./ops/index"
@@ -27,10 +28,16 @@ import {Button} from "./ui/button"
 import {Announcements} from "./messages"
 import {AccountButton,MainNavigation,SiteNotices} from "./header-actions"
 import {NotFound} from "./not-found"
+import {ConfirmProvider} from "./ui/confirm"
+import {ValidationNotice} from "./ui/validation-notice"
 
 function Header(){
-  return <header className="masthead">
+  const {r}=useApp()
+  const {account}=useCommunity()
+  const inAccount=r.page==="account"&&account?.member
+  return <header className="masthead" data-account={inAccount?true:undefined}>
     <div className="wrap mast-row">
+      {inAccount&&<AccountMobileMenu data={account}/>}
       <Link to="" aria-label={settings.branding.name+" "+tr("首页")}><Brand name={settings.branding.name}/></Link>
       <MainNavigation/>
       <div className="header-actions">
@@ -63,15 +70,15 @@ function View(){
     case "account":return <AccountPage/>
     case "login":case "register":return <SignIn key={r.page}/>
     case "offers":return <OfferList/>
-    case "announcements":return <Announcements/>
+    case "announcements":return <Announcements key={r.announcement} id={r.announcement}/>
     default:return <NotFound/>
   }
 }
 function App(){
   const nav=useNavigation()
-  return <Scope.Provider value={nav}>
+  return <ConfirmProvider><ValidationNotice/><Scope.Provider value={nav}>
     <a className="skip" href="#main" onClick={e=>{e.preventDefault();document.getElementById("main")?.focus()}}>{tr("跳到内容")}</a>
-    <CommunityProvider><Header/><SiteNotices/>
+    <CommunityProvider><Header/>{!isPageHidden("announcements",settings.branding.hiddenPages)&&<SiteNotices/>}
     {nav.stale&&<div className="catalog-stale" role="status">{tr("暂时无法更新数据，正在显示上次结果。恢复连接后将自动重试。")}</div>}
     <main id="main" tabIndex={-1}><View/></main>
     <Footer/></CommunityProvider>
@@ -80,15 +87,15 @@ function App(){
       <span>{nav.notice.message}</span>
       <Button variant="ghost" size="icon-sm" aria-label={tr("关闭提示")} onClick={()=>nav.notify("")}><X size={14}/></Button>
     </div>}
-  </Scope.Provider>
+  </Scope.Provider></ConfirmProvider>
 }
 const root=createRoot(document.getElementById("root")!)
 let startup:AbortController|undefined
 function start(){
   startup?.abort()
   const path="/"+pathParts(location.pathname).path
-  if(path==="/ops"){root.render(<Operations/>);return}
-  if(path==="/supplier"){root.render(<Supplier/>);return}
+  if(path==="/ops"){root.render(<ConfirmProvider><ValidationNotice/><Operations/></ConfirmProvider>);return}
+  if(path==="/supplier"){root.render(<ConfirmProvider><ValidationNotice/><Supplier/></ConfirmProvider>);return}
   const controller=startup=new AbortController()
   let timedOut=false
   root.render(<div className="boot" role="status"><Brand/><span>{tr("正在加载评测数据…")}</span></div>)

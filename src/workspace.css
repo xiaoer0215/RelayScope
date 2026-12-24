@@ -1,0 +1,136 @@
+/* Shared navigation keeps the same hierarchy in the desktop rail and mobile drawer. */
+.workspace-scroll { @apply overflow-y-auto overscroll-contain scroll-py-3 [scrollbar-width:none]; }
+.workspace-scroll::-webkit-scrollbar { @apply hidden; }
+.workspace-links { @apply flex min-w-0 flex-col gap-[15px]; }
+.workspace-group { @apply min-w-0; }
+.workspace-group>button,.workspace-group a,.workspace-exit button {
+  @apply flex min-h-9 w-full items-center gap-[11px] rounded-md px-3 py-[7px] text-start text-[13.5px] leading-normal font-[480] wrap-anywhere text-[#3e4a59];
+}
+.workspace-group>button { @apply mb-[3px] min-h-[27px] py-1 text-[12px] font-[570] text-[#657183]; }
+.workspace-group>button>span:first-child { @apply me-auto; }
+.workspace-group>button[aria-expanded=false]>svg { @apply -rotate-90 rtl:rotate-90; }
+.workspace-group>div:not([hidden]) { @apply grid grid-cols-1 gap-0.5; }
+.workspace-group a>svg,.workspace-exit svg { @apply shrink-0 text-[#6a7687]; }
+.workspace-group :is(a,button):hover,.workspace-exit button:hover { @apply bg-[#f5f7fa] text-[#202d42]; }
+.workspace-group a[aria-current],.workspace-group[data-current=true]>button[aria-expanded=false] { @apply bg-[#fff1e9] font-semibold text-ops-active; }
+.workspace-group a[aria-current]>svg,.workspace-group a:hover>svg,.workspace-exit button:hover>svg { @apply text-inherit; }
+.workspace-group :is(a,button) :is(.account-unread,small) {
+  @apply ms-auto inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-md bg-[#ffede5] px-[5px] py-0 text-[11px] leading-none font-[620] text-[#b33c19];
+}
+.workspace-links :is(a,button):focus-visible { @apply outline-2 -outline-offset-2 outline-blue-700; }
+.workspace-exit { @apply border-t border-[#ebedf0] pt-3; }
+.workspace-exit button { @apply text-[#687485]; }
+.workspace-drawer .brand { @apply text-[19px] tracking-[-0.55px]; }
+.workspace-drawer .brand svg { @apply size-[27px]; }
+.workspace-drawer .brand span { @apply truncate; }
+.workspace-drawer .workspace-group a,.workspace-drawer .workspace-exit button { @apply min-h-[42px] text-[14px]; }
+.workspace-drawer .workspace-group>button { @apply mb-px min-h-8; }
+.workspace-drawer .workspace-group>div:not([hidden]) { @apply gap-px; }
+.workspace-drawer .workspace-links { @apply gap-2.5; }
+.workspace-toggle[data-slot=button] { @apply -ms-[7px] size-10 text-[#263142]; }
+.ops-layout>.ops-nav>.workspace-links { @apply gap-3 px-[13px] pt-3.5 pb-6; }
+.ops-layout .workspace-group a { @apply min-h-[33px] py-[5px]; }
+@media (width > 1100px) and (height <= 970px) {
+  .ops-layout>.ops-nav>.workspace-links { @apply gap-1.5 py-2.5; }
+  .ops-layout .workspace-group a { @apply min-h-[29px] py-1 text-ops-body; }
+  .ops-layout .workspace-group>button { @apply mb-px min-h-[23px] py-0.5; }
+  .ops-layout .workspace-group>div:not([hidden]) { @apply gap-px; }
+}
+#main:has(.account-page){background:#f6f8fa}
+.account-page.wrap{--rail:clamp(195px,17vw,222px);width:min(1240px,100% - var(--pad)*2);display:grid;grid-template-columns:var(--rail) minmax(0,1fr);gap:clamp(20px,2.3vw,34px);align-items:start;min-height:calc(100dvh - 70px);padding-block:24px 48px}
+.account-menu{position:sticky;inset-block-start:14px;max-height:max(120px,100dvh - 110px);padding:12px;border:1px solid #e5e9ef;border-radius:.35rem;background:white}
+.account-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 16px}
+.account-heading h1{font-size:22px;letter-spacing:-.4px}
+.account-heading .merchant-badge{margin:0}
+.account-mobile-heading{display:none}
+.account-overview{display:grid;gap:18px;min-width:0;container:account-overview/inline-size}
+.account-overview [data-slot=card]{padding:0;box-shadow:none;min-width:0;gap:0;background:white;border:1px solid #e4e8ee;border-radius:.35rem;overflow:visible}
+.account-summary>header{display:flex;align-items:center;gap:15px;padding:23px 26px;flex-wrap:wrap}
+.account-summary>header>.public-avatar{--size:54px}
+.account-summary>header>div:first-of-type{flex:1;min-width:min(125px,50%)}
+.account-summary>header>div:last-child:has(button){margin-inline-start:auto}
+.account-summary>header [data-slot=button]{min-height:35px;padding-inline:14px;font-size:13px;white-space:normal;height:auto;padding-block:7px}
+.summary-name{display:flex;align-items:center;gap:6px;line-height:1.45;font-size:19px;font-weight:650;letter-spacing:-.25px}
+.summary-name>a{display:grid;place-items:center;flex:none;color:#758196;width:28px;height:28px;border-radius:.3rem}
+.summary-name>a:hover{background:var(--tint);color:var(--hot)}
+.summary-name bdi{overflow-wrap:anywhere;min-width:0}
+.account-summary header p{color:var(--soft);margin-block-start:3px;font-size:12.5px}
+.overview-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));padding:19px 0 21px;margin:0 26px;border-block-start:1px solid #edf0f3}
+.overview-stats>a{display:grid;justify-content:start;align-content:start;gap:6px;padding-inline-start:clamp(14px,3.2cqi,34px);min-width:0}
+.overview-stats>a:first-child{padding-inline-start:0}
+.overview-stats>a+a{border-inline-start:1px solid #edf0f3}
+.overview-stats span{display:flex;gap:7px;align-items:center;color:#657286;font-size:13px}
+.overview-stats bdi{font-size:25px;font-weight:630;letter-spacing:-.55px;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.overview-stats a:hover :is(span,bdi){color:var(--hot)}
+.overview-panel>header,.overview-panel>header h2,.overview-panel>header>a{display:flex;align-items:center;gap:8px}
+.overview-panel>header{padding:19px 23px 10px;justify-content:space-between;flex-wrap:wrap}
+.overview-panel>header h2{font-size:16px;letter-spacing:-.2px}
+.overview-panel>header h2 .account-unread{background:var(--tint);color:#bc461f}
+.overview-panel>header>a{color:var(--soft);gap:3px;font-size:12.5px;min-height:24px}
+.overview-panel>header>a:hover,.overview-event:hover:is(a){color:var(--hot)}
+[dir=rtl] .overview-panel>header>a svg{transform:rotate(180deg)}
+.overview-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));padding:0 12px 13px;gap:5px}
+.overview-shortcuts a{display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center;min-width:0;border-radius:.3rem;font-size:13.5px;font-weight:520;line-height:1.4;padding:12px 4px;overflow-wrap:anywhere}
+.overview-shortcuts a:hover{background:#f8f9fc}
+.overview-shortcuts a span{width:40px;height:40px;border-radius:9px;display:grid;place-items:center}
+.overview-shortcuts [data-tone=orange]{background:#fff1e9;color:#d94e21}
+.overview-shortcuts [data-tone=blue]{background:#edf4ff;color:#336cc6}
+.overview-shortcuts [data-tone=indigo]{background:#f0efff;color:#6556c4}
+.overview-shortcuts [data-tone=rose]{background:#fff0f2;color:#c94967}
+.overview-shortcuts [data-tone=teal]{background:#e8f7f3;color:#16836e}
+.overview-shortcuts [data-tone=slate]{background:#edf2f8;color:#526986}
+.overview-feed{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(335px,100%),1fr));gap:18px}
+.overview-feed ul{display:grid;align-content:start;margin-inline:23px;padding-block-end:8px}
+.overview-feed li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px;padding-block:13px;min-width:0}
+.overview-feed li+li{border-block-start:1px solid #eef1f4}
+.overview-event{display:flex;min-width:0;align-items:center;gap:9px;color:#354053;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.overview-event svg{color:#8b98aa}
+.overview-event[data-unread=true]{font-weight:560;color:var(--ink)}
+.overview-event[data-unread=true] svg{color:var(--accent)}
+.overview-feed time{grid-column:1;grid-row:2;font-size:12px;color:var(--soft);padding-inline-start:25px}
+.overview-feed .wallet-change{grid-row:1/3;grid-column:2;display:grid;gap:2px;justify-items:end;font-weight:550;font-size:13px;font-variant-numeric:tabular-nums}
+.overview-empty{flex:1;display:grid;justify-items:center;align-content:center;text-align:center;gap:12px;color:var(--soft);padding:30px 24px 38px;font-size:13px;min-height:130px}
+.overview-empty svg{color:#9caabc}
+@container account-overview (max-width:780px){
+ .overview-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container account-overview (max-width:660px){
+ .account-summary>header{padding:18px;gap:10px}
+ .account-summary>header>.public-avatar{--size:42px}
+ .account-summary>header [data-slot=button]{font-size:12px;gap:4px;padding-inline:8px}
+ .summary-name{font-size:17px;gap:1px}
+ .account-summary header p{font-size:12px}
+ .overview-stats{margin:0 18px;padding-block:16px;grid-template-columns:repeat(2,minmax(0,1fr));row-gap:19px}
+ .overview-stats>a:nth-child(odd){border:0;padding-inline-start:0}
+ .overview-stats>a:nth-child(even){padding-inline-start:20px}
+ .overview-stats bdi{font-size:21px}
+ .overview-panel>header{padding:15px 17px 6px}
+ .overview-shortcuts{gap:1px;padding:2px 6px 9px}
+ .overview-shortcuts a{font-size:13px;gap:7px}
+ .overview-shortcuts a span{width:36px;height:36px}
+ .overview-feed{gap:14px}
+ .overview-feed ul{margin-inline:17px}
+}
+@container account-overview (max-width:355px){
+ .account-summary>header{padding:14px;gap:8px}
+ .account-summary>header>.public-avatar{--size:36px}
+ .account-summary>header>div:first-of-type{min-width:min(100px,55%)}
+ .account-summary>header [data-slot=button] svg{display:none}
+ .overview-stats{margin:0 14px}
+}
+@media(min-width:831px) and (max-height:950px){
+ .account-menu .workspace-links{gap:10px}
+ .account-menu .workspace-group a{min-height:33px;padding-block:5px}
+ .account-menu .workspace-group>div:not([hidden]){gap:1px}
+}
+@media(max-width:830px){
+ .account-page.wrap{display:block;padding-block:16px 36px;min-height:calc(100dvh - 57px)}
+ .account-menu,.masthead[data-account] .mast-row>a,.masthead[data-account] .mast-row>nav,.masthead[data-account] .primary-link,.masthead[data-account] .demo{display:none}
+ .masthead[data-account] .mast-row{display:flex;align-items:center;gap:8px;height:56px}
+ .account-mobile-heading{display:flex;gap:8px;align-items:center;min-width:0}
+ .account-mobile-heading>span{font-size:16px;line-height:1.4;font-weight:610;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .account-heading h1{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ .account-heading:not(:has(.merchant-badge)){margin:0}
+ .account-heading:has(.merchant-badge){margin-bottom:10px}
+ .account-overview,.account-page .member-body{gap:14px}
+}

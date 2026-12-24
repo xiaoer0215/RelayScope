@@ -1,24 +1,26 @@
 import {tr} from "./i18n"
 import {useRef,useState,type ReactNode} from "react"
 import {ArrowRight,ShieldCheck} from "lucide-react"
+import {FieldHelp} from "./ui/field-help"
 import {Link,useApp} from "./state"
 import {isReviewAction,messageFor,post,RequestError} from "./api"
 import {authPath,useCommunity} from "./community-context"
+import type {ReadChallenge} from "./sign-in-policy"
 
 export const stringField=(data:FormData,key:string)=>String(data.get(key)??"").trim()
-export function useMemberAction(){
+export function useMemberAction(readChallenge?:ReadChallenge){
   const {refresh,refreshStats}=useCommunity()
   const {notify}=useApp()
   const [busy,wait]=useState(false)
   const fail=(message:string)=>{if(message)notify(message,"error")}
   const pending=useRef(false)
-  async function send<T=unknown>(path:string,input:unknown,success="",reload=true):Promise<T|undefined>{
+  async function send<T=unknown>(path:string,input:unknown,success="",reload=true,onError=fail):Promise<T|undefined>{
     if(pending.current)return
     pending.current=true
     wait(true)
     fail("")
     try{
-      const result=await post<T>(path,input)
+      const result=await post<T>(path,input,undefined,readChallenge)
       if(reload){
         const current=await refresh()
         if((path==="account/register"||path==="account/login"||path==="account/email/login")&&!current?.member){
@@ -38,7 +40,7 @@ export function useMemberAction(){
           return
         }
       }
-      fail(messageFor(e))
+      onError(messageFor(e))
     }
     finally{wait(false);pending.current=false}
   }
@@ -52,9 +54,12 @@ export function LoginPrompt({text,next,compact=false}:{text:string,next?:string,
     <Link className="read-link" to={authPath(next,true)}>{tr("注册账号")}</Link>
   </section>
 }
-export function MemberBlock({title,note,children,action}:{title:string,note?:string,action?:ReactNode,children:ReactNode}){
+export function MemberBlock({title,note,help,children,action}:{title:string,note?:string,help?:string,action?:ReactNode,children:ReactNode}){
   return <section className="member-panel">
-    <header><div><h2>{title}</h2>{note&&<p>{note}</p>}</div>{action}</header>
+    <header><div>
+      {help?<div className="field-help-title"><h2>{title}</h2><FieldHelp label={title} text={help}/></div>:<h2>{title}</h2>}
+      {note&&<p>{note}</p>}
+    </div>{action}</header>
     {children}
   </section>
 }

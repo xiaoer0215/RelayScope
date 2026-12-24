@@ -29,8 +29,8 @@
  .bottom p{font-size:11px}
  .page{padding-bottom:40px}
  .crumbs{padding-block:18px;gap:7px;font-size:12px}
- h1{font-size:25px}
- h2{font-size:19px}
+ h1:where(:not(.ops *)){font-size:25px}
+ h2:where(:not(.ops *)){font-size:19px}
  .simple-head{flex-direction:column;align-items:stretch}
  .simple-head .search-box{flex:1 0 40px;width:100%}
  .simple-head p,.submit>p{font-size:13px;margin-top:5px}
@@ -173,7 +173,7 @@
  .groups-frame .group-models{width:29%}
  .model-tag{font-size:11px;padding:2px 5px;gap:4px;margin-right:3px}
  .channel-row{grid-template-columns:180px 66px 1fr 73px 78px 15px;gap:11px;padding-inline:14px}
- .channel-row .timeline>[data-segment],.monitor-line .timeline>[data-segment]{padding-inline:1px}
+ .channel-row .timeline,.monitor-line .timeline{--bar-gap:1px}
  .channel-name{gap:7px}
  .channel-name>svg{width:17px;height:17px}
  .channel-name small,.channel-stat small{font-size:10.5px}
@@ -381,10 +381,8 @@
  .readings{grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:16px}
  .readings div+div{padding-left:0;border:none}
  .readings b{font-size:16px}
- .timeline.large{height:38px}
- .timeline.large>[data-segment]{padding-inline:1.6px}
+ .timeline.large{--bar-gap:1.6px;height:38px}
  .timeline.large>[data-segment] i{border-radius:2px}
- .timeline>[data-segment].active i{outline:1.5px solid #273942;outline-offset:.5px}
  .chosen-time{font-size:12px;padding:13px;gap:6px}
  .chosen-time>div{gap:8px}
  .chosen-time b{font-size:13px}
@@ -480,7 +478,7 @@
  .source-switch button{padding-inline:6px}
  .directory-legend .history-legend{gap:7px}
  .directory-legend .history-legend .status-text{font-size:10px}
- .directory-legend .history-legend .status-text i{height:8px;width:6px}
+ .directory-legend .history-legend .status-text:not(.missed,.unscheduled,.unknown) i{height:8px;width:6px}
  .directory-grid .station-card .family-icons span:nth-child(3){display:none}
  .site-overview .site-meta span:nth-child(2){display:none}
  .quick-facts{gap:9px}

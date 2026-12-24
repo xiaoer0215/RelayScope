@@ -18,6 +18,7 @@ import {registerMemberAuth} from "./member-auth.ts"
 import {registerAuthSettings} from "./auth-settings.ts"
 import {registerSocialLogin} from "./oauth-login.ts"
 import {installChallenges} from "./turnstile.ts"
+import {installPageVisibility} from "./page-visibility.ts"
 import type {MailDelivery} from "./email-auth.ts"
 import {registerCompanies} from "./company.ts"
 import {registerProfiles} from "./profiles.ts"
@@ -120,13 +121,14 @@ export function security(app:FastifyInstance,env:NodeJS.ProcessEnv){
   })
 }
 
-export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boolean,worker?:boolean,mailDelivery?:MailDelivery,initializeOwner?:(db:Database)=>Promise<void>}={}){
+export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boolean,worker?:boolean|"web",mailDelivery?:MailDelivery,initializeOwner?:(db:Database)=>Promise<void>}={}){
   const env:NodeJS.ProcessEnv={HOST:"127.0.0.1",DATA_MODE:"live",...(options.env??process.env)}
   if(env.DATA_MODE!=="live"&&env.DATA_MODE!=="demo")throw Error("DATA_MODE 必须为 demo 或 live")
   if(env.PUBLIC_ORIGIN&&new URL(env.PUBLIC_ORIGIN).origin!==env.PUBLIC_ORIGIN)throw Error("PUBLIC_ORIGIN 只接受域名来源，不含路径或尾部斜线")
   const db=await openDatabase(env)
   const app=Fastify({logger:false,bodyLimit:196608,requestTimeout:20000,
     trustProxy:env.TRUST_PROXY==="1"?(_address:string,hop:number)=>hop===0:false})
+  app.addHook("onClose",async()=>db.close())
   try{
     await migrate(db)
     await initialize(db,env.DATA_MODE,{promoteDemo:env.ALLOW_DEMO_PROMOTION==="1",sampleCatalog:env.SAMPLE_CATALOG==="1"})
@@ -134,10 +136,12 @@ export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boo
     if(env.DATA_MODE==="live")await installCatalogModels(db)
     await installFingerprints(db)
     if(!env.PROBE_LINE)env.PROBE_LINE=(await configuration(db)).settings.lines[0].id
-    if(options.worker===false)env.PROBE_WORKER="0"
+    const worker=options.worker??true
+    if(worker!==true)env.PROBE_WORKER="0"
     security(app,env)
     app.get("/healthz",async()=>{await db.rows("SELECT 1");return {ok:true}})
     await installAuth(app,db,env)
+    installPageVisibility(app,db)
     installChallenges(app,db,env)
     registerAuthSettings(app,db,env)
     registerSocialLogin(app,db,env)
@@ -164,10 +168,14 @@ export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boo
     if(options.staticFiles!==false)frontend(app,db,env)
     // The installer must finish creating the owner before any scheduled requests can start.
     if(options.initializeOwner)await options.initializeOwner(db)
-    registerDirectoryJobs(app,db,env,options.worker!==false)
-    const stop=options.worker!==false&&env.PROBE_WORKER==="1"?startWorker(db,env):undefined
-    app.addHook("onClose",async()=>{await stop?.();await db.close()})
+    registerDirectoryJobs(app,db,env,worker)
+    const stop=worker===true&&env.PROBE_WORKER==="1"?startWorker(db,env):undefined
+    if(stop)app.addHook("onClose",async()=>stop())
     await app.ready()
     return {app,db}
-  }catch(error){await db.close();throw error}
+  }catch(error){
+    // Release any rate-limit connection registered before a later startup failure.
+    await app.close()
+    throw error
+  }
 }

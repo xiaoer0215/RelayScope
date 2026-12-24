@@ -1,4 +1,6 @@
 import {tr} from "./i18n"
+import {settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import { Check, ChevronRight, Copy, SearchX, Star } from "lucide-react"
 import { useState } from "react"
 import { type Provider } from "./data"
@@ -12,6 +14,7 @@ export function StarButton({p,label=false,remove=false}:{p:Provider,label?:boole
   const {go}=useApp()
   const {account,accountError,favorites,refresh}=useCommunity()
   const {send,busy}=useMemberAction()
+  if(isPageHidden("account/favorites",settings.branding.hiddenPages))return null
   const saved=favorites.some(site=>site.id===p.id&&site.domain===p.domain)
   const title=(saved?tr("取消收藏 "):tr("收藏 "))+p.name
   async function toggle(){
@@ -29,7 +32,7 @@ export function NoResults({title=tr("没有符合条件的服务商"),descriptio
 export function Crumbs({label,models=false}:{label:string,models?:boolean}){
   return <nav aria-label={tr("当前位置")} className="crumbs">
     <Link to="">{tr("首页")}</Link>
-    {models&&<><ChevronRight/><Link to="models">{tr("模型库")}</Link></>}
+    {models&&!isPageHidden("models",settings.branding.hiddenPages)&&<><ChevronRight/><Link to="models">{tr("模型库")}</Link></>}
     <ChevronRight/><span aria-current="page">{label}</span>
   </nav>
 }

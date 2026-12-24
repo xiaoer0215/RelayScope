@@ -47,6 +47,10 @@ export function tr(source:string,values?:Record<string,string|number>):string{
   const value=i18next.t(key,{...values,defaultValue:clean})
   return source===clean?value:source.replace(clean,()=>value)
 }
+export function newTabProps(label?:string){
+  const note=tr("在新标签页打开")
+  return {target:"_blank",rel:"noopener noreferrer",title:label?label+" · "+note:note,"aria-description":note} as const
+}
 export function localizedBankLabel(label:string):string{
   const local=label.match(/ · \+(\d+) local$/)
   if(local)return localizedBankLabel(label.slice(0,-local[0].length))+" · "+tr("自采 {{count}} 个",{count:local[1]})

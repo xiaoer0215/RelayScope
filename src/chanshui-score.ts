@@ -11,7 +11,7 @@ export function fingerprintDecision(used:number,topWeight:number,claimed:boolean
 }
 
 export const sectionWeights={
-  fingerprint:36,iq:24,vision:15,injection:13,tools:10,web:8,thinking:7,cache:5,
+  fingerprint:36,iq:24,vision:15,injection:0,tools:10,web:8,thinking:7,cache:5,
   strictness:8,deep:10,forcecache:5,deepseek_official:10,kimi_kvv:10,gpt_official:10
 } as const
 export type SectionKey=keyof typeof sectionWeights
@@ -19,10 +19,11 @@ export type ScorePart={key:SectionKey,name:string,points:number,maxPoints:number
 
 // Largest remainders first, ties by descending raw weight then original order.
 // Per-part contributions are truncated just like Go integer division.
-export function composeScore(parts:ScorePart[]){
+export function composeScore(parts:ScorePart[],rules:"current"|"legacy"="current"){
   const order=Object.keys(sectionWeights)
-  const active=parts.filter(p=>p.applicable!==false).sort((a,b)=>order.indexOf(a.key)-order.indexOf(b.key))
-  const weights=active.map(p=>p.weight&&p.weight>0?p.weight:sectionWeights[p.key])
+  // Extra inputs are observations. Reproduce the old allocation only to verify saved scores.
+  const active=parts.filter(p=>p.applicable!==false&&(rules==="legacy"||p.key!=="injection")).sort((a,b)=>order.indexOf(a.key)-order.indexOf(b.key))
+  const weights=active.map(p=>p.weight&&p.weight>0?p.weight:p.key==="injection"?13:sectionWeights[p.key])
   const sum=weights.reduce<number>((a,b)=>a+b,0)
   const exact=weights.map(w=>w*100/sum)
   const coefficients=exact.map(x=>Math.floor(x+1e-9))
@@ -48,26 +49,25 @@ export function channelCalculation(details:Assessment){
   for(const item of details.items){
     if(!item.key||!Object.hasOwn(sectionWeights,item.key)||typeof item.known!=="boolean"||
       item.rawPoints===undefined||item.rawMax===undefined||item.rawMax<=0)return
-    parts.push({key:item.key as SectionKey,name:item.name,points:item.rawPoints,maxPoints:item.rawMax,
+    parts.push({key:item.key as SectionKey,name:item.name,points:item.rawPoints,maxPoints:item.rawMax,note:item.note,
       known:item.known,weight:item.weight??(item.key==="vision"&&item.rawMax===1?8:undefined)})
   }
-  const {score,items}=composeScore(parts)
+  const {score,items}=composeScore(parts,"legacy")
   if(score!==details.score||items.some((row,i)=>{
     const original=details.items[i]
     return row.key!==original.key||row.max!==original.max||row.points!==original.points
   }))return
-  return {items,totalWeight:items.reduce((sum,row)=>sum+row.weight,0)}
+  return {items,totalWeight:items.reduce((sum,row)=>sum+row.weight,0),parts}
 }
 
-const injectionBands=[
-  {min:0,max:49,points:10},{min:50,max:1000,points:8},{min:1001,max:3000,points:6},
-  {min:3001,max:6000,points:4},{min:6001,max:10000,points:2},{min:10001,max:Infinity,points:0}
-]
-export function injectionBand(tokens:number){
-  return injectionBands.find(band=>tokens<=band.max)??injectionBands[injectionBands.length-1]
-}
-export function injectionScore(tokens:number){
-  return injectionBand(tokens).points
+// Keep the coverage denominator independent of the allocation actually used.
+// A missing response is not a negative observation. Recorded failures still count.
+export function scoreChannelParts(parts:ScorePart[]){
+  const scored=parts.filter(part=>part.key!=="injection"&&part.applicable!==false)
+  const skippedSections=scored.filter(part=>!part.known).map(part=>part.name)
+  const {score,items}=composeScore(scored.filter(part=>part.known))
+  const evidenceCoverage=skippedSections.length?composeScore(scored).items.reduce((sum,p)=>sum+(p.known?p.max:0),0):items.length?100:0
+  return {score:items.length?score:null,items,skippedSections,evidenceCoverage}
 }
 
 export type InjectionMeasurement={

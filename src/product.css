@@ -15,7 +15,7 @@
 .option-set{display:flex;gap:9px 19px;flex-wrap:wrap}
 .option-set legend{margin-bottom:10px;font-weight:550;font-size:13px}
 .option-set label,.submit-form .option-set label{display:flex;gap:6px;align-items:center;flex-direction:row;font-weight:400;font-size:12.5px;cursor:pointer}
-.option-set input,.agree input,.ops input[type=checkbox],.supplier-page input[type=checkbox]{width:14px;height:14px;flex:none;accent-color:var(--accent);cursor:pointer}
+.option-set input,.agree input,.ops input[type=checkbox],.supplier-page input[type=checkbox] { @apply size-3.5 flex-none cursor-pointer accent-(--accent); }
 .identity-block{scroll-margin-top:67px;outline:0}
 .identity-review{align-items:center;border:1px solid var(--line);border-radius:6px;padding:15px 19px;justify-content:space-between;gap:20px;font-size:13px}
 .identity-review>div,.identity-review p{display:grid;gap:4px}
@@ -83,7 +83,7 @@
 .agree{gap:8px;font-size:13px;margin:14px 0;color:var(--text);cursor:pointer;overflow-wrap:anywhere}
 .verify-actions{gap:15px;margin-top:20px}
 .verify-actions [data-slot=button]{height:37px;padding-inline:17px}
-.form-error,.ops-error{font-size:13px;color:#bc372d;margin:11px 0;overflow-wrap:anywhere}
+.form-error,.ops-error { @apply my-[11px] text-[13px] wrap-anywhere text-[#bc372d]; }
 .check-list,.rank-list{border:1px solid var(--stroke);border-radius:6px}
 .check-row,.personal-run>a,.rank-row{display:grid;gap:12px;padding:12px 18px;font-size:13px;align-items:center;border-bottom:1px solid #edf0f4;color:#334158}
 .check-row{grid-template-columns:1.3fr 1.25fr 1fr .72fr 1fr 15px}

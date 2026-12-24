@@ -3,6 +3,7 @@ import type {Model} from "../src/data.ts"
 import type {ServiceRecord} from "../src/contracts.ts"
 import {batchInsert,type Executor,type SqlValue} from "./database.ts"
 import {makeEvidence} from "./fixtures.ts"
+import {refreshSummaryScores} from "./historical-scores.ts"
 import {defaultSuite,attachSuite,getSuites} from "./suites.ts"
 
 export const scoreInsert="INSERT INTO report_scores(run_id,suite_num,version_label,verdict,score,ability,assessment)"
@@ -98,5 +99,6 @@ export async function loadChecks(tx:Executor,services:ServiceRecord[],catalog:Mo
       if(row.verdict==="consistent")stats.passed++
     }
   }
+  await refreshSummaryScores(tx,summaries,"platform")
   return {summaries,result:undefined}
 }

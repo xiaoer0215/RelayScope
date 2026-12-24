@@ -65,7 +65,8 @@ export async function openDatabase(env:NodeJS.ProcessEnv):Promise<Database>{
   if(file!==":memory:")mkdirSync(dirname(file),{recursive:true})
   const {DatabaseSync}=await import("node:sqlite")
   const conn=new DatabaseSync(file)
-  conn.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;")
+  try{conn.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;")}
+  catch(error){conn.close();throw error}
   const sql:Executor={
     driver:"sqlite",
     async rows<T>(statement:string,args:SqlValue[]=[]){return conn.prepare(statement).all(...args) as T[]},

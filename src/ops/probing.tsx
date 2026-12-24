@@ -1,6 +1,7 @@
+import {useConfirm} from "../ui/confirm"
 import {scheduledPlan} from "../verification-plan"
 import {grantSummary,grantAdvice,monitorPoint} from "../grant-summary"
-import {tr} from "../i18n"
+import {newTabProps,tr} from "../i18n"
 import {useEffect,useRef,useState} from "react"
 import {Activity,ArrowUpRight,Eye,EyeOff,KeyRound,Timer} from "lucide-react"
 import {href} from "../i18n"
@@ -22,11 +23,11 @@ export function ProbeFrequency(){
   const next=preset==="other"?Number(custom):Number(preset)
   return <Block title={tr("全局探测频率")} hint={tr("所有已授权分组共用此间隔。各自从第一次探测起计时，错过的轮次不补发。")}
     action={<Flag on={data.worker}>{data.worker?tr("定时任务运行中"):tr("定时任务未启用")}</Flag>}>
-    <form className="probe-frequency" onSubmit={async e=>{
+    <form className="probe-frequency flex flex-wrap items-center gap-3 px-(--work-pad) py-4" onSubmit={async e=>{
       e.preventDefault()
       if(await save("probe-policy",{hours:next,revision},tr("已更新全局探测频率")))select([1,6].includes(next)?String(next):"other")
     }}>
-      <div className="probe-options" role="group" aria-label={tr("全局间隔")}>
+      <div className="probe-options flex flex-wrap items-center gap-1 rounded-md border bg-slate-50 p-[3px]" role="group" aria-label={tr("全局间隔")}>
         {["1","6","other"].map(value=><button type="button" key={value} aria-pressed={preset===value} onClick={()=>select(value)}>{value==="other"?tr("自定义"):value+tr(" 小时")}</button>)}
       </div>
       {preset==="other"&&<label><Input type="number" min={1} max={168} required step={1} value={custom} aria-label={tr("自定义小时数")} onChange={e=>change(e.target.value)}/>{tr("小时")}</label>}
@@ -38,18 +39,19 @@ export function ProbeFrequency(){
 }
 
 export function GrantResult({grant}:{grant:GrantInfo}){
-  return <div className="grant-result">
+  return <div className="grant-result grid min-w-0 gap-[3px] text-[12.5px] leading-normal">
     <span>{grantSummary(grant.summary)}</span>
     {!grant.revokedAt&&grantAdvice(grant.summary)&&<small>{grantAdvice(grant.summary)}</small>}
     <small><bdi>{monitorPoint(grant.line)}</bdi> · UTC+8</small>
     {grant.lastRun&&<small>{tr("上次")} {timestamp(grant.lastRun)}</small>}
     {grant.nextRun&&!grant.revokedAt&&<small>{grant.firstRun?tr("下次 ")+timestamp(grant.nextRun):tr("首次探测待执行")}</small>}
-    {grant.reportId&&!!grant.reportPublished&&<a className="read-link" target="_blank" rel="noreferrer" href={href("check/"+grant.reportId)}>{tr("最近报告")}{grant.reportScore!=null?" · "+grant.reportScore+tr(" 分"):""}<ArrowUpRight size={12}/></a>}
+    {grant.reportId&&!!grant.reportPublished&&<a className="read-link" {...newTabProps()} href={href("check/"+grant.reportId)}>{tr("最近报告")}{grant.reportScore!=null?" · "+grant.reportScore+tr(" 分"):""}<ArrowUpRight size={12}/></a>}
   </div>
 }
 
 type Site=Pick<ServiceRecord,"id"|"domain"|"access"|"groups"|"active"|"revision">
 export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Site,changed:boolean,dirty:boolean,onConnected:()=>void,preview:(p:Detection)=>void}){
+  const confirmAction=useConfirm()
   const {data,busy,save}=useOps()
   const [gid,selectGroup]=useState("")
   const [mid,selectModel]=useState("")
@@ -86,7 +88,7 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
   },[site.id,site.domain,available])
   async function manage(action:"save"|"view"|"remove"){
     if(!stored||!available||testing||busy||!account.current||!password.current)return
-    if(action==="remove"&&!confirm(tr("移除已保存的专用账号？")))return
+    if(action==="remove"&&!await confirmAction(tr("移除已保存的专用账号？")))return
     const details=action==="save"?{username:account.current.value.trim(),password:password.current.value,authorized}:undefined
     if(details&&(!details.username||!details.password||!authorized)){fail(tr("请填写专用账号和密码并确认授权。"));return}
     const result=await save<{version:string,updatedAt:number,username?:string,password?:string}>("probe-account",
@@ -118,7 +120,7 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
     if(!username||!secret){fail(tr("请填写经授权的专用账号和密码。"));return}
     setTesting(true);fail("");showVerified("")
     try{
-      const result=await post<Detection>("detect/account-groups",{domain:site.domain,username,password:secret})
+      const result=await post<Detection>("ops/service/account-groups",{domain:site.domain,username,password:secret})
       preview(result)
       showVerified(tr("账号已验证，识别到 ")+result.groups.length+tr(" 个可关联分组。请在上方预览后应用。"))
     }catch(e){fail(messageFor(e))}finally{setTesting(false)}
@@ -131,18 +133,18 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
       suiteEnabled:!!plan?.allowed&&auto,confirmed:true,token:value},data.worker?tr("已接入，正在安排首次探测"):tr("已接入专用令牌"))
     if(result&&!data.worker)await save("run",{id:result.id},tr("首次探测完成"))
   }
-  return <Block title={tr("探测接入")} hint={tr("专用账号可辅助识别倍率。持续探测使用单独授权的分组令牌。")}
+  return <Block title={tr("探测接入")} help={tr("专用账号可辅助识别倍率。持续探测使用单独授权的分组令牌。")}
     action={<a href="#grants" className="read-link">{tr("全局频率 ·")} {data.policy.hours} {tr("小时")}<ArrowUpRight size={14}/></a>}>
-    <div className="probe-connect" onKeyDown={e=>{if(e.key==="Enter"&&e.target instanceof HTMLInputElement)e.preventDefault()}}>
+    <div className="probe-connect grid min-w-0 gap-3.5 px-(--work-pad) py-4 text-ops-body" onKeyDown={e=>{if(e.key==="Enter"&&e.target instanceof HTMLInputElement)e.preventDefault()}}>
       {application&&<SubmittedToken item={application} changed={dirty} onConnected={onConnected}/>}
       <div className="probe-title"><KeyRound size={15}/>{tr("专用账号识别")}<span>{matched?tr("提交时已验证 · ")+timestamp(matched.at)+" · "+matched.groups+tr(" 个账号分组，")+matched.rates+tr(" 个倍率"):stored?.version?tr("上次保存 · ")+timestamp(stored.updatedAt):tr("选填")}</span></div>
-      <div className="probe-fields">
+      <div className="probe-fields grid grid-cols-1 items-end gap-3 @min-[761px]/admin:grid-cols-[repeat(2,minmax(0,1fr))_minmax(135px,auto)]">
         <label>{tr("账号或邮箱")}<Input ref={account} maxLength={160} autoComplete="off" placeholder={tr("服务商授权的低权限账号")}/></label>
         <label>{tr("专用账号密码")}<span className="probe-password"><Input ref={password} type={visible?"text":"password"} maxLength={160} autoComplete="new-password" placeholder={tr("填写专用账号密码")}/>
           <button type="button" aria-label={visible?tr("隐藏密码"):tr("显示密码")} onClick={()=>reveal(!visible)}>{visible?<EyeOff size={16}/>:<Eye size={16}/>}</button></span></label>
         <Button type="button" variant="outline" disabled={busy||testing||!site.domain||changed||data.mode!=="live"} onClick={inspect}>{testing?tr("正在读取…"):tr("验证并读取分组")}</Button>
       </div>
-      {available&&stored&&<div className="account-tools">
+      {available&&stored&&<div className="account-tools flex flex-wrap items-center gap-3 text-ops-body text-slate-600 [&_.danger]:ms-auto [&_input]:flex-none [&_label]:flex [&_label]:items-center [&_label]:gap-[7px] max-[501px]:[&_label]:w-full">
         <label><input type="checkbox" checked={authorized} onChange={e=>authorize(e.target.checked)}/>{tr("我已获授权保存该站点的专用探测账号")}</label>
         <Button disabled={busy||testing||changed||!authorized} type="button" variant="outline" onClick={()=>manage("save")}>{stored.version?tr("更新专用账号"):tr("保存专用账号")}</Button>
         {stored.version&&<>
@@ -152,22 +154,22 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
       </div>}
       {verified&&<p className="ops-help" role="status">{verified}</p>}
       <div className="probe-title"><Activity size={15}/>{tr("分组令牌")}<span>{records.length?tr("已授权")+" · "+records.length:tr("尚未接入")}</span></div>
-      {records.map(row=><div key={row.id} className="probe-row">
+      {records.map(row=><div key={row.id} className="probe-row flex flex-wrap items-center justify-between gap-2.5 rounded-md border bg-slate-50 px-3.5 py-3">
         <div><b>{site.groups.find(g=>g.id===row.group)?.name??row.group} · {name(row.model)}</b><small>{row.suiteEnabled?tr("连通性与自动验真"):tr("连通性")}{row.firstRun?tr(" · 首次 ")+timestamp(row.firstRun):""}</small></div>
         <GrantResult grant={row}/>
         <div className="ops-links">
-          {row.consentedAt&&row.source==="operator"&&<Button type="button" variant="outline" disabled={busy||changed} onClick={()=>{
-            if(confirm(tr("调用该授权模型一次生成鹈鹕骑行图，按上游实际用量计费，结果公开展示。")))void save("pelican",{id:row.id,confirmed:true},tr("已生成并展示"))
+          {row.consentedAt&&row.source==="operator"&&<Button type="button" variant="outline" disabled={busy||changed} onClick={async()=>{
+            if(await confirmAction(tr("调用该授权模型一次生成鹈鹕骑行图，按上游实际用量计费，结果公开展示。")))void save("pelican",{id:row.id,confirmed:true},tr("已生成并展示"))
           }}>{tr("生成鹈鹕")}</Button>}
           {row.consentedAt&&<Button type="button" variant="outline" disabled={busy||!!row.nextRun&&row.nextRun>Date.now()} onClick={()=>save("run",{id:row.id},tr("本次探测已完成"))}>{tr("立即探测")}</Button>}
-          <button type="button" disabled={busy} className="danger" onClick={()=>{if(confirm(tr("确定撤销这份授权并清除托管令牌？")))void save("revoke",{id:row.id},tr("已撤销探测授权"))}}>{tr("撤销")}</button>
+          <button type="button" disabled={busy} className="danger" onClick={async()=>{if(await confirmAction(tr("确定撤销这份授权并清除托管令牌？")))void save("revoke",{id:row.id},tr("已撤销探测授权"))}}>{tr("撤销")}</button>
         </div>
       </div>)}
       {blocked?(!group&&site.revision&&!changed&&site.active&&!real?.simulated?<div className="ops-links setup-group">
         <Button type="button" variant="outline" disabled={busy||testing} onClick={()=>document.querySelector<HTMLButtonElement>(".ops-profile button")?.click()}>{tr("读取公开分组")}</Button>
         <button type="button" className="read-link" onClick={()=>document.getElementById("service-groups")?.scrollIntoView({block:"center"})}>{tr("手动添加分组")}<ArrowUpRight size={14}/></button>
       </div>:<p className="ops-help">{blocked}</p>):group&&<>
-        <div className="probe-fields">
+        <div className="probe-fields grid grid-cols-1 items-end gap-3 @min-[761px]/admin:grid-cols-[repeat(2,minmax(0,1fr))_minmax(135px,auto)]">
           <label>{tr("接入分组")}<NativeSelect value={group.id} onChange={e=>{selectGroup(e.target.value);selectModel("");reset()}}>{site.groups.map(g=><option key={g.id} value={g.id}>{g.name} · {tr(ratioText(g.ratio))}</option>)}</NativeSelect></label>
           <label>{tr("探测型号")}<NativeSelect value={model} onChange={e=>{selectModel(e.target.value);reset()}}>{group.modelIds.map(id=><option key={id} value={id}>{name(id)}</option>)}</NativeSelect></label>
           <span>{tr(protocols[group.protocol].title)}</span>

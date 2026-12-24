@@ -1,13 +1,13 @@
 # Ubuntu 宿主机在线更新
 
-适用于以本仓库 `compose.yaml` 启动、单台主机运行一个 `app` 实例的部署。功能默认关闭。安装后，系统主可在管理后台检查正式版本并请求更新。宿主机管理员每次只批准一个核验过的版本和完整提交号。
+适用于以本仓库 `compose.yaml` 启动、单台主机运行一个 `app` 实例的部署，包括一键部署的 SQLite 和 MySQL + Redis 方案。首次部署见[部署与首次初始化](deployment.md)。功能默认关闭。安装后，系统主可在管理后台检查正式版本并请求更新。宿主机管理员每次只批准一个核验过的版本和完整提交号。
 
 ## 接入条件
 
-- Ubuntu 24.04 LTS，systemd，Node.js 24.13 或更高版本的 24.x，Git 2.38+，`acl` 工具，Docker Engine、BuildKit 和 Docker Compose V2 插件。确认 `docker compose up --help` 支持 `--wait`、`--wait-timeout` 和 `--pull never`。
+- Ubuntu 24.04 LTS，systemd，Node.js 24.13 或更高版本的 24.x，Git 2.38+，`acl` 工具，Docker Engine、BuildKit 和 Docker Compose 2.24.4 或更高版本的插件。确认 `docker compose up --help` 支持 `--wait`、`--wait-timeout` 和 `--pull never`。
 - 执行器需要访问 `api.github.com` 和 `github.com`。仓库 [xiaoer0215/RelayScope](https://github.com/xiaoer0215/RelayScope) 必须公开。Docker 构建需要访问 Dockerfile 和锁文件使用的镜像源、软件源。预留新旧两份镜像及构建缓存所需空间。
 - 使用本地 Docker 守护进程，保留默认 UID 映射，应用进程使用 UID 1000。宿主机应将 UID 1000 留给受信任的账号。若采用 rootless Docker、用户命名空间重映射、集群编排或多副本部署，请沿用原部署流程。
-- 宿主机固定使用原部署目录及其 `.env`、`compose.yaml`、`deploy/compose.update.yaml`。部署时使用的项目名、端口、卷名和来源设置应写在这些文件中。执行器不会继承交互式终端的变量。启用前核实能在同一项目中找到唯一且健康的应用容器，并检查数据库备份、恢复演练和新旧版本对数据库结构的兼容性。
+- 宿主机固定使用原部署目录及其 `.env`、`compose.yaml`、`deploy/compose.update.yaml`。部署时使用的数据库类型 `DB_CLIENT`、Redis 地址、项目名、端口、卷名和来源设置应写在这些文件中。执行器不会继承交互式终端的变量。SQLite 一键部署还需保留 `compose.sqlite.yaml`，并在 `.env` 中设置 `DB_CLIENT=sqlite`，将 `REDIS_URL` 留空。没有配置 `DB_CLIENT` 的旧部署沿用 MySQL。更新器启动时读取数据库类型，修改部署配置后需重启更新服务。执行器通过 `--no-deps` 只替换原应用，不启动 MySQL 或 Redis。启用前核实能在同一项目中找到唯一且健康的应用容器，并检查数据库备份、恢复演练和新旧版本对数据库结构的兼容性。
 
 ## 首次接入
 
@@ -32,7 +32,17 @@ sudo curl --unix-socket /run/relayscope-update/update.sock http://localhost/stat
 
 服务单元为专用账号增加 `docker` 附属组。该组拥有近似主机 root 的控制权，请将执行器视为高权限程序。不要将 Docker 套接字、宿主机核准文件或状态目录挂载到应用。执行器仅监听 Unix 套接字，文件所有者为专用账号，仅额外通过 ACL 授予 UID 1000 读写权限。宿主机 root 仍有管理权限。若自定义 `RS_UPDATE_SOCKET`，应同步调整服务单元、覆盖文件及挂载路径。父目录须归执行器账号所有，其他账号无写权限。重新启动服务时保留运行目录以维持原挂载。
 
-首次启用覆盖文件会重建应用容器。请在维护窗口内核对所用的 `IMAGE_TAG` 确实指向现有应用镜像，并确认数据库已在原项目运行。
+首次启用覆盖文件会重建应用容器。请在维护窗口内核对所用的 `IMAGE_TAG` 确实指向现有应用镜像，并确认原数据卷可用。根据部署目录 `.env` 的 `DB_CLIENT` 选择下列一组命令。显式指定 `-f` 会覆盖 `COMPOSE_FILE`，SQLite 部署需要保留中间的覆盖文件。
+
+**SQLite 部署**
+
+```sh
+docker compose -f compose.yaml -f compose.sqlite.yaml -f deploy/compose.update.yaml config --quiet
+docker compose -f compose.yaml -f compose.sqlite.yaml -f deploy/compose.update.yaml ps app
+docker compose -f compose.yaml -f compose.sqlite.yaml -f deploy/compose.update.yaml up -d --no-deps --no-build --pull never --wait --wait-timeout 1050 app
+```
+
+**MySQL 部署**
 
 ```sh
 docker compose -f compose.yaml -f deploy/compose.update.yaml config --quiet
@@ -45,11 +55,13 @@ docker compose -f compose.yaml -f deploy/compose.update.yaml up -d --no-deps --n
 ## 批准和执行
 
 1. 核实最新正式 Release 的 `vX.Y.Z` 标签。通过可信发布者渠道核对完整的 40 位小写 Git 提交号，审阅该提交的 Dockerfile、构建依赖、应用改动及迁移。检查 `VERSION`、`package.json` 和 `src/version.ts` 声明一致。若迁移无法兼容旧应用，请单独安排迁移和回退方案。
-2. 用 `sudoedit /etc/relayscope-update/approved.json` 写入以下结构。把示例中的版本和提交替换为已审核的实际值。文件必须为 root 所有的普通文件，父目录与文件都不可被组内用户或其他账号改写。
+2. 用 `sudoedit /etc/relayscope-update/approved.json` 写入已核实的版本和完整提交号。文件须由 root 持有，父目录与文件均不可被组内用户或其他账号改写。
 
 ```json
-{"version":"0.0.2","commit":"0123456789abcdef0123456789abcdef01234567"}
+{"version":"0.0.3","commit":"0000000000000000000000000000000000000000"}
 ```
+
+这里的提交号仅为结构示例。须先从 GitHub `v0.0.3` 标签核实完整真实提交号，再填写批准文件，切勿按占位值批准。
 
 ```sh
 sudo chown root:relayscope-update /etc/relayscope-update/approved.json

@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto"
 import type {Executor} from "./database.ts"
 import type {Review} from "../src/community.ts"
-import type {ReviewReply} from "../src/access.ts"
+import type {ReviewReply,ReviewViewer} from "../src/access.ts"
 import {profileCards,reviewCard,topicsFromProfile} from "./profiles.ts"
 import {cleanImage} from "./member-media.ts"
 
@@ -9,10 +9,11 @@ type Item=Omit<Review,"author">&{writer:string,domain:string,serviceProfile:stri
 type ReplyRow={review_id:string,member_id:string|null,id:string,body:string,at:number,official:number,parent:string|null}
 
 const reviewSource=" FROM service_reviews r JOIN members m ON m.member_id=r.member_id JOIN services s ON r.service_id=s.service_id"
-async function reviewScope(tx:Executor,scope:"public"|"mine"|"ops"){
+async function reviewScope(tx:Executor,scope:"public"|"mine"|"received"|"ops"){
   const [config]=await tx.rows("SELECT mode_name FROM app_config WHERE config_id=1")
   const active=scope==="public"?" AND r.service_id=? AND r.stage='approved' AND m.enabled=1 AND s.active=1":
-    scope==="mine"?" AND r.member_id=?":""
+    scope==="mine"?" AND r.member_id=?":scope==="received"?
+      " AND r.stage='approved' AND m.enabled=1 AND s.active=1 AND EXISTS (SELECT 1 FROM service_owners o JOIN service_claims c ON c.claim_id=o.claim_id AND c.stage='approved' AND c.proof<>'demo-only' WHERE o.service_id=r.service_id AND o.domain=s.domain AND o.member_id=?)":""
   const fixtures=config?.mode_name==="live"&&scope!=="mine"?" AND m.handle NOT LIKE '演示·%'":""
   return " WHERE 1=1"+active+fixtures
 }
@@ -32,6 +33,11 @@ export async function publicReviewPage(tx:Executor,service:string,page:number,si
   const unavailable=review&&!item?"review":reply&&!item?.replies?.some(row=>row.id===reply)?"reply":undefined
   const result={items,total,page:selected,unavailable}
   if(!member||!items.length)return result
+  const viewer=await reviewPermissions(tx,items,member)
+  return viewer?{...result,viewer}:result
+}
+
+async function reviewPermissions(tx:Executor,items:Review[],member:{id:string,epoch:number}){
   // Viewer-only controls are scoped to this page and a still-valid session.
   // Never expose another member's report or a predecessor's appeal details.
   const ids=items.map(row=>row.id)
@@ -44,12 +50,26 @@ export async function publicReviewPage(tx:Executor,service:string,page:number,si
     "LEFT JOIN service_claims c ON c.claim_id=o.claim_id AND c.member_id=m.member_id AND c.stage='approved' AND c.proof<>'demo-only' "+
     "LEFT JOIN review_appeals a ON a.review_id=r.review_id AND a.review_version=r.updated_at AND a.claim_id=c.claim_id "+
     "WHERE r.review_id IN ("+ids.map(()=>"?").join(",")+")",[member.id,member.epoch,...ids])
-  if(!permissions.length)return result
-  const viewer=Object.fromEntries(permissions.map(row=>[row.review_id,{mine:!!row.mine,reported:!!row.reported,appeal:row.appeal??undefined}]))
-  return {...result,viewer}
+  if(!permissions.length)return
+  if(items.some(row=>row.replies?.length)){
+    const replies=await tx.rows<{id:string,mine:number,reported:number}>(
+      "SELECT r.reply_id AS id,r.member_id=? AS mine,f.flag_id IS NOT NULL AS reported FROM review_replies r "+
+      "LEFT JOIN review_reply_flags f ON f.reply_id=r.reply_id AND f.member_id=? "+
+      "WHERE r.review_id IN ("+ids.map(()=>"?").join(",")+")",[member.id,member.id,...ids])
+    const states=new Map(replies.map(reply=>[reply.id,{mine:!!reply.mine,reported:!!reply.reported}]))
+    for(const row of items)for(const reply of row.replies??[])reply.viewer=states.get(reply.id)
+  }
+  return Object.fromEntries<ReviewViewer>(permissions.map(row=>[row.review_id,{mine:!!row.mine,reported:!!row.reported,appeal:row.appeal??undefined}]))
 }
 
-export async function listReviews(tx:Executor,scope:"public"|"mine"|"ops",id?:string,page=1,size=20):Promise<Review[]>{
+export async function receivedReviews(tx:Executor,member:{id:string,epoch:number}){
+  const rows=await listReviews(tx,"received",member.id)
+  if(!rows.length)return []
+  const viewer=await reviewPermissions(tx,rows,member)
+  return viewer?rows.map(row=>({...row,viewer:viewer[row.id]})):[]
+}
+
+export async function listReviews(tx:Executor,scope:"public"|"mine"|"received"|"ops",id?:string,page=1,size=20):Promise<Review[]>{
   const where=await reviewScope(tx,scope)
   return reviewRows(tx,where,id,scope==="public"?size:500,scope==="public"?(page-1)*size:0)
 }

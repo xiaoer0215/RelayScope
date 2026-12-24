@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto"
 import {DatabaseSync} from "node:sqlite"
 import {type Database,type SqlRow,batchInsert,type SqlValue} from "../database.ts"
 import {configuration,getModels,recordChange} from "../repository.ts"
+import {addNewGroupModels} from "../group-models.ts"
 import {defaultSuite,getSuites} from "../suites.ts"
 import {readRows,startArchive,historyTables} from "./archive.ts"
 import {additions,convertService,listingFor,legacyTime,publicText,websiteOf} from "./listing.ts"
@@ -39,6 +40,7 @@ export async function importDirectory(target:Database,file:string,key:Buffer){
           await tx.run("INSERT INTO verification_suites(model_id,version_num,created_at,profile) VALUES (?,?,?,?)",[model.id,1,now,JSON.stringify(defaultSuite(model))])
           catalog.push(model)
         }
+        if(catalog.length>initial)await addNewGroupModels(tx,catalog.slice(initial),"系统")
         const current=await tx.rows<{service_id:string,domain:string,ordinal_num:number}>("SELECT service_id,domain,ordinal_num FROM services")
         const hosts=new Map(current.map(v=>[hostKey(v.domain),v]))
         const ids=new Set(current.map(v=>v.service_id))

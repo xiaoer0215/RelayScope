@@ -20,6 +20,7 @@ import type {FastifyInstance,FastifyRequest} from "fastify"
 import type {Database,Executor} from "../database.ts"
 import {digest,freshId,operator,rate} from "../auth.ts"
 import {publicGroupIndex,routeVisible} from "../group-visibility.ts"
+import {refreshSummaryScores} from "../historical-scores.ts"
 import {AppError,ephemeralToken,protocolKey,serviceId,shortId} from "../validation.ts"
 import {matchesGroup,visibilityFor,recordVisibility,registerShares} from "./sharing.ts"
 import {getModels,recordChange} from "../repository.ts"
@@ -274,6 +275,7 @@ export async function personalSummaries(tx:Executor,key?:string,ids?:string[],as
   const query=(key?"AND p.viewer_hash=? ":"")+(ids?"AND p.run_id IN ("+ids.map(()=>"?").join(",")+") ":"")+"ORDER BY p.tested_at DESC,p.run_id DESC LIMIT "+(key?15:ids?100:1000)
   const rows=await tx.rows("SELECT p.brief,v.expires_at,v.is_shared,s.service_id FROM private_runs p LEFT JOIN run_visibility v ON v.run_id=p.run_id LEFT JOIN services s ON s.service_id=v.service_id AND s.active=1 AND s.domain=v.bound_domain WHERE (v.expires_at IS NULL OR v.expires_at=0 OR v.expires_at>?) "+query,[asOf,...key?[key]:[],...ids??[]])
   const reports=rows.map(row=>({...JSON.parse(String(row.brief)),service:row.service_id??"自定义接口",private:!row.is_shared,published:!!row.is_shared,expiresAt:Number(row.expires_at)||undefined,permanent:row.expires_at!=null&&Number(row.expires_at)===0} as CheckBrief))
+  await refreshSummaryScores(tx,reports,"personal")
   if(!reports.some(row=>row.group))return reports
   const visible=await publicGroupIndex(tx)
   return reports.map(r=>r.group&&(!r.published||!visible(r.service,r.group,r.model))?{...r,group:""}:r)
@@ -401,6 +403,7 @@ async function checksPage(tx:Executor,query:z.infer<typeof checksQuery>){
     "CASE WHEN u.run_id IS NOT NULL OR c.origin='user' THEN 1 ELSE 0 END AS isPrivate,r.version_label AS suite,r.verdict,r.score,r.ability FROM model_checks c JOIN report_scores r ON r.run_id=c.run_id LEFT JOIN user_checks u ON u.run_id=c.run_id WHERE c.run_id IN ("+platform.map(()=>"?").join(",")+")",platform
   ).then(records=>records.map(({isPublished,isPrivate,groupId,...row})=>({...row,group:groupId,published:!!isPublished&&!isPrivate,private:!!isPrivate}))):[]
   const personal=ids(true)
+  await refreshSummaryScores(tx,rows,"platform")
   if(personal.length)rows.push(...await personalSummaries(tx,undefined,personal,asOf))
   const byId=new Map(rows.map(row=>[row.id,row]))
   return {page,pages,size,total,rows:selected.flatMap(item=>byId.get(item.id)??[])}
@@ -519,10 +522,11 @@ export function registerPersonal(app:FastifyInstance,db:Database){
         if(!row.boundService)Object.assign(entry,reportIdentity(brief))
         return {...entry,custom:true,modelAlias:visibleAlias(brief.modelAlias),
           group:service&&brief.group&&visible?.(service,brief.group,model)?brief.group:"",
-          kind:brief.kind,scoreKind:brief.scoreKind,verdict:brief.verdict,score:brief.score,ability:brief.ability,
+          kind:brief.kind,scoreKind:brief.scoreKind,verdict:brief.verdict,score:brief.score,ability:brief.ability,suite:brief.suite,
           expiresAt:Number(row.expires_at)||undefined,permanent:Number(row.expires_at)===0}
       })
-      return {page,pages,size,total,rows}
+      await refreshSummaryScores(tx,rows,personal?"personal":"platform")
+      return {page,pages,size,total,rows:personal?rows.map(({suite,...entry})=>entry):rows}
     })
   })
   app.get("/api/v1/ops/checks",async req=>{

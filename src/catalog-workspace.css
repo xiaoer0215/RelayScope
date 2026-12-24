@@ -1,0 +1,252 @@
+/* Shared catalogue tokens and responsive variants for the common management controls. */
+.catalog-workspace { @apply [--catalog-pad:clamp(13px,2vw,21px)] [--catalog-muted:#60718a]; }
+.catalog-workspace :is(.ops-block,.ops-filter,.ops-inline,.ops-help,.ops-foot,.ops-decision,.ops-links,.form-grid,.bank-toolbar,.reference-selection) > * { @apply min-w-0; }
+.catalog-workspace :is([data-slot=native-select-wrapper],[data-slot=input],select,textarea) { @apply min-w-0 max-w-full; }
+.catalog-workspace :is(button,[data-slot=button],.bank-download) { @apply h-auto min-h-8 max-w-full wrap-anywhere whitespace-normal; }
+.catalog-workspace :is(.ops-block>header,.ops-block .ops-help) { @apply flex-wrap; }
+.catalog-workspace .ops-block>header>div:first-child { @apply flex-[1_1_310px]; }
+.catalog-workspace .ops-block>header>div.bank-toolbar { @apply gap-2; }
+.catalog-workspace .ops-block>.ops-help,.catalog-workspace .ops-block>.check-label { @apply mx-(--catalog-pad) mt-0 mb-4 text-[13px] leading-[1.65]; }
+.catalog-workspace .ops-filter { @apply flex flex-wrap items-center gap-[9px]; }
+.catalog-workspace .ops-filter>.ops-search { @apply w-auto max-w-[410px] flex-[1_1_240px]; }
+.catalog-workspace .ops-filter>.ops-search input { @apply w-full; }
+.catalog-workspace .ops-filter>[data-slot=native-select-wrapper] { @apply max-w-full; }
+.catalog-workspace .ops-filter>span { @apply ms-auto tabular-nums; }
+
+/* The catalogue and price lists share one compact card layout. */
+.catalog-workspace .ops-scroll table { @apply w-full min-w-0 table-auto whitespace-normal; }
+.catalog-workspace .ops-scroll :is(td,th) { @apply px-[clamp(10px,1.2cqw,17px)] text-start align-middle wrap-anywhere; }
+.catalog-workspace .ops-scroll :is(td,th):first-child { @apply ps-(--catalog-pad); }
+.catalog-workspace .ops-scroll :is(td,th):last-child { @apply pe-(--catalog-pad); }
+.catalog-workspace .ops-scroll td small { @apply wrap-anywhere whitespace-normal; }
+.catalog-workspace .ops-scroll td :is(.ops-links,.model-plan-actions,.bank-toolbar) { @apply flex flex-wrap items-center gap-x-3 gap-y-[3px]; }
+.catalog-workspace .ops-scroll td :is(button:not([data-slot]),a) { @apply inline-flex min-h-7 items-center gap-[5px]; }
+.catalog-workspace .ops-scroll td .ops-flag { @apply whitespace-normal; }
+.service-directory .ops-scroll td:first-child,.application-directory .ops-scroll td:first-child { @apply w-[24%]; }
+.service-directory .ops-scroll td:last-child { @apply w-[24%]; }
+
+/* Provider details and application review use the same editor. */
+.service-directory .directory-overview { @apply rounded-md p-0; }
+.service-directory .directory-overview>header { @apply gap-2.5 border-b border-(--stroke) px-(--catalog-pad) py-4; }
+.service-directory .directory-overview dl { @apply m-0 px-(--catalog-pad) py-4; }
+.service-directory .directory-overview dl>div+div { @apply border-s border-(--stroke) ps-(--catalog-pad); }
+.service-directory .directory-overview dd { @apply text-[22px] text-(--ink); }
+.catalog-workspace .ops-profile .ops-help { @apply m-0 flex-[1_1_250px]; }
+.catalog-workspace .ops-profile>b { @apply text-[13px]; }
+.catalog-workspace .ops-profile [data-slot=button] { @apply ms-auto; }
+.catalog-workspace .catalog-description .option-set { @apply m-0 gap-x-[18px] gap-y-[9px] border-0 p-0; }
+.catalog-workspace .catalog-description textarea { @apply h-auto min-h-[90px] resize-y; }
+.catalog-workspace .catalog-description input[type=color] { @apply max-w-[86px] cursor-pointer p-1; }
+.catalog-commerce>.commerce-fields { @apply relative col-auto min-w-0 content-start gap-3.5 border border-(--stroke) bg-white px-(--catalog-pad) pt-[68px] pb-[18px]; }
+.catalog-commerce>.commerce-fields>legend { @apply absolute inset-x-0 top-0 h-auto border-b border-(--stroke) px-(--catalog-pad) py-3.5 text-[15px] leading-[1.45] font-semibold text-(--ink); }
+.catalog-commerce .commerce-selects,.catalog-commerce .contact-fields>div { @apply grid grid-cols-2 gap-3; }
+.catalog-commerce .contact-fields label { @apply gap-2; }
+.catalog-commerce .contact-fields label span { @apply text-[13px]; }
+.catalog-workspace .review-body { @apply gap-3; }
+.catalog-workspace .review-body>.commerce-summary { @apply grid-cols-[repeat(auto-fit,minmax(min(135px,100%),1fr))]; }
+.catalog-workspace .review-account dl { @apply grid-cols-[auto_minmax(0,1fr)]; }
+.catalog-workspace .review-lookup .catalog-lookup { @apply grid-cols-[minmax(0,1fr)_auto] items-center; }
+.catalog-workspace .catalog-lookup>.review-lookup-controls:only-of-type { @apply col-span-full; }
+.catalog-workspace .review-lookup-controls { @apply flex-wrap; }
+.catalog-workspace .review-lookup .detected-profile { @apply bg-white; }
+.catalog-workspace .ops-decision { @apply flex flex-wrap items-end gap-3.5 rounded-md border border-(--stroke) bg-white; }
+.catalog-workspace .ops-decision>.ops-links { @apply gap-2; }
+.catalog-workspace .ops-decision>.ops-links button { @apply h-auto; }
+
+/* Group editing also embeds the public model chooser. */
+.catalog-groups .group-edit { @apply m-0 min-w-0 p-0; }
+.catalog-groups .group-edit>summary span { @apply text-[12px] text-(--catalog-muted) tabular-nums; }
+.catalog-groups .group-edit-actions { @apply static flex justify-end gap-1 px-2.5 pt-[5px] pb-0; }
+.catalog-groups .group-edit .form-grid { @apply gap-3.5 px-[15px] pt-1 pb-4; }
+.catalog-groups .model-chooser { @apply bg-white; }
+.catalog-groups .model-chooser .option-set { @apply grid max-h-60 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-1.5; }
+.catalog-groups .model-chooser .option-set label { @apply min-h-[33px] cursor-pointer rounded-md bg-slate-50 p-[7px] text-[12px]; }
+.catalog-groups .model-chooser .option-set label:has(:checked) { @apply bg-[#fff3ed] text-(--hot); }
+.catalog-groups .model-chooser .option-set input { @apply flex-none; }
+
+/* Model plans, reference samples and pricing. */
+.catalog-workspace .catalog-template { @apply grid-cols-[minmax(190px,.5fr)_minmax(0,1fr)] items-start; }
+.catalog-workspace .catalog-template .model-repository-search { @apply m-0 border-0 p-0; }
+.catalog-workspace .catalog-template .model-repository-search>label { @apply text-[13px]; }
+.catalog-quote .check-label,.suite-claude .check-label { @apply flex items-start gap-2 text-[13px]; }
+.catalog-workspace .check-label input[type=checkbox] { @apply mt-0.5 flex-none; }
+.catalog-workspace .ops-block>.ops-foot { @apply px-(--catalog-pad) py-3.5; }
+.catalog-workspace .model-plan-actions .danger { @apply text-[#ab3f32]; }
+.catalog-workspace .list-model { @apply gap-[7px] leading-[1.45] whitespace-normal; }
+.catalog-workspace .model-plan-list td:first-child { @apply w-[22%] min-w-[130px]; }
+.catalog-workspace .model-plan-list td:last-child { @apply w-[19%]; }
+.catalog-workspace .model-plan-list td:nth-child(4) { @apply w-[15%]; }
+.catalog-workspace .model-plan-list td .ops-flag { @apply whitespace-nowrap; }
+.catalog-workspace .model-plan-list td .price-link { @apply text-start tabular-nums; }
+@container catalog (min-width:866px) and (max-width:1010px){
+ .catalog-workspace .model-plan-list .ops-records :is(th,td):not(:first-child,:last-child) { @apply px-[7px]; }
+ .catalog-workspace .model-plan-list .ops-records td:nth-child(3) { @apply w-[12%]; }
+}
+.catalog-workspace .suite-checks { @apply grid-cols-[repeat(auto-fit,minmax(min(100%,250px),1fr))] gap-2.5; }
+.catalog-workspace .suite-checks .check-label { @apply min-h-[42px]; }
+.catalog-workspace .suite-checks small { @apply ms-auto text-[12px] text-(--catalog-muted); }
+.catalog-workspace .detector-settings td>input[data-slot=input] { @apply w-[90px] max-w-full; }
+.catalog-workspace .numeric-fields { @apply grid-cols-[repeat(auto-fit,minmax(min(100%,225px),1fr))] items-end; }
+.catalog-workspace .reference-selection { @apply mx-(--catalog-pad) mt-0 mb-4 p-3.5; }
+.catalog-workspace .reference-selection :is(p,small) { @apply text-[12px] text-(--catalog-muted); }
+.catalog-workspace .reference-selection>header>span { @apply flex-wrap text-[13px] font-semibold; }
+.catalog-workspace .reference-selection label { @apply text-[13px]; }
+.catalog-workspace .reference-options label span { @apply wrap-anywhere whitespace-normal; }
+.catalog-workspace .reference-selection [data-slot=native-select-wrapper] { @apply w-full max-w-[360px]; }
+.catalog-workspace .reference-selection>label { @apply mt-3 grid gap-1.5; }
+.catalog-workspace .task-row { @apply m-0 grid-cols-[24px_minmax(0,1fr)_minmax(125px,25%)_34px] items-start border-t border-(--stroke) py-[13px]; }
+.catalog-workspace .task-row.contrast { @apply grid-cols-[24px_minmax(0,1fr)_85px_85px_34px]; }
+.catalog-workspace .task-row>span:first-child { @apply grid min-h-8 place-content-center text-(--catalog-muted) tabular-nums; }
+.catalog-workspace .task-row label>span { @apply hidden; }
+.catalog-workspace .task-row .task-content { @apply grid min-w-0 gap-2; }
+.catalog-workspace .task-row .task-content textarea { @apply col-auto; }
+.catalog-workspace .task-row textarea { @apply min-h-[72px] resize-y; }
+.catalog-workspace .task-row.task-head { @apply border-0 pb-1; }
+.catalog-workspace .suite-comparisons>.baseline-import { @apply mb-3; }
+.catalog-workspace .catalog-source-form>.ops-foot { @apply px-(--catalog-pad) pt-0 pb-4; }
+.catalog-workspace .catalog-source-form summary { @apply cursor-pointer text-[13px] text-[#2458a0]; }
+.catalog-workspace .repository-counts { @apply grid grid-cols-4 border-b border-(--stroke) px-(--catalog-pad); }
+.catalog-workspace .repository-counts b { @apply m-0 text-[21px]; }
+.catalog-workspace .bank-current { @apply flex-wrap gap-3 bg-slate-50 p-4; }
+.catalog-workspace .bank-current>div { @apply min-w-0 flex-[1_1_200px]; }
+.catalog-workspace .bank-current div>span,.catalog-workspace .bank-current small { @apply text-[12px] text-(--catalog-muted); }
+.capture-sections>section .form-grid { @apply items-start gap-3 p-0; }
+.capture-sections>section .form-grid label { @apply text-[13px]; }
+
+/* Management-only sample collection, detector settings and reference library. */
+.fingerprint-library .ops-block>.bank-toolbar { @apply px-(--work-pad) pt-[18px]; }
+.fingerprint-library .ops-block>.bank-current { @apply mx-(--work-pad) mt-4 mb-5; }
+.fingerprint-library .ops-block>.ops-help { @apply px-(--work-pad) pt-[7px] pb-[18px] leading-7; }
+.capture-panel { @apply scroll-mt-20 wrap-anywhere [--capture-pad:var(--work-pad)]; }
+.capture-panel .ops-block>header,.capture-version,.capture-stats,.capture-head,.capture-footer { @apply flex flex-wrap items-center gap-x-4 gap-y-2.5; }
+.capture-panel .ops-block>header>div { @apply flex-[1_1_320px]; }
+.capture-panel [data-slot=button] { @apply h-auto min-h-8 max-w-full py-1.5 whitespace-normal; }
+.capture-version,.capture-head,.capture-footer { @apply justify-between; }
+.capture-version { @apply border-b border-border bg-ops-wash px-(--capture-pad) py-[9px] text-xs text-ops-muted; }
+.capture-form fieldset { @apply m-0 min-w-0 border-0 p-0; }
+.capture-form [data-slot=native-select] { @apply h-9; }
+.capture-form .form-grid { @apply items-end; }
+.capture-form .ops-help { @apply m-0; }
+.capture-options { @apply mx-(--capture-pad) border-y border-border; }
+.capture-options summary { @apply cursor-pointer py-3.5 text-ops-body font-[550] text-slate-700; }
+.capture-options summary span { @apply ms-3 text-ops-muted tabular-nums; }
+.capture-options .form-grid { @apply grid-cols-4 px-0 pt-0.5 pb-4; }
+.capture-footer,.capture-result { @apply px-(--capture-pad) py-[18px] text-ops-body; }
+.capture-footer p { @apply basis-full; }
+.capture-footer label { @apply flex cursor-pointer items-start gap-2 leading-[1.6]; }
+.capture-footer input { @apply mt-[3px] size-[15px] flex-none accent-primary; }
+.capture-result { @apply grid gap-[13px] border-b border-border; }
+.capture-head,.capture-groups,.capture-stats { @apply tabular-nums; }
+.capture-result progress { @apply h-2 w-full overflow-hidden rounded-sm border-0 accent-primary; }
+.capture-result progress::-webkit-progress-bar { @apply bg-slate-100; }
+.capture-result progress::-webkit-progress-value { @apply bg-primary; }
+.capture-stats { @apply text-xs text-ops-muted; }
+.capture-groups { @apply grid list-none grid-cols-2 gap-2; }
+.capture-groups li { @apply flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-md bg-red-50 p-3 text-xs text-red-800; }
+.capture-groups li[data-pass=true] { @apply bg-emerald-50 text-emerald-800; }
+.capture-groups li bdi:first-of-type { @apply flex-[1_1_130px] text-slate-700; }
+.detector-settings td>input[data-slot=input] { @apply h-[34px] text-xs; }
+.detector-settings td>input[type=checkbox] { @apply size-[15px] accent-primary; }
+.detector-settings td>small { @apply text-[11px]; }
+.reference-selection { @apply rounded-md border border-ops-line; }
+.reference-selection select { @apply w-full max-w-full; }
+.reference-selection>header { @apply mb-3.5 flex items-center justify-between gap-[15px]; }
+.reference-selection>header>span { @apply flex items-center gap-[7px]; }
+.reference-selection>p { @apply mt-[13px] leading-[1.8]; }
+.reference-selected { @apply mb-3.5 flex flex-wrap gap-1.5; }
+.reference-selected>span { @apply rounded-md border border-ops-line bg-slate-50 px-[7px] py-1 text-xs text-ops-muted; }
+.reference-options { @apply mt-2.5 grid max-h-[300px] grid-cols-2 overflow-y-auto rounded-md border border-border; }
+.reference-options>label { @apply flex min-w-0 items-center gap-[7px] border-b border-ops-divider px-3 py-[11px] text-ops-muted; }
+.reference-options>label>span { @apply min-w-0 flex-1; }
+.reference-options input { @apply shrink-0 accent-primary; }
+.bank-toolbar { @apply flex flex-wrap items-center gap-2.5; }
+.bank-download { @apply inline-flex items-center gap-[7px] rounded-md border border-ops-line bg-card px-3 py-[9px] text-xs text-ops-muted; }
+.bank-current { @apply flex items-center rounded-md border border-ops-line; }
+.bank-current>svg { @apply text-[#6289a1]; }
+.bank-current>div { @apply flex flex-col gap-[7px]; }
+.bank-current b { @apply text-[15px] font-semibold; }
+.fingerprint-library .ops-scroll { @apply mt-5; }
+.fingerprint-library td code { @apply text-[11px]; }
+.fingerprint-library td a { @apply text-blue-800; }
+.bank-changes { @apply mt-[5px] max-w-[32em] text-xs wrap-anywhere whitespace-normal; }
+.bank-changes summary { @apply cursor-pointer text-blue-800; }
+.bank-changes p { @apply mt-1.5 leading-[1.6]; }
+.bank-changes p bdi { @apply block text-ops-muted; }
+@container catalog (width <= 950px) {
+  .capture-options .form-grid { @apply grid-cols-2; }
+  .capture-groups { @apply grid-cols-1; }
+}
+@container catalog (width <= 600px) {
+  .capture-footer [data-slot=button] { @apply w-full; }
+  .fingerprint-library .ops-block>.bank-toolbar { @apply pt-3.5; }
+  .fingerprint-library .ops-block>.bank-current { @apply my-3.5; }
+  .fingerprint-library .ops-block>.ops-help { @apply pt-[5px] pb-4; }
+  .reference-options { @apply grid-cols-1; }
+  .reference-selection>header { @apply flex-col items-start gap-[7px]; }
+  .bank-current>b { @apply text-ops-body; }
+  .bank-current>svg { @apply w-[22px]; }
+  .bank-toolbar { @apply gap-[7px]; }
+}
+
+/* Use the available workspace width, including when the side menu is present. */
+@container catalog (max-width:950px){
+ .catalog-workspace .catalog-template { @apply grid-cols-1; }
+ .catalog-workspace .ops-filter>.ops-search { @apply max-w-none; }
+ .catalog-workspace .ops-scroll td :is(.ops-links,.model-plan-actions) { @apply gap-x-2.5 gap-y-1; }
+}
+@container catalog (max-width:865px){
+ :is(.catalog-list,.catalog-models,.price-repository) .ops-scroll table { @apply block w-full min-w-0 whitespace-normal; }
+ :is(.catalog-list,.catalog-models,.price-repository) .ops-scroll thead { @apply sr-only; }
+ :is(.catalog-list,.catalog-models,.price-repository) .ops-scroll tbody { @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,330px),1fr))] gap-2.5 px-3 pt-0 pb-3; }
+ :is(.catalog-list,.catalog-models,.price-repository) .ops-scroll tbody tr { @apply grid grid-cols-2 content-start gap-x-3 gap-y-[9px] rounded-md border border-(--stroke) p-[13px]; }
+ :is(.catalog-list,.catalog-models,.price-repository) .ops-scroll tbody tr td:nth-child(n) { @apply block w-auto min-w-0 max-w-none border-0 p-0 wrap-anywhere whitespace-normal; }
+ :is(.catalog-list,.catalog-models,.price-repository) .ops-scroll td[data-label]::before { @apply mb-0.5 block text-[11.5px] text-(--catalog-muted) content-[attr(data-label)]; }
+ :is(.catalog-list,.catalog-models,.price-repository) .ops-scroll tbody tr td:first-child { @apply col-span-full row-start-1 pe-0; }
+ :is(.service-directory,.application-directory,.catalog-models) .ops-scroll tbody tr td:first-child { @apply pe-[78px]; }
+ :is(.service-directory,.application-directory,.catalog-models) .ops-scroll tbody tr td:nth-last-child(2) { @apply col-start-2 row-start-1 justify-self-end; }
+ :is(.catalog-list,.catalog-models) .ops-scroll tbody tr td:last-child { @apply col-span-full row-auto border-t border-(--stroke) pt-2; }
+ .catalog-models .ops-scroll tbody tr td.catalog-base-price { @apply col-start-2 row-start-2; }
+ .catalog-models .ops-scroll tbody tr td { @apply bg-transparent; }
+ .catalog-workspace .ops-scroll td :is(.ops-links,.model-plan-actions) { @apply gap-x-[15px] gap-y-1; }
+ .catalog-workspace .ops-scroll td :is(button:not([data-slot]),a) { @apply min-h-8; }
+ .catalog-workspace .ops-scroll td .danger { @apply ms-auto; }
+}
+@container catalog (max-width:640px){
+ .catalog-workspace .ops-filter { @apply grid grid-cols-2 gap-2; }
+ .catalog-workspace .ops-filter>.ops-search { @apply col-span-full w-full max-w-full; }
+ .catalog-workspace .ops-filter>[data-slot=native-select-wrapper] { @apply w-full; }
+ .catalog-workspace .ops-filter>span { @apply ms-0; }
+ .catalog-workspace .ops-filter>:last-child:nth-child(4) { @apply col-span-full; }
+ .catalog-workspace .ops-block>header>div:first-child { @apply basis-full; }
+ .catalog-workspace .ops-block>header>.bank-toolbar { @apply grid w-full grid-cols-2; }
+ .catalog-workspace .ops-block>header>.bank-toolbar>:last-child { @apply col-span-full; }
+ .catalog-workspace .directory-overview dl { @apply grid-cols-2; }
+ .catalog-workspace .directory-overview dl>div:nth-child(3) { @apply border-0 ps-0; }
+ .catalog-workspace .ops-profile { @apply items-start; }
+ .catalog-workspace .review-lookup .catalog-lookup,.catalog-workspace .review-lookup .review-credentials { @apply grid-cols-1; }
+ .catalog-workspace .review-lookup .catalog-lookup>* { @apply col-auto; }
+ .catalog-workspace .review-body>.commerce-summary,.catalog-workspace .repository-counts { @apply grid-cols-2; }
+ .catalog-workspace .group-edit .form-grid { @apply gap-[11px] px-3 pt-[5px] pb-3; }
+ .catalog-workspace .group-edit .form-grid>label:last-child { @apply col-span-full; }
+ .catalog-workspace .task-row,.catalog-workspace .task-row.contrast { @apply grid-cols-[repeat(2,minmax(0,1fr))_auto] items-center gap-[9px]; }
+ .catalog-workspace .task-row>:first-child { @apply col-start-1 row-start-1 justify-self-start; }
+ .catalog-workspace .task-row>button { @apply col-start-3 row-start-1 justify-self-end; }
+ .catalog-workspace .task-row>.task-content,.catalog-workspace .task-row>textarea,.catalog-workspace .task-row>input { @apply col-span-full; }
+ .catalog-workspace .task-row.task-head { @apply hidden; }
+ .catalog-workspace .task-row.contrast label:last-of-type { @apply col-[2/-1]; }
+ .catalog-workspace .task-row label>span { @apply mb-1 block text-[12px] text-(--catalog-muted); }
+ .catalog-workspace .bank-current .ops-flag { @apply hidden; }
+ .catalog-workspace .catalog-source-form .ops-foot { @apply gap-2; }
+ .catalog-workspace .ops-block>.bank-toolbar { @apply grid grid-cols-2 gap-2; }
+ .catalog-workspace .ops-block>.bank-toolbar a { @apply justify-center px-2 py-[7px] whitespace-normal; }
+}
+@container catalog (max-width:450px){
+ .catalog-commerce .commerce-selects,.catalog-commerce .contact-fields>div,.catalog-workspace .group-edit .form-grid,.capture-sections>section .form-grid { @apply grid-cols-1; }
+ .catalog-workspace .review-body .review-account dl { @apply grid-cols-1 gap-[3px]; }
+ .catalog-workspace .review-account dd+dt { @apply mt-[7px]; }
+ .catalog-workspace .catalog-lookup .review-lookup-controls { @apply flex-col items-start gap-1.5; }
+ .catalog-workspace .ops-profile .ops-help { @apply basis-full; }
+ .catalog-workspace .ops-profile [data-slot=button] { @apply w-full; }
+ .catalog-workspace .suite-checks { @apply grid-cols-1; }
+ .catalog-workspace .ops-block>.ops-foot { @apply gap-2; }
+}

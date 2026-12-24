@@ -1,4 +1,3 @@
-import {Flame} from "lucide-react"
 import {SiteHeatLog} from "./site-heat-log"
 import {ownershipBadge} from "./ownership-badge"
 import {GroupVisibility} from "./owner-groups"
@@ -7,11 +6,13 @@ import {ContactFields} from "./contact-ui"
 import {CommerceFields,CommerceSummary} from "./commerce-ui"
 import {emptyCommerce} from "./commerce"
 import {tr} from "./i18n"
-import {useState} from "react"
-import {ArrowRight,Globe2,ShieldCheck,Settings2,Gift,Layers3} from "lucide-react"
-import {byId,providers,ratioText,type Provider} from "./data"
+import {useState,type ReactNode} from "react"
+import {ArrowRight,Flame,Globe2,ShieldCheck,Settings2,Gift,Layers3,MessageSquareReply,Activity,Inbox} from "lucide-react"
+import {byId,providers,ratioText,formatCount,type Provider} from "./data"
 import {Link,useApp} from "./state"
-import {mode} from "./config"
+import {useAccountQuery} from "./inbox"
+import {mode,settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {proofHosts,siteLogoUrl} from "./ownership-host"
 import {bootCatalog,timestamp} from "./api"
 import {stageNames,type AccountData,type Claim} from "./community"
@@ -24,35 +25,60 @@ import {Button} from "./ui/button"
 import {NativeSelect} from "./ui/native-select"
 import {CopyButton} from "./shared"
 import {Input} from "./ui/input"
+import {Empty,EmptyMedia,EmptyTitle} from "./ui/empty"
+
+export function OwnerEmpty({children,action}:{children:ReactNode,action?:ReactNode}){
+  return <Empty className="owner-empty" role="status">
+    <EmptyMedia><Inbox size={26}/></EmptyMedia>
+    <EmptyTitle>{children}</EmptyTitle>{action}
+  </Empty>
+}
+
+export function useOwnerList(){
+  const {params,navigate,page:requested}=useAccountQuery()
+  function paginate<T extends {id:string}>(rows:T[],focus?:"offer"|"review"){
+    const size=8
+    const target=focus&&params.get(focus)
+    const index=target?rows.findIndex(item=>item.id===target):-1
+    const pages=Math.max(1,Math.ceil(rows.length/size))
+    const page=index>=0?Math.floor(index/size)+1:Math.min(requested,pages)
+    const pager=pages>1&&<nav className="member-list-pager" aria-label={tr("结果分页")}>
+      <Button type="button" variant="outline" size="sm" disabled={page===1} onClick={()=>navigate({page:page===2?"":String(page-1)})}>{tr("上一页")}</Button>
+      <bdi>{formatCount(page)} / {formatCount(pages)}</bdi>
+      <Button type="button" variant="outline" size="sm" disabled={page===pages} onClick={()=>navigate({page:String(page+1)})}>{tr("下一页")}</Button>
+    </nav>
+    return {visible:rows.slice((page-1)*size,page*size),pager}
+  }
+  return {params,navigate,paginate}
+}
 
 function SiteBrand({site}:{site:Provider}){
-  const [editing,edit]=useState(false)
-  const [groups,manage]=useState(false)
-  const [heat,showHeat]=useState(false)
+  const {params,navigate}=useAccountQuery()
+  const view=params.get("site")===site.id?params.get("view"):""
+  const editing=view==="edit",groups=view==="groups",heat=view==="heat"
+  const open=(value:string)=>navigate({site:site.id,view:value})
+  const shortcuts=["account/publish","account/probe","account/replies"].some(path=>!isPageHidden(path,settings.branding.hiddenPages))
   const [current,update]=useState(site)
   const [contacts,editContacts]=useState(site.contacts??{})
   const [commerce,change]=useState(site.commerce??emptyCommerce)
   const {busy,send,fail}=useMemberAction()
-  const toggle=()=>{editContacts(current.contacts??{});change(current.commerce??emptyCommerce);edit(!editing)}
+  const toggle=()=>{editContacts(current.contacts??{});change(current.commerce??emptyCommerce);open(editing?"":"edit")}
   return <article id={"site-"+current.id} className="brand-manager" aria-label={current.name}>
     <header className="owned-site-head">
       <div className="owned-title">
-        <SiteMark p={current} size={36}/>
+        <SiteMark p={current} size={40}/>
         <div>
-          <div className="flex flex-wrap items-center gap-2"><Link className="owned-name" to={"site/"+current.id}><bdi>{current.name}</bdi></Link>
-            <span className="owned-status"><ShieldCheck size={14}/>{tr("已认证")}</span></div>
+          <Link className="owned-name" to={"site/"+current.id}><bdi>{current.name}</bdi></Link>
           <div className="owned-domain"><bdi dir="ltr">{current.domain}</bdi><Official p={current}/></div>
         </div>
       </div>
       <div className="owned-actions">
         <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy||groups} onClick={toggle}><Settings2/>{editing?tr("取消"):tr("编辑站点资料")}</Button>
-        <Button type="button" size="sm" variant="outline" aria-expanded={groups} disabled={busy||editing} onClick={()=>manage(!groups)}><Layers3/>{tr("分组展示")}</Button>
-        <Button type="button" size="sm" variant="outline" aria-expanded={heat} aria-controls={"heat-"+current.id} onClick={()=>showHeat(!heat)}><Flame/>{tr("热度明细")}</Button>
-        <Link className="read-link" to={"account/publish?group="+current.id}><Gift size={15}/>{tr("发布福利")}</Link>
-        <Link className="read-link" to="owner-terms">{tr("站长协议")}<ArrowRight size={14}/></Link>
+        <Button type="button" size="sm" variant="outline" aria-expanded={groups} disabled={busy||editing} onClick={()=>open(groups?"":"groups")}><Layers3/>{tr("分组展示")}</Button>
+        <Button type="button" size="sm" variant="outline" aria-expanded={heat} disabled={busy||editing||groups} aria-controls={"heat-"+current.id} onClick={()=>open(heat?"":"heat")}><Flame/>{tr("热度明细")}</Button>
       </div>
     </header>
-    {groups&&<GroupVisibility site={current} close={revision=>{if(revision)update({...current,profileRevision:revision});manage(false)}}/>}
+    {groups&&<GroupVisibility site={current} close={revision=>{if(revision)update({...current,profileRevision:revision});open("")}}/>}
     {editing?<form className="member-form site-profile-form" onSubmit={async e=>{
       e.preventDefault()
       const fields=new FormData(e.currentTarget)
@@ -63,7 +89,7 @@ function SiteBrand({site}:{site:Provider}){
         service:current.id,revision:current.profileRevision,name:stringField(fields,"name"),contacts,terms:{methods,refunds,invoices,rechargeRatio},url:url||undefined
       },tr("已更新站点资料"),false)
       if(!saved)return
-      update({...current,...saved});edit(false)
+      update({...current,...saved});open("")
       try{await bootCatalog()}catch{fail(tr("刷新后查看最新资料"))}
     }}>
       <div className="panel-pair">
@@ -77,10 +103,15 @@ function SiteBrand({site}:{site:Provider}){
       <ContactFields value={contacts} change={editContacts} domain={current.domain}/>
       <footer><Button type="button" variant="outline" disabled={busy} onClick={toggle}>{tr("取消")}</Button>
         <Button type="submit" disabled={busy}>{tr("保存")}</Button></footer>
-    </form>:<CommerceSummary value={current.commerce} site={current}/>}
+    </form>:!groups&&<CommerceSummary value={current.commerce} site={current}/>}
     <div id={"heat-"+current.id} hidden={!heat} className="mt-4 border-t border-slate-200 pt-4">
       {heat&&<SiteHeatLog service={current.id}/>}
     </div>
+    {!editing&&!groups&&shortcuts&&<nav className="owned-links" aria-label={current.name}>
+      <Link to={"account/publish?group="+current.id}><Gift size={15}/>{tr("发布福利")}</Link>
+      <Link to={"account/probe?group="+current.id}><Activity size={15}/>{tr("探测授权")}</Link>
+      <Link to={"account/replies?group="+current.id}><MessageSquareReply size={15}/>{tr("评论回复")}</Link>
+    </nav>}
   </article>
 }
 function ProofForm({row}:{row:Claim}){
@@ -95,10 +126,10 @@ function ProofForm({row}:{row:Claim}){
   return <>
     <div className="claim-step">
       <h3><span>2</span>{tr("添加验证凭据")}</h3>
-      <div className="claim-tabs">
-        <button type="button" aria-pressed={dns} onClick={()=>choose("dns")}>DNS TXT</button>
-        <button type="button" aria-pressed={method==="file"} onClick={()=>choose("file")}>{tr("网站文件")}</button>
-        <button type="button" aria-pressed={method==="badge"} onClick={()=>choose("badge")}>{tr("网页徽章")}</button>
+      <div className="claim-tabs" role="group" aria-label={tr("添加验证凭据")}>
+        <Button variant="ghost" type="button" aria-pressed={dns} onClick={()=>choose("dns")}>DNS TXT</Button>
+        <Button variant="ghost" type="button" aria-pressed={method==="file"} onClick={()=>choose("file")}>{tr("网站文件")}</Button>
+        <Button variant="ghost" type="button" aria-pressed={method==="badge"} onClick={()=>choose("badge")}>{tr("网页徽章")}</Button>
       </div>
       {method==="badge"?<div className="claim-badge"><img src={badge.image} width="166" height="30" alt="RelayScope"/>
         <p>{tr("将徽章放在官网首页或页脚，确保无需登录即可在首页 HTML 中看到图片标签。")}</p>
@@ -124,16 +155,19 @@ export function ClaimPage({data}:{data:AccountData}){
   const options=providers.filter(p=>!p.verifiedOwner&&!data.owned.includes(p.id)&&(!p.simulated||mode==="demo"))
   const main=data.business.mainDomain
   const recent=data.listings.find(row=>row.service&&options.some(p=>p.id===row.service))?.service
-  const selected=r.group?options.find(p=>p.id===r.group):
+  const requested=r.group&&!data.owned.includes(r.group)?r.group:""
+  const selected=requested?options.find(p=>p.id===requested):
     options.find(p=>p.domain===main)??options.find(p=>main&&merchantDomain(p.domain)===main)??
     options.find(p=>p.id===recent)??options[0]
   const claims=data.claims.filter(c=>c.service===selected?.id&&c.domain===selected.domain)
   const pending=claims.find(c=>c.stage==="pending"||c.stage==="proof"&&c.proof)
-  return <>
-    {!!data.owned.length&&<MemberBlock title={tr("已认证站点")+" · "+data.owned.length} action={<Link className="read-link" to="submit">{tr("提交收录")}<ArrowRight size={14}/></Link>}>
-      {data.owned.map(id=>{const p=byId(id);return p&&<SiteBrand key={id} site={p}/>})}
+  const owned=data.owned.flatMap(id=>byId(id)??[]).sort((a,b)=>Number(b.id===r.group)-Number(a.id===r.group))
+  return <div className="owner-workspace owner-sites">
+    {!!owned.length&&<MemberBlock title={tr("已认证站点")+" · "+formatCount(owned.length)} action={<Link className="read-link" to="submit">{tr("提交收录")}<ArrowRight size={14}/></Link>}>
+      {owned.map(site=><SiteBrand key={site.id} site={site}/>)}
     </MemberBlock>}
-    <MemberBlock title={tr("认领站点")} action={!data.owned.length&&<Link className="read-link" to="submit">{tr("提交收录")}<ArrowRight size={14}/></Link>}>
+    <details className="member-panel claim-more" open={!data.owned.length||!!requested}>
+      <summary><Globe2 size={17}/><h2>{data.owned.length?tr("认领其他站点"):tr("认领站点")}</h2><ArrowRight size={15}/></summary>
       {selected?<div className="claim-flow">
         <div className="claim-step">
           <h3><span>1</span>{tr("选择站点")}</h3>
@@ -147,30 +181,31 @@ export function ClaimPage({data}:{data:AccountData}){
           <div className="proof-pending"><ShieldCheck size={17}/>{tr("验证完成，等待平台复核")} · {timestamp(pending.verifiedAt??pending.createdAt)}</div>:
           <><div className="claim-step waiting"><h3><span>2</span>{tr("添加验证凭据")}</h3><p>{tr("通过 DNS TXT、网站文件或网页徽章验证域名归属。提交收录不会授予管理权限。")}</p></div>
           <div className="claim-step waiting"><h3><span>3</span>{tr("验证网站归属")}</h3></div></>}
-      </div>:<EmptyList>{r.group?<>{tr("该站点已入驻或当前不可认领。")}<Link className="read-link" to="account/merchant">{tr("选择其他站点")}</Link></>:tr("没有可申请的网站")}</EmptyList>}
-    </MemberBlock>
-    <Link className="read-link panel-actions" to="owner-terms">{tr("站长协议")}<ArrowRight size={14}/></Link>
+      </div>:<EmptyList>{requested?<>{tr("该站点已入驻或当前不可认领。")}<Link className="read-link" to="account/merchant">{tr("选择其他站点")}</Link></>:tr("没有可申请的网站")}</EmptyList>}
+      <Link newTab className="read-link owner-terms" to="owner-terms">{tr("站长协议")}<ArrowRight size={14}/></Link>
+    </details>
     {claims.some(row=>row!==pending)&&<MemberBlock title={tr("认证进度")}>
       {claims.filter(row=>row!==pending).map(row=><div className="member-item" key={row.id}>
         <header><b>{row.domain}</b><time>{timestamp(row.createdAt)}</time><span>{tr(stageNames[row.stage])}</span></header>
         {row.note&&<p>{row.note}</p>}
       </div>)}
     </MemberBlock>}
-  </>
+  </div>
 }
 export function useOwnedTarget(data:AccountData){
   const {r}=useApp()
-  const [id,change]=useState(r.group)
+  const {navigate}=useOwnerList()
   const [gid,switchGroup]=useState("")
   const owned=data.owned.flatMap(id=>byId(id)??[])
-  const provider=owned.find(p=>p.id===id)??owned[0]
-  const group=provider?.groups.find(g=>g.id===gid)??provider?.groups[0]
-  const picker=provider&&<label>{tr("认证站点")}<NativeSelect name="service" value={provider.id} onChange={e=>{change(e.target.value);switchGroup("")}}>
+  const provider=owned.find(p=>p.id===r.group)??owned[0]
+  const available=provider?.groups.filter(g=>g.models.length)??[]
+  const group=available.find(g=>g.id===gid)??available[0]
+  const picker=provider&&<label className="owner-picker">{tr("认证站点")}<NativeSelect className="w-full min-w-0" name="service" value={provider.id} onChange={e=>{navigate({group:e.target.value,q:"",status:""});switchGroup("")}}>
     {owned.map(p=><option key={p.id} value={p.id}>{p.name} · {p.domain}</option>)}
   </NativeSelect></label>
   const target=group&&<div className="panel-pair">
     <label>{tr("接入分组")}<NativeSelect name="group" value={group.id} onChange={e=>switchGroup(e.target.value)}>
-      {provider.groups.map(g=><option key={g.id} value={g.id}>{g.name} · {tr(ratioText(g.ratio))}</option>)}
+      {available.map(g=><option key={g.id} value={g.id}>{g.name} · {tr(ratioText(g.ratio))}</option>)}
     </NativeSelect></label>
     <label>{tr("模型")}<NativeSelect name="model" key={provider.id+group.id}>{group.models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</NativeSelect></label>
   </div>
@@ -184,7 +219,5 @@ export function ClaimFirst(){
 export function MerchantProbe({data}:{data:AccountData}){
   const {provider,picker}=useOwnedTarget(data)
   if(!provider)return <ClaimFirst/>
-  return <><ProbeWorkspace key={provider.id} provider={provider} picker={picker}/>
-    <Link className="read-link panel-actions" to="verification-rules?section=probe">{tr("检测须知")}<ArrowRight size={14}/></Link>
-  </>
+  return <ProbeWorkspace key={provider.id} provider={provider} picker={picker}/>
 }

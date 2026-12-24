@@ -60,13 +60,13 @@ export function DirectoryOverview({state,total}:{state:RefreshState,total:number
     [tr("分组倍率"),complete.filter(j=>j.result?.ratios).length],
     [tr("读取失败"),complete.filter(j=>j.result?.outcome==="failed").length],
   ]
-  return <section className="directory-overview">
-    <header><div><h2>{tr("公开资料识别")}</h2>
+  return <section className="directory-overview min-w-0">
+    <header><div className="min-w-0 flex-[1_1_300px] wrap-anywhere"><h2>{tr("公开资料识别")}</h2>
       <p>{tr("读取官网站标、分组、倍率和型号，保留手动编辑及已授权的分组。")}</p></div>
       <Button variant="outline" disabled={busy||pending.length>0||!total} onClick={()=>void start()}>
         <RefreshCw size={14}/>{pending.length?tr("识别中…"):tr("全部重新识别")}</Button>
     </header>
-    <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <dl>{metrics.map(([label,value])=><div className="min-w-0 wrap-anywhere" key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {pending.length>0&&<progress value={complete.length} max={total}/>}
     {error&&<p role="alert">{error}</p>}
   </section>
@@ -78,7 +78,7 @@ export function JobSummary({profile,web}:{profile?:Job,web?:Job}){
   const title=[profile?.completed&&timestamp(profile.completed),reason,
     r?.groups&&[r.groups+tr(" 个分组"),r.ratios+" "+tr("分组倍率"),r.models+" "+tr("型号")].join(" · "),
     r?.unmatched?tr("未匹配型号")+" "+r.unmatched:"",reading?.reason&&tr(reading.reason)].filter(Boolean).join("\n")
-  return <div className="job-result" title={title}>
+  return <div className="job-result wrap-anywhere" title={title}>
     {profile?.next?<span>{profile.busy?tr("识别中…"):tr("排队中")}</span>:r?.outcome==="failed"?
       <details><summary>{tr("读取失败")}</summary><p>{reason}</p></details>:
       <span>{!r?"—":[r.logo?tr("站标"):"",r.groups?tr("分组倍率"):""].filter(Boolean).join(" · ")||tr("未识别")}</span>}

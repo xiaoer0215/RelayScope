@@ -1,3 +1,6 @@
+import {useConfirm} from "../ui/confirm"
+import {opsLocation} from "./location"
+import {useOpsLocation} from "./use-location"
 import {tr} from "../i18n"
 import {useEffect,useRef,useState} from "react"
 import {ArrowRight,Search,ShieldCheck} from "lucide-react"
@@ -12,6 +15,7 @@ import type {Weights} from "../config"
 
 type CleanupPreview={previewId:string,expiresAt:number,total:number,byModel:{model:string,count:number}[],rows:CheckBrief[]}
 function ReportCleanup({onComplete}:{onComplete:()=>void}){
+ const confirmAction=useConfirm()
  const {data}=useOps()
  const [filters,setFilters]=useState({kind:"",from:"",to:"",dedupe:true})
  const [limits,setLimits]=useState([{model:"",limit:"20"}])
@@ -53,7 +57,7 @@ function ReportCleanup({onComplete}:{onComplete:()=>void}){
    finally{setBusy(undefined)}
  }
  const commitCleanup=async()=>{
-   if(busy||!preview?.total||!confirm(tr("永久删除预览中的 {{count}} 份公开个人报告？此操作无法撤销。",{count:preview.total})))return
+   if(busy||!preview?.total||!await confirmAction(tr("永久删除预览中的 {{count}} 份公开个人报告？此操作无法撤销。",{count:preview.total})))return
    invalidate()
    if(preview.expiresAt<=Date.now()){setError(tr("清理预览已失效，请重新预览"));return}
    setBusy("commit")
@@ -64,11 +68,11 @@ function ReportCleanup({onComplete}:{onComplete:()=>void}){
    }catch(e){setError(messageFor(e))}
    finally{setBusy(undefined)}
  }
- return <details className="ops-cleanup">
+ return <details className="ops-cleanup mx-(--work-pad) mb-4 rounded-md border border-ops-line bg-slate-50 text-ops-body text-slate-700">
    <summary>{tr("清理公开个人报告")}</summary>
    <form onSubmit={e=>{e.preventDefault();void previewCleanup()}} onChange={invalidate}>
     <fieldset disabled={busy==="commit"}>
-     <div className="cleanup-range">
+     <div className="cleanup-range grid grid-cols-[repeat(auto-fit,minmax(min(100%,185px),1fr))] gap-3">
       <label>{tr("检测类型")}<NativeSelect value={filters.kind} onChange={e=>setFilters({...filters,kind:e.target.value})}>
         <option value="">{tr("全部")}</option><option value="quick">{tr("能力快测")}</option><option value="full">{tr("完整验真")}</option>
       </NativeSelect></label>
@@ -76,7 +80,7 @@ function ReportCleanup({onComplete}:{onComplete:()=>void}){
       <label>{tr("结束日期（UTC+8）")}<Input type="date" value={filters.to} min={filters.from||undefined} onChange={e=>setFilters({...filters,to:e.target.value})}/></label>
      </div>
      <datalist id="cleanup-models">{data.models.map(m=><option key={m.id} value={m.alias||m.id}>{m.name}</option>)}</datalist>
-     <div className="cleanup-limits">
+     <div className="cleanup-limits grid grid-cols-[repeat(auto-fill,minmax(min(100%,370px),1fr))] gap-3">
      {limits.map((row,i)=><div className="cleanup-limit" key={i}>
        <label>{tr("模型 ID")}<Input list="cleanup-models" maxLength={80} required={limits.length>1} value={row.model}
         placeholder={tr(limits.length===1?"全部模型":"输入模型 ID")} onChange={e=>setLimits(limits.map((item,j)=>j===i?{...item,model:e.target.value}:item))}/></label>
@@ -85,13 +89,13 @@ function ReportCleanup({onComplete}:{onComplete:()=>void}){
        {limits.length>1&&<Button type="button" variant="ghost" size="sm" onClick={()=>{invalidate();setLimits(limits.filter((_,j)=>i!==j))}}>{tr("移除")}</Button>}
      </div>)}
      </div>
-     <div className="cleanup-actions">
+     <div className="cleanup-actions flex flex-wrap items-center gap-x-3 gap-y-2">
        <Button type="button" variant="outline" size="sm" disabled={limits.length>=500} onClick={()=>{invalidate();setLimits([...limits,{model:"",limit:"20"}])}}>{tr("添加型号")}</Button>
        <span>{tr("按检测时间从早到晚清理，每次合计最多 500 份。")}</span>
      </div>
-     <label className="cleanup-switch"><input type="checkbox" checked={filters.dedupe} onChange={e=>setFilters({...filters,dedupe:e.target.checked})}/>
+     <label className="cleanup-switch flex cursor-pointer items-baseline gap-3"><input type="checkbox" checked={filters.dedupe} onChange={e=>setFilters({...filters,dedupe:e.target.checked})}/>
        {tr("仅清理重复报告，每个站点、分组、型号和线路组合保留最新一份。")}</label>
-     <div className="cleanup-actions">
+     <div className="cleanup-actions flex flex-wrap items-center gap-x-3 gap-y-2">
        <Button type="submit" variant="outline" disabled={!!busy||invalid}>{tr("预览清理")}</Button>
        {duplicate&&<span role="alert">{tr("同一型号只能设置一个清理上限")}</span>}
        {total>500&&<span role="alert">{tr("最多删除数量")} · 500</span>}
@@ -101,7 +105,7 @@ function ReportCleanup({onComplete}:{onComplete:()=>void}){
     </fieldset>
    </form>
    {preview&&<section className="cleanup-preview">
-     <div className="cleanup-actions">
+     <div className="cleanup-actions flex flex-wrap items-center gap-x-3 gap-y-2">
        <strong role="status">{tr("预览包含 {{count}} 份报告，10 分钟内有效",{count:preview.total})}</strong>
        <Button type="button" variant="destructive" disabled={!!busy||!preview.total} onClick={()=>void commitCleanup()}>{tr("确认清理")}</Button>
      </div>
@@ -117,6 +121,8 @@ function ReportCleanup({onComplete}:{onComplete:()=>void}){
 
 export function ReviewChecks(){
  const {data,save,busy}=useOps()
+ const route=useOpsLocation()
+ const reportId=route.view==="report"?route.id:""
  const [query,setQuery]=useState({scope:"all",verdict:"all",q:"",page:1,size:25})
  const [search,setSearch]=useState("")
  const [results,setResults]=useState<RemotePage&{rows:CheckBrief[]}>()
@@ -132,6 +138,7 @@ export function ReviewChecks(){
    return ()=>clearTimeout(timer)
  },[search,query.q])
  useEffect(()=>{
+   if(reportId)return
    const controller=new AbortController()
    const params=new URLSearchParams({...query,page:String(query.page),size:String(query.size)})
    wait(true)
@@ -141,30 +148,37 @@ export function ReviewChecks(){
      .catch(e=>{if(!controller.signal.aborted){setResults(undefined);show(messageFor(e))}})
      .finally(()=>{if(!controller.signal.aborted)wait(false)})
    return ()=>controller.abort()
- },[query,revision])
- const lookup=async(id:string)=>{
+ },[query,revision,reportId])
+ useEffect(()=>{
+   if(!reportId){open(undefined);show("");return}
+   const controller=new AbortController()
    show("")
-   try{open(await get<CheckResult>("ops/checks/"+encodeURIComponent(id)));window.scrollTo(0,0)}
-   catch(e){show(messageFor(e))}
- }
- const name=(c:CheckBrief)=>data.services.find(p=>p.id===c.service)?.name??(c.custom?tr("自定义接口"):c.service)
+   get<CheckResult>("ops/checks/"+encodeURIComponent(reportId),controller.signal).then(next=>{
+     if(!controller.signal.aborted)open(next)
+   }).catch(e=>{if(!controller.signal.aborted)show(messageFor(e))})
+   return ()=>controller.abort()
+ },[reportId,revision])
+ const lookup=(id="")=>{location.hash=opsLocation("checks",id?"report":"",id)}
+ const name=(c:CheckBrief)=>data.services.find(p=>p.id===c.service)?.name??(c.custom?c.domain||tr("自定义接口"):c.service)
  const model=(c:CheckBrief)=>c.custom&&!c.model?tr("自定义模型"):data.models.find(m=>m.id===c.model)?.name??c.model
- if(report)return <div className="ops-report">
-   <Block title={name(report)+" · "+model(report)} hint={report.suite} action={<Button variant="outline" onClick={()=>open(undefined)}>{tr("返回记录")}</Button>}>
+ if(reportId&&(!report||report.id!==reportId))return <Block title={tr("验真报告")} action={<Button variant="outline" onClick={()=>lookup()}>{tr("返回记录")}</Button>}>
+   {error?<div className="ops-error" role="alert">{error} <Button variant="outline" onClick={()=>refresh(v=>v+1)}>{tr("重试")}</Button></div>:<div role="status" className="ops-empty">{tr("正在加载…")}</div>}
+ </Block>
+ if(reportId&&report)return <div className="ops-report">
+   <Block title={name(report)+" · "+model(report)} hint={report.suite} action={<Button variant="outline" onClick={()=>lookup()}>{tr("返回记录")}</Button>}>
    <div className="ops-inline">
     {error&&<div className="ops-error" role="alert">{error}</div>}
     {report.custom||report.private||report.origin==="user"?<p className="private-hint"><ShieldCheck size={16}/>{tr("个人检测")} · {tr(report.published&&!report.private?"公开":"私密")}{report.expiresAt&&<> · {tr("到期时间")} {timestamp(report.expiresAt)}</>}</p>:
      <Button variant="outline" disabled={busy} onClick={async()=>{
        if(await save("publication",{id:report.id,published:!report.published},report.published?tr("报告已撤下"):tr("报告已公开"))){
          refresh(n=>n+1)
-         await lookup(report.id)
        }
      }}>{report.published?tr("撤下公开报告"):tr("公开此报告")}</Button>}
     <ScoreBreakdown report={report}/>
    </div>
    </Block>
  </div>
- return <Block title={tr("验真记录")} hint={tr("个人检测报告默认永久保存，管理员可按条件清理。提前结束的报告不公开。") }>
+ return <Block title={tr("验真记录")} help={tr("个人检测报告默认永久保存，管理员可按条件清理。提前结束的报告不公开。") }>
    <div className="ops-filter" ref={anchor}>
      <label className="ops-search"><Search size={15}/><Input type="search" value={search} maxLength={100}
        aria-label={tr("搜索服务商、模型或报告编号")} placeholder={tr("搜索服务商、模型或报告编号")} onChange={e=>setSearch(e.target.value)}/></label>
@@ -195,19 +209,21 @@ export function Configuration(){
  const {data,save}=useOps()
  const [w,update]=useState(data.settings.weights)
  const total=w.availability+w.verification
- return <form onSubmit={async e=>{
+ const field=(key:keyof Weights)=><label key={key}>{labels[key]}
+   <Input type="number" min={1} required max={key==="minChecks"?30:key==="coverage"?100:99} value={w[key]} onChange={e=>update({...w,[key]:Number(e.target.value)})}/>
+ </label>
+ return <form className="ops-ranking grid min-w-0 items-start gap-(--work-gap) @min-[1000px]/admin:grid-cols-2" onSubmit={async e=>{
    e.preventDefault()
    await save("config",{weights:w,revision:data.revision},tr("已更新排名规则"))
  }}>
   <Block title={tr("综合排名")} hint={tr("按网站汇总已检测的模型和分组。两项权重合计为 100。个人验真、星级、评价、热度与广告不计分。")}
      action={<Flag on={total===100}>{tr("权重合计")} {total}</Flag>}>
-    <div className="form-grid three">{(Object.keys(labels) as (keyof Weights)[]).map(key=><label key={key}>{labels[key]}
-     <Input type="number" min={1} required
-       max={key==="minChecks"?30:key==="coverage"?100:99} value={w[key]} onChange={e=>update({...w,[key]:Number(e.target.value)})}/>
-    </label>)}</div>
+    <div className="form-grid">{field("availability")}{field("verification")}</div>
+    <div className="weight-ratio mx-(--work-pad) mb-3.5 flex h-[7px] gap-[3px] overflow-hidden rounded-sm" aria-hidden="true"><span className="bg-[#f39166]" style={{flex:w.availability}}/><span className="bg-[#5589cb]" style={{flex:w.verification}}/></div>
    <p className="ops-inline ops-help">{tr("综合分 =")} {w.availability} {tr("× 可用率下限 +")} {w.verification} {tr("× 验真通过率下限。两个下限采用 95% Wilson 置信区间计算。")}</p>
   </Block>
-  <Block title={tr("验真入榜条件")} hint={tr("只对比同一个生效方案，历史版本保留在报告中。")}>
+  <Block title={tr("验真入榜条件")} help={tr("只对比同一个生效方案，历史版本保留在报告中。")}>
+    <div className="form-grid">{field("coverage")}{field("minChecks")}</div>
     <div className="ops-inline ops-help"><VerificationEligibility minChecks={w.minChecks}/></div>
   </Block>
   <EditActions text={tr("保存配置")}/>
@@ -216,10 +232,16 @@ export function Configuration(){
 
 export function Audit({compact=false}:{compact?:boolean}){
  const {data}=useOps()
- return <Block title={compact?tr("近期操作"):tr("操作日志")} hint={compact?undefined:tr("展示最近 100 条资料、审核、规则与探测操作。")}
+ return <Block title={compact?tr("近期操作"):tr("操作日志")} help={compact?undefined:tr("展示最近 100 条资料、审核、规则与探测操作。")}
    action={compact?<a href="#audit" className="read-link">{tr("全部记录")}<ArrowRight size={14}/></a>:undefined}>
-   <Grid items={compact?data.audit.slice(0,7):data.audit} headers={[tr("操作时间"),tr("操作人"),tr("操作"),tr("对象"),tr("摘要")]}
-     terms={compact?undefined:row=>[row.actor,row.operation,tr(row.operation),row.resource,row.summary].join(" ")}
-     render={row=><tr key={row.time+row.operation+row.resource+row.summary}><td>{timestamp(row.time)}</td><td>{row.actor}</td><td>{tr(row.operation)}</td><td className="ops-wrap">{row.resource}</td><td className="ops-wrap">{row.summary}</td></tr>}/>
+   {compact?data.audit.length?<ul className="ops-audit-feed m-0 list-none divide-y divide-ops-divider px-(--work-pad)">{data.audit.slice(0,6).map((row,i)=>
+     <li className="grid grid-cols-1 items-baseline gap-x-4 gap-y-1 py-3 text-ops-body @min-[496px]/admin:grid-cols-[minmax(0,1fr)_auto]" key={row.time+"-"+i}>
+       <span className="flex min-w-0 flex-wrap items-center gap-2.5"><b className="font-[550]">{tr(row.operation)}</b><bdi className="text-[12px] text-ops-muted">{row.actor}</bdi></span>
+       <time className="text-[12px] text-ops-muted tabular-nums @max-[496px]/admin:row-start-3">{timestamp(row.time)}</time>
+       <p className="col-span-full text-[12px] leading-[1.55] wrap-anywhere text-ops-muted" dir="auto">{row.summary||row.resource}</p>
+     </li>)}</ul>:<div className="ops-empty">{tr("暂无记录")}</div>:
+    <Grid items={data.audit} headers={[tr("操作时间"),tr("操作人"),tr("操作"),tr("对象"),tr("摘要")]}
+     terms={row=>[row.actor,row.operation,tr(row.operation),row.resource,row.summary].join(" ")}
+     render={row=><tr key={row.time+row.operation+row.resource+row.summary}><td>{timestamp(row.time)}</td><td>{row.actor}</td><td>{tr(row.operation)}</td><td className="ops-wrap">{row.resource}</td><td className="ops-wrap">{row.summary}</td></tr>}/>}
  </Block>
 }

@@ -7,7 +7,10 @@ import {Input} from "./ui/input"
 import {Button} from "./ui/button"
 import {messageFor,post} from "./api"
 
+import {isPageHidden} from "./page-visibility"
+
 export function Supplier(){
+ const hidden=document.querySelector<HTMLMetaElement>('meta[name="hidden-pages"]')?.content.split(" ")
  const [revoked,done]=useState(false)
  const [error,fail]=useState("")
  const [busy,working]=useState(false)
@@ -33,13 +36,13 @@ export function Supplier(){
  }
  return <div className="ops supplier-page">
    <header className="ops-mast"><div className="wrap"><a href={href("")}><Brand/></a><span>{tr("供应商授权")}</span>
-     <a className="ops-return" href={href("verify")}><ArrowLeft size={15}/>{tr("个人验真")}</a><LanguageMenu/></div></header>
+     {!isPageHidden("verify",hidden)&&<a className="ops-return" href={href("verify")}><ArrowLeft size={15}/>{tr("个人验真")}</a>}<LanguageMenu/></div></header>
    <main className="wrap">
     <div className="supplier-box">
       <ShieldCheck className="supplier-icon" size={29}/>
       <h1>{revoked?tr("授权已撤销"):tr("撤销供应商授权")}</h1>
       <p>{tr("邀请已停用，请由认证站长自助授权。")}</p>
-      <a className="read-link" href={href("account/probe")}>{tr("主动探测授权")}<ArrowRight size={14}/></a>
+      {!isPageHidden("account/probe",hidden)&&<a className="read-link" href={href("account/probe")}>{tr("主动探测授权")}<ArrowRight size={14}/></a>}
       {revoked?<p role="status">{tr("托管内容已清除，后续探测已停止。")}</p>:<>
        <p>{tr("输入授权时收到的撤销码。确认后将清除托管令牌并停止后续探测。")}</p>
        <form onSubmit={submit} autoComplete="off">

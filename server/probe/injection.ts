@@ -170,7 +170,7 @@ export async function checkInjection(ask:Ask,alias:string,signal:AbortSignal,e:C
     result={state:"failed",method:maximum===2?"linear":"cache",issue:error.code==="timeout"?"timeout":error.message==="未取得输入用量"?"usage":"request"}
   }
   // Use only a spare request within the existing Claude injection budget. A
-  // failed optional control must not replace the main measurement or its score.
+  // failed optional control must not replace the main measurement.
   const reference=protocol==="anthropic"?(usageReference===undefined?claudeUsageReference(alias):usageReference):undefined
   if(reference&&calls.length<maximum&&result.state!=="failed"){
     const hi:ClaudeHiCheck={model:reference.model,reference:reference.tokens,source:reference.source,

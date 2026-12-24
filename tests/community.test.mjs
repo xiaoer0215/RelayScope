@@ -124,7 +124,7 @@ function mockTrialProvider(t,token,alias){
   return calls
 }
 
-test("收录与站长认证独立，站长可评价，关联账号不可重复评价，申诉调整计分仍保留原文",async t=>{
+test("收录与站长认证独立，站长可评价，共享设备和网络可独立评价，申诉调整计分仍保留原文",async t=>{
   const {app,db}=await instance(t,"demo","community")
   let dnsProof=""
   t.mock.method(dns,"resolveTxt",async()=>[[dnsProof]])
@@ -227,10 +227,17 @@ test("收录与站长认证独立，站长可评价，关联账号不可重复�
   assert.equal((await guest("directory-stats"))[service].rating,4)
   const heat=async()=>(await guest("directory-stats"))[service]?.heat??0
   assert.equal(await heat(),10)
-  const linked=await member(app,"LinkedMerchantDevice")
-  await linked("reviews",{service:otherService,stars:4,body:"另一账号尝试评价",environment:merchantEnvironment},403,{"x-forwarded-for":"203.0.113.13"})
+  const linked=await member(app,"LinkedDevice")
+  const independent=await linked("reviews",{service:otherService,stars:4,body:"另一账号尝试评价",environment:merchantEnvironment},200,{"x-forwarded-for":"203.0.113.13"})
   const duplicate=await member(app,"ReviewDuplicate")
-  await duplicate("reviews",{service:otherService,stars:4,body:"重复网络环境评价",environment:"b".repeat(64)},403,{"x-forwarded-for":"203.0.113.12"})
+  const shared=await duplicate("reviews",{service:otherService,stars:4,body:"重复网络环境评价",environment:"b".repeat(64)},200,{"x-forwarded-for":"203.0.113.12"})
+  const publishedReviews=await guest("reviews/"+otherService)
+  for(const [id,account] of [[independent.id,linked],[shared.id,duplicate]]){
+    const entry=publishedReviews.find(item=>item.id===id)
+    assert.equal(entry.card.id,(await account("account")).profile.id)
+    assert.equal(entry.card.webmaster,undefined)
+  }
+  assert.equal(publishedReviews.find(row=>row.id===merchantReview.id).body,review.body)
   await reader("reviews",{...review,review:version.id,version:version.updatedAt,body:"试图覆盖原评价。",stars:5,environment},409,{"x-forwarded-for":"203.0.113.12"})
   assert.equal((await guest(base))[0].body,review.body)
   assert.equal((await guest("directory-stats"))[service].rating,4)
@@ -278,7 +285,9 @@ test("收录与站长认证独立，站长可评价，关联账号不可重复�
   assert.ok(device)
   deviceB.setCookie("rs_device",device)
   await deviceA.request("reviews",{service:otherService,stars:5,body:"同设备第一账号评价",environment:"d".repeat(64)},200,{"x-forwarded-for":"203.0.113.40"})
-  await deviceB.request("reviews",{service:"cloudpier",stars:4,body:"同设备另一账号评价",environment:"e".repeat(64)},403,{"x-forwarded-for":"203.0.113.41"})
+  const second=await deviceB.request("reviews",{service:"cloudpier",stars:4,body:"同设备另一账号评价",environment:"e".repeat(64)},200,{"x-forwarded-for":"203.0.113.41"})
+  assert.equal((await deviceB.request("account")).reviews[0].id,second.id)
+  assert.ok(!(await deviceA.request("account")).reviews.some(row=>row.id===second.id))
   await ops("ops/messages",{kind:"announcement",title:"系统维护安排",body:"周日凌晨维护，检测任务可能延迟。"})
   await ops("ops/messages",{kind:"direct",memberHandle:"CloudWalker",title:"申请已更新",body:"请查看你的收录申请记录。"})
   assert.equal((await guest("announcements"))[0].title,"系统维护安排")

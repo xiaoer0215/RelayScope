@@ -22,7 +22,7 @@ for(const name of ["VISIT_SECRET","OPS_SETUP_CODE","SUPPLIER_KEY","COMPANY_KEY",
   delete process.env[name+"_FILE"]
 }
 Object.assign(process.env,{
-  RS_PUBLIC_DNS:process.env.RS_PUBLIC_DNS??"1",DIRECTORY_WEB_CHECKS:"1",
+  RS_PUBLIC_DNS:process.env.RS_PUBLIC_DNS??"1",DIRECTORY_WEB_CHECKS:process.env.DIRECTORY_WEB_CHECKS??"1",
   HOST:"127.0.0.1",PORT:String(port),DATA_MODE:"live",ALLOW_DEMO_PROMOTION:"1",SAMPLE_CATALOG:"1",TRUST_PROXY:"0",DB_CLIENT:"sqlite",
   SQLITE_PATH:resolve(home,"relayscope.db"),SESSION_SECRET_FILE:key,
   VISIT_SECRET:localSecret("VISIT_SECRET"),SUPPLIER_KEY:localSecret("SUPPLIER_KEY"),AUTH_KEY:localSecret("AUTH_KEY"),

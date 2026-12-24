@@ -9,6 +9,8 @@ import {secret,type Database} from "./database.ts"
 import {recordChange} from "./repository.ts"
 import {installAccess,memberAccess,resolveAccess} from "./access.ts"
 import {z} from "zod"
+import {openRateStore} from "./rate-store.ts"
+import {installationTransport} from "./install-access.ts"
 
 declare module "fastify" {
   interface Session {operator?:string,viewerId?:string,supplierId?:string,memberId?:string,memberEpoch?:number,memberSignedAt?:number,socialSignedAt?:number}
@@ -74,13 +76,11 @@ export function requireCollector(req:FastifyRequest,env:NodeJS.ProcessEnv){
 }
 
 export function installationPolicy(env:NodeJS.ProcessEnv){
-  const remote=!!env.HOST&&!["127.0.0.1","localhost","::1"].includes(env.HOST)
+  const {remote,sessionSecret,secure}=installationTransport(env)
   const setupCode=secret(env,"OPS_SETUP_CODE")
-  const sessionSecret=secret(env,"SESSION_SECRET")
-  const secure=env.PUBLIC_ORIGIN?.startsWith("https://")??false
-  if(remote&&sessionSecret.length<32)throw new Error("非回环部署必须设置足够长的 SESSION_SECRET")
-  if(remote&&!secure)throw new Error("正式部署必须配置 HTTPS 的 PUBLIC_ORIGIN")
-  const needsCode=remote||!!setupCode
+  const localContainer=env.RS_LOOPBACK_PUBLISH==="1"&&env.TRUST_PROXY!=="1"&&
+    /^http:\/\/127\.0\.0\.1:\d+$/.test(env.PUBLIC_ORIGIN??"")
+  const needsCode=remote&&!localContainer||!!setupCode
   function authorize(req:FastifyRequest,code?:string){
     const local=["127.0.0.1","::1","::ffff:127.0.0.1"].includes(req.ip)
     if((needsCode||!local)&&(setupCode.length<20||!matchText(code??"",setupCode)))throw new AppError(403,"初始化授权码无效")
@@ -98,8 +98,10 @@ export async function createOwner(db:Database,login:string,password:string){
 }
 
 export async function installAuth(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
-  const {needsCode,sessionSecret,secure,authorize}=installationPolicy(env)
-  await app.register(limiter,{max:200,timeWindow:"1 minute"})
+  const {sessionSecret,secure,authorize,needsCode}=installationPolicy(env)
+  const redis=await openRateStore(env)
+  if(redis)app.addHook("onClose",async()=>redis.disconnect())
+  await app.register(limiter,{max:200,timeWindow:"1 minute",redis,nameSpace:"relayscope:rate:"})
   await app.register(cookie)
   await app.register(session,{secret:sessionSecret||freshId(),cookieName:"rs_session",cookie:{httpOnly:true,secure,sameSite:"strict",path:"/",maxAge:8*3600000},
     saveUninitialized:false,rolling:false,store:databaseSessions(db)})

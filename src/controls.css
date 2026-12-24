@@ -1,0 +1,25 @@
+/* Composite searches paint one boundary on the wrapper. Text inputs paint their own. */
+:root{--field-edge:#778395;--field-hover:#53667e;--field-focus:#1754bc;--field-error:#b5332c;--field-hint:#58677a;--field-ink:#24344a;--field-paper:#fff;--field-active:#f4f8ff}
+:root:is(.dark,[data-theme=dark]),[data-theme=dark]{--field-edge:#8997ad;--field-hover:#b3c0d2;--field-focus:#8ebcff;--field-error:#ff9288;--field-hint:#b8c6db;--field-ink:#edf3ff;--field-paper:#162236;--field-active:#1d304b}
+:root :is(input,textarea,select):not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[type=hidden],[type=submit],[type=button],[type=reset],[type=image],[hidden],.search-box input,.records-search input,.ops-search input,.hero-search input),
+:root :is(.search-box,.records-search,.ops-search,.hero-search):has(input){
+  border:1px solid var(--field-edge);color:var(--field-ink);background-color:var(--field-paper);box-shadow:none;
+  &::placeholder{color:var(--field-hint);opacity:1}
+  &:hover:where(:not(:disabled)){border-color:var(--field-hover)}
+  &:focus-within{border-color:var(--field-focus);background-color:var(--field-active);box-shadow:none;outline:none}
+  &:is([aria-invalid=true],:user-invalid){border-color:var(--field-error)}
+  &:autofill{-webkit-text-fill-color:var(--field-ink);caret-color:var(--field-ink)}
+}
+:root :is(.search-box,.records-search,.ops-search,.hero-search) input{
+  border:0;background-color:transparent;color:inherit;box-shadow:none;outline:none;
+  &::placeholder{color:var(--field-hint);opacity:1}
+}
+body :is(.identity-seal[data-kind=site],.profile-card-trigger,.field-help-trigger,.field-help-head button,[data-slot=popover-trigger]):focus:not(:focus-visible){outline:none}
+body .identity-seal[data-kind=site]:is([aria-expanded=true],:focus-visible){outline:none;box-shadow:inset 0 0 0 1px var(--field-focus);background:#dceaff;color:#0e4198}
+body .identity-seal[data-kind=site]:focus-visible{background:#1754bc;color:white}
+body :is(.field-help-trigger,.field-help-head button,.profile-card-trigger):focus-visible{outline:2px solid var(--field-focus);outline-offset:1px;box-shadow:none}
+body [data-slot=button]:focus-visible{outline:2px solid var(--field-focus);outline-offset:2px;box-shadow:none}
+body [data-slot=popover-content]:focus{outline:none}
+@media(forced-colors:active){
+ body :is(input,select,textarea,.identity-seal[data-kind=site]):focus-visible{outline:2px solid Highlight;outline-offset:2px}
+}

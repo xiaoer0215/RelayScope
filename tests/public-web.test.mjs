@@ -9,7 +9,7 @@ import dns from "node:dns/promises"
 import https from "node:https"
 import {syncBuiltinESMExports} from "node:module"
 import {readFileSync} from "node:fs"
-import {admin,browser,instance,random} from "./support.mjs"
+import {admin,browser,instance,random,testEnv} from "./support.mjs"
 import {createApp} from "../server/app.ts"
 import {batchInsert} from "../server/database.ts"
 import {getModels,saveService,slotOf} from "../server/repository.ts"
@@ -25,6 +25,42 @@ async function renderApp(t){
  await db.run("INSERT INTO legacy_records(kind,source_id,service_id,sealed,created_at) VALUES('sites','34',?,'offline',1)",[entry.id])
  return {app,db}
 }
+
+test("公告有稳定的公开详情链接，支持多语言字符，私信和已撤回内容均返回 404",async t=>{
+ const {app,db}=await createApp({env:{...testEnv("live","notice_utf8"),PUBLIC_ORIGIN:siteOrigin,VISIT_SECRET:random()},worker:false})
+ t.after(()=>app.close())
+ const ops=await admin(app)
+ const title="简体与繁體 · 東京 · Montréal · 𠮷"
+ const body="更新说明 & 服務調整\nПривет مرحبا 𠀀"
+ const {id}=await ops("ops/messages",{kind:"announcement",title,body})
+ const api="/api/v1/announcements/"+id,path="/announcements/"+id
+ assert.equal((await app.inject(api)).json().body,body)
+ assert.match((await app.inject("/announcements")).body,new RegExp('href="'+path+'"'))
+ const html=await app.inject(path)
+ assert.equal(html.statusCode,200)
+ assert.ok(html.body.includes("<title>"+title+" · 公告 · RelayScope</title>"))
+ assert.ok(html.body.includes('rel="canonical" href="'+siteOrigin+path+'"'))
+ assert.equal(JSON.parse(html.body.match(/application\/ld\+json">([^<]*)<\/script>/)[1]).headline,title)
+ assert.ok((await app.inject("/fr"+path)).body.includes(title))
+ const {request}=await browser(app)
+ await request("account/register",{handle:"NoticeUser",password:random()})
+ const direct=await ops("ops/messages",{kind:"direct",title:"个人消息",body:"个人收件箱里的文字",memberHandle:"NoticeUser"})
+ for(const target of ["/api/v1/announcements/"+direct.id,"/announcements/"+direct.id,path+"/other","/announcements/unknown"]){
+   const response=await app.inject(target)
+   assert.equal(response.statusCode,404)
+   assert.doesNotMatch(response.body,/个人收件箱里的文字/)
+ }
+ await db.run("UPDATE platform_messages SET created_at=1 WHERE message_id=?",[id])
+ for(let i=0;i<50;i++)await db.run("INSERT INTO platform_messages(message_id,kind,title,body,created_at,published_at) VALUES(?,'announcement','通知','通知正文',2,2)",["recent-"+i])
+ assert.equal((await app.inject("/api/v1/announcements")).json().length,50)
+ assert.equal((await app.inject(api)).json().title,title)
+ await ops("ops/messages/withdraw",{id})
+ for(const target of [api,path]){
+   const response=await app.inject(target)
+   assert.equal(response.statusCode,404)
+   assert.ok(!response.body.includes(title))
+ }
+})
 
 const testedAt=Date.parse("2026-01-02T17:20:00.000Z")
 test("受损简介回退到可读摘要，公开标签与搜索描述不展示成片问号，原始资料保持不变",async t=>{
@@ -121,7 +157,10 @@ test("公开访客验真按授权关联站点，撤销后立即退出站点地�
  const page=await app.inject("/en/check/shared?verify=private-signature")
  assert.equal(page.headers["x-robots-tag"],"index,follow")
  assert.match(page.headers["cache-control"],/no-store/)
- assert.ok(page.body.includes("<title>Test &amp; Cloud · "+model.name+" · Public Verification Report · Jan 3, 2026"))
+ const reportName="Test & Cloud · "+model.name+" · API Relay Authenticity Report"
+ const title=reportName.replace("&","&amp;")+" · RelayScope"
+ assert.ok(page.body.includes("<title>"+title+"</title>"))
+ assert.ok(page.body.includes('<meta property="og:title" content="'+title+'">'))
  assert.ok(page.body.includes('rel="canonical" href="'+siteOrigin+'/en/check/shared"'))
  assert.ok(page.body.includes('hreflang="ar" href="'+siteOrigin+'/ar/check/shared"'))
  assert.ok(page.body.includes('href="/en/site/directory-12/uocode.example"'))
@@ -129,16 +168,20 @@ test("公开访客验真按授权关联站点，撤销后立即退出站点地�
  assert.doesNotMatch(page.body,/private-viewer|Override|restricted|sk-never-expose|private-signature|internal\.example/)
  const ld=JSON.parse(page.body.match(/application\/ld\+json">([^<]*)<\/script>/)[1])
  assert.equal(ld["@type"],"Report")
+ assert.equal(ld.name,reportName)
+ assert.equal(ld.headline,reportName)
  assert.equal(ld.datePublished,new Date(testedAt).toISOString())
  assert.equal(ld.about[0].name,entry.name)
  assert.equal(ld.about[0].url,"https://"+entry.domain)
  assert.equal(ld.about[1].name,model.name)
  assert.equal(ld.inLanguage,"en")
+ assert.match(page.body,/<noscript>[\s\S]*does not endorse[\s\S]*<\/noscript>/i)
+ assert.doesNotMatch(page.body,/本报告基于|中转站API真伪检测报告/)
  const metadata=await app.inject({url:"/en/check/shared",headers:{accept:"application/json"}})
  assert.deepEqual(metadata.json(),ld)
  assert.match(metadata.headers.vary,/Accept/)
  assert.ok(ld.description.includes("Test & Cloud")&&ld.description.includes(model.name)&&ld.description.includes("Jan 3, 2026"))
- assert.match((await app.inject("/check/unlisted")).body,/<title>Lab Relay · [^<]+公开验真报告/)
+ assert.match((await app.inject("/check/unlisted")).body,/<title>Lab Relay · [^<]+中转站API真伪检测报告/)
  assert.match((await app.inject("/check/domain-only")).body,/<title>public\.example · /)
  for(const id of ["private-host","sensitive"]){
    const res=await app.inject("/en/check/"+id)
@@ -176,8 +219,14 @@ test("仅公开有效线路、可见分组和在用服务商的正式平台报�
    assert.equal(page.headers["x-robots-tag"],visible?"index,follow":"noindex,nofollow",id)
    assert.doesNotMatch(page.body,/sensitive-path|hidden-user/)
    if(visible){
-     assert.ok(page.body.includes("<title>Test &amp; Cloud · "+model.name+" · 公开验真报告 · 2026年1月3日"))
+     const title="Test &amp; Cloud · "+model.name+" · 中转站API真伪检测报告 · RelayScope"
+     assert.ok(page.body.includes("<title>"+title+"</title>"))
+     assert.ok(page.body.includes('<meta property="og:title" content="'+title+'">'))
+     assert.match(page.body,/<meta name="description" content="[^"]*2026年1月3日/)
      assert.match(page.body,/与目标型号吻合/)
+     const crawl=page.body.match(/<noscript>([\s\S]+?)<\/noscript>/)?.[1]??""
+     assert.equal(crawl.split("中转站 API 的自动化真伪与质量检测").length,2)
+     assert.match(crawl,/不构成对服务商的推荐、背书或担保/)
    }else assert.doesNotMatch(page.body,/Test &amp; Cloud|rel="canonical"/)
  }
  const hidden=async()=>{
@@ -312,7 +361,7 @@ test("旧站按导入映射永久跳转，canonical、结构化数据和多语�
  const html=await app.inject({url:"/en"+detail+"?target=web",headers:{host:"other.example"}})
  assert.equal(html.statusCode,200)
  assert.match(html.body,/lang="en" dir="ltr"/)
- assert.match(html.body,/<title>Test &amp; Cloud · www.uocode.example · RelayScope<\/title>/)
+ assert.match(html.body,/<title>Is Test &amp; Cloud reliable\? API relay authenticity and stability review · RelayScope<\/title>/)
  assert.ok(html.body.includes('rel="canonical" href="'+siteOrigin+'/en'+detail+'"'))
  assert.ok(html.body.includes('hreflang="ar" href="'+siteOrigin+'/ar'+detail+'"'))
  assert.equal(JSON.parse(html.body.match(/application\/ld\+json">([^<]*)<\/script>/)[1]).about.name,entry.name)

@@ -69,6 +69,40 @@ test("未配置邮件可用账号密码注册，开启邮箱注册时必须验�
   assert.equal((await db.rows("SELECT member_id FROM members")).length,3)
 })
 
+test("快捷授权同时遵循注册和登录保护，保存后按入口校验，关闭后不再要求令牌",async t=>{
+  const {app,db,env}=await instance(t,"live","auth_social_scope",{PUBLIC_ORIGIN:origin})
+  const owner=await admin(app)
+  const {request}=await browser(app)
+  const config=await authSettings(db,env)
+  config.providers.github={enabled:true,clientId:"client-id",secret:random()}
+  config.turnstile={enabled:true,siteKey:"qa-site",secret:random(),actions:["register"]}
+  const saved=await owner("ops/auth",config)
+  const start={provider:"github",next:"account"}
+  const register={...start,entry:"register"}
+  for(const input of [start,register])
+    assert.match((await request("account/oauth/start",input,403)).error,/人机验证/)
+  const checked=[]
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    assert.equal(String(url),"https://challenges.cloudflare.com/turnstile/v0/siteverify")
+    assert.equal(init.body.get("secret"),config.turnstile.secret)
+    const action=init.body.get("response")
+    checked.push(action)
+    return Response.json({success:true,hostname:new URL(origin).hostname,action})
+  })
+  const send=(input,action,expected=200)=>request("account/oauth/start",input,expected,{"x-turnstile-token":action})
+  await send(start,"register")
+  const update={...config,revision:saved.revision,turnstile:{...config.turnstile,secret:"",actions:["login","register"]}}
+  const both=await owner("ops/auth",update)
+  assert.deepEqual((await owner("ops/auth")).turnstile,both.turnstile)
+  await send(start,"login")
+  await send(register,"login",403)
+  await send(register,"register")
+  await owner("ops/auth",{...update,revision:both.revision,turnstile:{...update.turnstile,enabled:false}})
+  assert.equal((await request("account/auth-options")).turnstile,undefined)
+  assert.ok((await request("account/oauth/start",register)).url)
+  assert.deepEqual(checked,["register","login","login","register"])
+})
+
 test("未配置邮箱时并发注册同一账号只创建一个用户、一条欢迎消息和一个登录会话",async t=>{
   const env={...testEnv("live","registration_concurrent"),PUBLIC_ORIGIN:origin}
   const {app,db}=await createApp({env,staticFiles:false,worker:false})
@@ -209,6 +243,58 @@ test("快捷登录拒绝跨会话回调、禁止登录的用户和被禁言的 L
   await request("account/oauth/finish",await start("github"),400)
   assert.equal((await request("session")).memberId,null)
   assert.equal((await db.rows("SELECT * FROM member_identities")).length,1)
+})
+
+test("浏览账号安全无需重新登录，修改前可在当前会话确认密码且保留原账号",async t=>{
+  const {app}=await instance(t,"live","oauth_confirm",{PUBLIC_ORIGIN:origin})
+  const {request}=await browser(app)
+  const password=random()
+  await request("account/register",{handle:"FreshUser1",password})
+  const {memberId}=await request("session")
+  const input={expectedMember:memberId,password}
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+601000})
+  const original=await request("account/oauth/links")
+  assert.equal(original.passwordSet,true)
+  assert.equal(original.reauthenticate,true)
+  await request("account/oauth/confirm",input,403,{"csrf-token":""})
+  await request("account/oauth/confirm",{...input,expectedMember:"00000000-0000-4000-8000-000000000001"},409)
+  await request("account/oauth/confirm",{...input,password:random()},403)
+  assert.equal((await request("account/oauth/links")).reauthenticate,true)
+  await request("account/oauth/confirm",input)
+  assert.equal((await request("account/oauth/links")).reauthenticate,false)
+  assert.equal((await request("session")).memberId,memberId)
+  t.mock.timers.tick(600000)
+  assert.equal((await request("account/oauth/links")).reauthenticate,true)
+})
+
+test("通过已绑定平台确认当前账号，不创建绑定或切换账号",async t=>{
+  const {app,db,env}=await instance(t,"live","oauth_social_confirm",{PUBLIC_ORIGIN:origin})
+  const owner=await admin(app)
+  const config=await authSettings(db,env)
+  for(const provider of ["github","linuxdo"])config.providers[provider]={enabled:true,clientId:"test-"+provider,secret:random()}
+  await owner("ops/auth",config)
+  let subject=101
+  t.mock.method(globalThis,"fetch",async input=>String(input).endsWith("token")?
+    Response.json({access_token:random(),token_type:"bearer"}):Response.json({id:subject,active:true}))
+  const {request}=await browser(app)
+  const {url}=await request("account/oauth/start",{provider:"github"})
+  await request("account/oauth/finish",{provider:"github",query:"?code=fixture&state="+new URL(url).searchParams.get("state")})
+  const {memberId}=await request("session")
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+601000})
+  assert.equal((await request("account/oauth/links")).reauthenticate,true)
+  const proof={provider:"github",expectedMember:memberId,intent:"confirm"}
+  await request("account/oauth/start",{...proof,provider:"linuxdo"},403)
+  const confirm=async(status)=>{
+    const {url}=await request("account/oauth/start",proof)
+    return request("account/oauth/finish",{provider:"github",query:"?code=fixture&state="+new URL(url).searchParams.get("state")},status)
+  }
+  subject=999
+  await confirm(403)
+  assert.equal((await request("session")).memberId,memberId)
+  subject=101
+  assert.equal((await confirm(200)).next,"/account/security?oauth=confirmed")
+  assert.equal((await request("account/oauth/links")).providers.filter(row=>row.linkedAt).length,1)
+  assert.equal((await request("account/oauth/links")).reauthenticate,false)
 })
 
 test("绑定需要当前登录和官方身份，撤回授权与跨账号冲突不改变归属，解绑保留可用入口",async t=>{

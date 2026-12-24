@@ -1,3 +1,5 @@
+import {migrateWebsiteOutages} from "./probe/website-outages.ts"
+import {randomUUID} from "node:crypto"
 import {importRating} from "./heat.ts"
 import {migratePeerReviews} from "./review-peers.ts"
 import {dateOf} from "./repository.ts"
@@ -5,7 +7,7 @@ import {migrateSampleDays} from "./sample-days.ts"
 import {ensureMysqlReviewHistory,migrateCommunity,migrateReviewHistory} from "./community-schema.ts"
 import {ensureAccessKeys,migrateProfiles} from "./community-v2.ts"
 import {completeHistoricalScores} from "./historical-scores.ts"
-import type {Database} from "./database.ts"
+import {batchInsert,type Database} from "./database.ts"
 
 const schema=[
   "CREATE TABLE IF NOT EXISTS schema_log(version_num INTEGER PRIMARY KEY,created_at BIGINT NOT NULL)",
@@ -26,7 +28,7 @@ export async function migrate(db:Database){
   await db.run(schema[0]+suffix)
   const versions=await db.rows<{version_num:number}>("SELECT version_num FROM schema_log ORDER BY version_num DESC")
   const latest=versions[0]?.version_num??0
-  if(latest>40)throw Error("数据库版本高于当前服务版本")
+  if(latest>44)throw Error("数据库版本高于当前服务版本")
   if(latest<1){
     for(const statement of schema.slice(1))await db.run(statement+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[1,Date.now()])
@@ -296,5 +298,53 @@ export async function migrate(db:Database){
   if(latest<40){
     await db.run("CREATE TABLE IF NOT EXISTS trial_passes (offer_id VARCHAR(36) NOT NULL,member_id VARCHAR(36) NOT NULL,pass_hash VARCHAR(64) NOT NULL UNIQUE,ciphertext TEXT,calls_left INTEGER NOT NULL,PRIMARY KEY(offer_id,member_id),FOREIGN KEY(offer_id,member_id) REFERENCES offer_usage(offer_id,member_id) ON DELETE CASCADE)"+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[40,Date.now()])
+  }
+  if(latest<41){
+    await db.run("CREATE TABLE IF NOT EXISTS offer_claims (claim_id VARCHAR(36) PRIMARY KEY,offer_id VARCHAR(36) NOT NULL,member_id VARCHAR(36) NOT NULL,used_at BIGINT NOT NULL,stage VARCHAR(18) NOT NULL,card_id VARCHAR(36),pass_hash VARCHAR(64) UNIQUE,ciphertext TEXT,calls_left INTEGER,FOREIGN KEY(offer_id) REFERENCES offers(offer_id),FOREIGN KEY(member_id) REFERENCES members(member_id))"+suffix)
+    for(const [name,fields] of [["offer_claims_by_member","member_id,used_at"],["offer_claims_by_offer","offer_id,member_id,used_at"]]){
+      if(db.driver==="mysql"){
+        const index=await db.rows("SELECT 1 FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='offer_claims' AND index_name=?",[name])
+        if(index.length)continue
+      }
+      await db.run("CREATE INDEX "+(db.driver==="mysql"?"":"IF NOT EXISTS ")+name+" ON offer_claims("+fields+")")
+    }
+    await db.transaction(async tx=>{
+      while(true){
+        const usage=await tx.rows<{offer_id:string,member_id:string,used_at:number,stage:string,card_id:string|null,pass_hash:string|null,ciphertext:string|null,calls_left:number|null}>("SELECT u.offer_id,u.member_id,u.used_at,u.stage,u.card_id,p.pass_hash,p.ciphertext,p.calls_left FROM offer_usage u LEFT JOIN trial_passes p ON p.offer_id=u.offer_id AND p.member_id=u.member_id WHERE NOT EXISTS (SELECT 1 FROM offer_claims c WHERE c.offer_id=u.offer_id AND c.member_id=u.member_id) LIMIT 500")
+        if(!usage.length)break
+        await batchInsert(tx,"INSERT INTO offer_claims(claim_id,offer_id,member_id,used_at,stage,card_id,pass_hash,ciphertext,calls_left)",
+          usage.map(row=>[randomUUID(),row.offer_id,row.member_id,row.used_at,row.stage,row.card_id,row.pass_hash,row.ciphertext,row.calls_left]))
+        if(usage.length<500)break
+      }
+      await tx.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[41,Date.now()])
+    })
+  }
+  if(latest<42){
+    // Replies are immutable. Their IDs, not the parent review's version, identify each report.
+    await db.run("CREATE TABLE IF NOT EXISTS review_reply_flags (flag_id VARCHAR(36) PRIMARY KEY,reply_id VARCHAR(36) NOT NULL,member_id VARCHAR(36) NOT NULL,reason VARCHAR(480) NOT NULL,stage VARCHAR(12) NOT NULL,created_at BIGINT NOT NULL,note VARCHAR(450) NOT NULL,UNIQUE(reply_id,member_id),FOREIGN KEY(reply_id) REFERENCES review_replies(reply_id),FOREIGN KEY(member_id) REFERENCES members(member_id))"+suffix)
+    await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[42,Date.now()])
+  }
+  if(latest<43){
+    // Each entry is either a member follow-up or a reference to an existing private
+    // platform reply. Keep its message ID so upgraded tickets retain read receipts.
+    await db.run("CREATE TABLE IF NOT EXISTS support_entries (ticket_id VARCHAR(36) NOT NULL,sequence_num INTEGER NOT NULL,created_at BIGINT NOT NULL,member_body TEXT,reply_id VARCHAR(36) UNIQUE,PRIMARY KEY(ticket_id,sequence_num),FOREIGN KEY(ticket_id) REFERENCES support_tickets(ticket_id) ON DELETE CASCADE,FOREIGN KEY(reply_id) REFERENCES platform_messages(message_id))"+suffix)
+    const columns=await db.rows<{name:string}>(db.driver==="mysql"?
+      "SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='support_tickets'":
+      "PRAGMA table_info(support_tickets)")
+    if(!columns.some(c=>c.name==="revision"))await db.run("ALTER TABLE support_tickets ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+    if(!columns.some(c=>c.name==="updated_at"))await db.run("ALTER TABLE support_tickets ADD COLUMN updated_at BIGINT")
+    await db.transaction(async tx=>{
+      await tx.run("INSERT INTO support_entries(ticket_id,sequence_num,created_at,reply_id) SELECT t.ticket_id,1,p.created_at,p.message_id FROM support_tickets t JOIN platform_messages p ON p.message_id=t.reply_id AND p.member_id=t.member_id WHERE t.revision=0 AND NOT EXISTS (SELECT 1 FROM support_entries e WHERE e.ticket_id=t.ticket_id)")
+      await tx.run("UPDATE support_tickets SET updated_at=COALESCE((SELECT e.created_at FROM support_entries e WHERE e.ticket_id=support_tickets.ticket_id AND e.sequence_num=1),created_at),revision=CASE WHEN reply_id IS NULL THEN 0 ELSE 1 END WHERE updated_at IS NULL")
+      // Once a member replies, reply_id is cleared to put the ticket back in the
+      // queue. Historical messages must still be excluded from both inboxes.
+      const destination=tx.driver==="mysql"?"CONCAT('account/support?ticket=',e.ticket_id)":"'account/support?ticket='||e.ticket_id"
+      await tx.run("INSERT INTO message_targets(message_id,section_name,destination) SELECT e.reply_id,'support',"+destination+" FROM support_entries e WHERE e.reply_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM message_targets n WHERE n.message_id=e.reply_id)")
+      await tx.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[43,Date.now()])
+    })
+  }
+  if(latest<44){
+    await migrateWebsiteOutages(db,suffix)
+    await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[44,Date.now()])
   }
 }

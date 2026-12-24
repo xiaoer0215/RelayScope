@@ -1,6 +1,6 @@
 import {Fragment,useState} from "react"
 import {ArrowUpRight,ChevronDown,Database,Layers3,MessagesSquare,Hash,Box} from "lucide-react"
-import {language,localizedBankLabel,tr} from "./i18n"
+import {language,tr} from "./i18n"
 import {models} from "./data"
 import {inferBrand,type PublicPlan} from "./endpoint"
 import {paginate} from "./catalog"
@@ -55,16 +55,11 @@ export function SampleLibrary({library,plans}:{library:ReferenceLibrary,plans:Pu
     ||a.familyName.localeCompare(b.familyName)||a.label.localeCompare(b.label,"en",{numeric:true}))
   const info=paginate(matches,r.num,r.size)
   const maxSamples=Math.max(1,...refs.map(ref=>ref.samples??0))
-  const source=/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(library.source)?
-    library.source.replace(/\/$/,"")+"/tree/"+library.sourceCommit:library.source
   return <section className="reference-library">
     <header>
       <div><h2><Database size={18}/>{tr("数值指纹样本库")}</h2>
         <p>{tr("API 验真和免令牌自测共用这份样本库。参考回答是建立指纹时收集的回复。")}</p>
       </div>
-      <a href={source} target="_blank" rel="noopener noreferrer" className="read-link">
-        <bdi>{localizedBankLabel(library.label)}</bdi><span><code>{library.sourceCommit.slice(0,8)}</code><ArrowUpRight size={14}/></span>
-      </a>
     </header>
     <dl className="library-stats">
       <div><dt><Layers3/>{tr("模型家族")}</dt><dd>{count(families.size)}</dd></div>

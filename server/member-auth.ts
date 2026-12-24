@@ -14,11 +14,13 @@ import {nickname,validateNickname} from "./profiles.ts"
 import {recordChange} from "./repository.ts"
 import {AppError} from "./validation.ts"
 
+// Keep historical handles valid for sign-in while new accounts use the current policy.
 const handle=z.string().trim().normalize("NFKC").regex(/^[a-zA-Z0-9_\-\u4e00-\u9fa5]{3,24}$/)
+const registrationHandle=z.string().regex(/^[a-zA-Z0-9]{7,15}$/,"7～15 位，仅限英文字母或数字。")
 const password=z.string().min(10).max(160)
 const environment=z.string().regex(/^[a-f0-9]{64}$/).optional()
 const policies={policiesAccepted:z.boolean().optional()}
-const registration=z.object({handle,password,nickname:nickname.optional(),environment,...policies}).strict()
+const registration=z.object({handle:registrationHandle,password,nickname:nickname.optional(),environment,...policies}).strict()
 const verifiedRegistration=registration.extend(emailProof.shape)
 const login=z.object({handle:z.union([handle,addressInput]),password,environment,...policies}).strict()
 const reserved=/管理|客服|官方|平台|运营|站长|admin|staff|relay.?scope|official|operator|moderator|support|system|root/i
@@ -50,6 +52,15 @@ export function registerMemberAuth(app:FastifyInstance,db:Database,env:NodeJS.Pr
   registerMemberManagement(app,db,(current,next)=>limited(async()=>{
     if(await verifyPassword(next,current))throw new AppError(400,"新密码与当前密码相同")
     return passwordHash(next)
+  }))
+  app.post("/api/v1/account/oauth/confirm",{...guard,config:rate(5,300000),bodyLimit:1024},async req=>limited(async()=>{
+    const input=z.object({expectedMember:z.uuid(),password}).strict().parse(req.body)
+    const member=await requireMember(db,req)
+    if(input.expectedMember!==member.member_id)throw new AppError(409,"登录账号已切换，请刷新后重试。")
+    if(!await verifyPassword(input.password,member.password_hash))throw new AppError(403,"当前密码不正确")
+    await requireMember(db,req)
+    req.session.memberSignedAt=Date.now()
+    return {ok:true}
   }))
   app.get("/api/v1/account/email",async req=>{
     const member=await requireMember(db,req)

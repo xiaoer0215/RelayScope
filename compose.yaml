@@ -37,6 +37,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${APP_PORT:-18878}:18878"
     environment:
@@ -44,13 +46,16 @@ services:
       SAMPLE_CATALOG: ${SAMPLE_CATALOG:-0}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://127.0.0.1:18878}
       TRUST_PROXY: ${TRUST_PROXY:-0}
-      DB_CLIENT: mysql
+      RS_LOOPBACK_PUBLISH: ${RS_LOOPBACK_PUBLISH:-1}
+      SETUP_ADMIN_IP: ${SETUP_ADMIN_IP:-}
+      DB_CLIENT: ${DB_CLIENT:-mysql}
+      SQLITE_PATH: /app/.runtime/relayscope.db
       MYSQL_SOCKET: /var/run/mysqld/mysqld.sock
       MYSQL_DATABASE: relayscope
       MYSQL_USER: relayscope
       MYSQL_PASSWORD_FILE: /run/secrets/mysql_app
+      REDIS_URL: ${REDIS_URL-redis://redis:6379}
       SESSION_SECRET_FILE: /run/secrets/session_key
-      OPS_SETUP_CODE_FILE: /run/secrets/ops_setup
       SUPPLIER_KEY_FILE: /run/secrets/supplier_key
       COLLECTOR_SECRET_FILE: /run/secrets/collector_key
       COMPANY_KEY_FILE: /run/secrets/company_key
@@ -70,7 +75,6 @@ services:
     secrets:
       - mysql_app
       - session_key
-      - ops_setup
       - supplier_key
       - collector_key
       - company_key
@@ -81,7 +85,24 @@ services:
     volumes:
       - mysql_socket:/var/run/mysqld:ro
       - app_data:/app/.runtime
-    networks: [public]
+    networks: [public, cache]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    read_only: true
+    tmpfs:
+      - /data:noexec,nosuid,size=32m
+    security_opt:
+      - no-new-privileges=true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [cache]
 
   import-directory:
     profiles: [migration]
@@ -119,8 +140,6 @@ secrets:
     file: .secrets/mysql_app
   session_key:
     file: .secrets/session_key
-  ops_setup:
-    file: .secrets/ops_setup
   supplier_key:
     file: .secrets/supplier_key
   visit_key:
@@ -137,6 +156,8 @@ secrets:
     file: .secrets/collector_key
 networks:
   internal:
+    internal: true
+  cache:
     internal: true
   public:
 volumes:

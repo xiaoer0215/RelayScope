@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {createHash} from "node:crypto"
 import {createIdentityEngine,loadIdentityReference} from "../src/identity-engine.ts"
+import {scoreTone,targetTone} from "../src/report-rating.ts"
 import {classifyIdentity,familyOnlyModels,familyRanking,formatWeight,manualNumbers,validateSamples} from "../src/identity-samples.ts"
 import {attributeNumeric} from "../server/fingerprint/math.ts"
 import {runSuite} from "../server/probe/run.ts"
@@ -153,6 +154,16 @@ test("未知家族不能通过自动识别或系列核对，显示权重不可�
   assert.equal(classifyIdentity(group,"claude",new Map([["claude","claude"]])).decision,"unclear")
   assert.deepEqual([0,.000001,.2601,.599999,.6,.899999,.9,.998999,.999,.999999,1].map(formatWeight),
     ["0%","<0.01%","26.01%","<60%","60%","<90%","90%","<99.9%","99.9%",">99.99%","100%"])
+})
+
+test("渠道分与目标权重分别着色，50 和 80 归入下档，缺少样本或参考时不标红",()=>{
+  const n={claimedReferences:["model"],usedSamples:3,targetWeight:.5}
+  assert.deepEqual([0,49,50,51,80,81,100,null].map(scoreTone),["red","red","red","orange","orange","green","green","neutral"])
+  assert.deepEqual([.01,.5,.500001,.5525,.8,.800001,1].map(targetWeight=>targetTone({...n,targetWeight})),["red","red","orange","orange","orange","green","green"])
+  assert.deepEqual([.5,.500001,.8,.800001].map(formatWeight),["50%",">50%","80%",">80%"])
+  assert.equal(targetTone({...n,usedSamples:0}),"neutral")
+  assert.equal(targetTone({...n,claimedReferences:[]}),"neutral")
+  assert.equal(targetTone(),"neutral")
 })
 
 test("自测检查数字数量、重复前缀及规律样本，兼容全角和说明文字",()=>{

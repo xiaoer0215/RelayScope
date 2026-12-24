@@ -1,3 +1,4 @@
+import {useConfirm} from "../ui/confirm"
 import {useEffect,useRef,useState,type FormEvent} from "react"
 import {ArrowLeft,Check,FlaskConical,RefreshCw,ShieldCheck,Square,X} from "lucide-react"
 import {get,messageFor,timestamp} from "../api"
@@ -53,7 +54,8 @@ function CaptureForm({index,state,start,draft,edit}:{index:FingerprintIndex,stat
     if(authorization.current&&event.nativeEvent.target!==authorization.current)authorization.current.checked=false
   }}>
     <fieldset disabled={busy} className="min-w-0">
-      <div className="form-grid">
+      <div className="capture-sections grid grid-cols-1 @min-[951px]/catalog:grid-cols-2">
+      <section className="min-w-0 px-(--capture-pad) py-[17px] col-span-full border-b border-(--stroke)"><h3 className="mb-3.5 text-[14px] font-semibold text-(--ink)">{tr("型号信息")}</h3><div className="form-grid">
         <label>{tr("从型号库填写")}
           <NativeSelect value={data.models.find(item=>item.alias===model)?.id??""} onChange={event=>{
             const item=data.models.find(row=>row.id===event.target.value)
@@ -71,6 +73,8 @@ function CaptureForm({index,state,start,draft,edit}:{index:FingerprintIndex,stat
             const reset=draft.prefilled&&!referenceMatches({id,aliases:[model,...aliases]},[next])
             edit({...(reset?blank:draft),model:next})
           }}/></label>
+      </div></section>
+      <section className="min-w-0 px-(--capture-pad) py-[17px]"><h3 className="mb-3.5 text-[14px] font-semibold text-(--ink)">{tr("探测接入")}</h3><div className="form-grid">
         <label>{tr("接口地址")}<Input name="address" dir="ltr" required maxLength={280} value={address} inputMode="url" spellCheck={false}
           placeholder="https://api.example.com/v1" onChange={e=>{
             if(token.current)token.current.value=""
@@ -84,6 +88,8 @@ function CaptureForm({index,state,start,draft,edit}:{index:FingerprintIndex,stat
         <label className="full">{tr("API 令牌")}
           <Input ref={token} required type="password" autoComplete="new-password" dir="ltr" maxLength={4096} placeholder={tr("仅本次采集使用，不保存令牌。")}/>
         </label>
+      </div></section>
+      <section className="min-w-0 px-(--capture-pad) py-[17px] border-(--stroke) @min-[951px]/catalog:border-s @max-[951px]/catalog:border-t"><h3 className="mb-3.5 text-[14px] font-semibold text-(--ink)">{tr("参考型号")}</h3><div className="form-grid">
         <label>{tr("参考 ID")}<Input name="id" dir="ltr" maxLength={100} value={draft.id} spellCheck={false} placeholder={bareModel(model)}
           onChange={e=>edit({...draft,id:e.target.value})}/></label>
         <label>{tr("展示名称")}<Input name="label" maxLength={120} value={draft.label} placeholder={id}
@@ -94,6 +100,7 @@ function CaptureForm({index,state,start,draft,edit}:{index:FingerprintIndex,stat
         {(collision||limit||changed||replacing)&&<p className="full text-sm text-amber-800" role="status">
           {changed?tr(captureMessages.changed):collision?<>{tr(captureMessages.conflict)} <bdi>{collision.label}</bdi></>:limit?tr(captureMessages.capacity):tr("发布后将替换同 ID 的自采参考。")}
         </p>}
+      </div></section>
       </div>
       <details className="capture-options">
         <summary>{tr("采样参数")}<span><bdi dir="ltr">{train||"—"} + {holdout}</bdi></span></summary>
@@ -108,7 +115,7 @@ function CaptureForm({index,state,start,draft,edit}:{index:FingerprintIndex,stat
           <label>{tr("单次超时（秒）")} · 10–300<Input required name="timeoutSeconds" type="number" min={10} max={300} step={1} defaultValue={90}/></label>
         </div>
       </details>
-      <div className="capture-footer">
+      <div className="capture-footer min-w-0 [&>label]:min-w-0 [&>label]:wrap-anywhere">
         <p className="ops-help">{validBudget?tr("最多 {{count}} 次请求，每次最多输出 16,384 Token。上游可能收费。",{count:+train+holdout}):tr(captureMessages.invalid)}</p>
         <label><input name="authorized" type="checkbox" ref={authorization} required/>{tr("我有权调用该接口并同意承担采样费用。")}</label>
         <Button type="submit" disabled={busy||!!collision||changed||limit||!validBudget}><FlaskConical/>{tr("开始采集")}</Button>
@@ -120,7 +127,7 @@ function CaptureForm({index,state,start,draft,edit}:{index:FingerprintIndex,stat
 function CaptureResult({job,state,finish}:{job:CaptureJob,state:CaptureState,finish:(mode:"publish"|"cancel")=>void}){
   const {busy}=useOps()
   const waiting=job.status==="ready",running=inProgress(job),stale=job.revision!==state.revision
-  return <div className="capture-result" aria-live="polite">
+  return <div className="capture-result min-w-0 [&_bdi]:wrap-anywhere" aria-live="polite">
     <div className="capture-head">
       <strong><bdi>{job.label}</bdi> · {tr(statuses[job.status])}</strong>
       <span dir="ltr">{job.completed} / {job.total}</span>
@@ -148,6 +155,7 @@ function CaptureResult({job,state,finish}:{job:CaptureJob,state:CaptureState,fin
 }
 
 export function CapturePanel({index,update,close,reload}:{index:FingerprintIndex,update:(value:FingerprintIndex)=>void,close:()=>void,reload:()=>Promise<void>}){
+  const confirmAction=useConfirm()
   const {save,busy}=useOps()
   const [state,setState]=useState<CaptureState>()
   const [error,setError]=useState(""),[refresh,read]=useState(0)
@@ -189,23 +197,23 @@ export function CapturePanel({index,update,close,reload}:{index:FingerprintIndex
   async function finish(mode:"cancel"|"publish"){
     if(!job||busy)return
     if(mode==="cancel"){
-      if(!confirm(tr(job.status==="ready"?"丢弃本次验证结果？":"停止采集？已发出的请求仍可能计费。")))return
+      if(!await confirmAction(tr(job.status==="ready"?"丢弃本次验证结果？":"停止采集？已发出的请求仍可能计费。")))return
       const next=await save<CaptureJob>(path+"/cancel",{jobId:job.jobId},tr("已取消"))
       if(next)setState(previous=>previous&&{...previous,job:next})
     }else{
-      if(!confirm(tr("发布 {{id}} 并立即启用新参考库？可在版本列表中回退。",{id:job.id})))return
+      if(!await confirmAction(tr("发布 {{id}} 并立即启用新参考库？可在版本列表中回退。",{id:job.id})))return
       const next=await save<FingerprintIndex>(path+"/publish",{jobId:job.jobId,revision:job.revision},tr("已启用"))
       if(next){update(next);edit(blank)}
     }
     read(n=>n+1)
   }
   async function remove(id:string){
-    if(!state||busy||!confirm(tr("从当前参考库移除 {{id}}？历史版本和报告保持不变。",{id})))return
+    if(!state||busy||!await confirmAction(tr("从当前参考库移除 {{id}}？历史版本和报告保持不变。",{id})))return
     const next=await save<FingerprintIndex>(path+"/remove",{id,revision:state.revision},tr("已移除"))
     if(next)update(next)
     read(n=>n+1)
   }
-  return <div className="fingerprint-library capture-panel" ref={top}>
+  return <div className="catalog-workspace @container/catalog min-w-0 catalog-list fingerprint-library capture-panel" ref={top}>
     <Block title={tr("自主采样")} hint={tr("至少需要 30 份有效训练样本。每 3 份独立样本为一组，所有组均须匹配目标型号。")}
       action={<Button type="button" variant="outline" disabled={busy} onClick={close}><ArrowLeft/>{tr("数值参考库")}</Button>}>
       <div className="capture-version">
@@ -217,9 +225,9 @@ export function CapturePanel({index,update,close,reload}:{index:FingerprintIndex
       {state&&!locked&&<CaptureForm key={formKey} index={index} state={state} draft={draft} edit={edit} start={start}/>}
     </Block>
     {!!state?.items.length&&<Block title={tr("自采参考")} hint={tr("自采 {{count}} 个",{count:state.items.length})+" / 20"}>
-      <Grid items={state.items} headers={[tr("参考型号"),tr("接口协议"),tr("训练样本"),tr("有效数值"),tr("采集时间"),tr("操作")]}
-        render={item=><tr key={item.id}><td><bdi>{item.label}</bdi><small dir="ltr">{item.id}</small></td><td>{tr(protocols[item.protocol].title)}</td>
-          <td>{item.samples}</td><td>{item.numbers}</td><td>{timestamp(item.capturedAt)}</td>
+      <Grid items={state.items} terms={item=>[item.label,item.model,item.id,...item.aliases].join(" ")} placeholder={tr("搜索型号")} headers={[tr("参考型号"),tr("接口协议"),tr("训练样本"),tr("有效数值"),tr("采集时间"),tr("操作")]}
+        render={item=><tr key={item.id}><td><bdi>{item.label}</bdi><small dir="ltr">{item.id}</small></td><td data-label={tr("接口协议")}>{tr(protocols[item.protocol].title)}</td>
+          <td data-label={tr("训练样本")}>{item.samples}</td><td data-label={tr("有效数值")}>{item.numbers}</td><td data-label={tr("采集时间")}>{timestamp(item.capturedAt)}</td>
           <td><div className="bank-toolbar"><Button size="sm" variant="outline" type="button" disabled={busy||locked} onClick={()=>reuse(item)}>{tr("重新采集")}</Button>
           <Button size="sm" variant="destructive" type="button" disabled={busy||locked||state.revision!==index.revision} onClick={()=>remove(item.id)}>{tr("移除")}</Button></div></td>
         </tr>}/>

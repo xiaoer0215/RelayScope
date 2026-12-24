@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import sharp from "sharp"
 import cases from "./fixtures/channel-oracle.json" with {type:"json"}
-import {channelCalculation,composeScore,fingerprintDecision,injectionScore,sectionNames,channelBudget,channelOptions} from "../src/chanshui-score.ts"
+import {channelCalculation,composeScore,fingerprintDecision,sectionNames,channelBudget,channelOptions} from "../src/chanshui-score.ts"
 import {numericChallenges} from "../src/chanshui-prompts.ts"
 import {compatibleNames,modelFamily,strictVision,numericOutputLimit,resolveModelPlan} from "../src/chanshui-family.ts"
 import {checkInjection} from "../server/probe/injection.ts"
@@ -134,19 +134,18 @@ test("与 Chanshui 329cd9b1 的 Go Compose 逐项核对覆盖、权重和整数�
   for(const tc of cases){
     const parts=tc.input.map(([key,points,maxPoints,known,applicable,weight])=>({
       key,name:sectionNames[key],points,maxPoints,known,applicable,weight:key==="vision"&&maxPoints===1?weight:undefined}))
-    const {score,items}=composeScore(parts)
+    const {score,items}=composeScore(parts,"legacy")
     assert.equal(score,tc.score)
     assert.deepEqual(items.map(p=>[p.max,p.points]),tc.expected)
     assert.equal(items.reduce((n,p)=>n+p.max,0),100)
   }
 })
-test("候选权重仅影响指纹归因，分数无固定封顶，确认阈值及注入扣分边界与掺水一致",()=>{
+test("候选权重独立于渠道分数，额外输入仅作观察，不影响判定或有效证据覆盖率",()=>{
   assert.deepEqual(fingerprintDecision(2,1,true),{match:false,conflict:false,suspicious:false,points:0})
   assert.deepEqual(fingerprintDecision(3,.6,true),{match:true,conflict:false,suspicious:false,points:10})
   assert.deepEqual(fingerprintDecision(3,.998999,false),{match:false,conflict:false,suspicious:true,points:10})
   assert.deepEqual(fingerprintDecision(3,.999,false),{match:false,conflict:true,suspicious:false,points:0})
   assert.deepEqual(fingerprintDecision(3,1,true,false),{match:false,conflict:false,suspicious:false,points:0})
-  assert.deepEqual([0,49,50,1000,1001,3000,3001,6000,6001,10000,10001].map(injectionScore),[10,10,8,8,6,6,4,4,2,2,0])
   const e={...base("responses"),numeric:{claimedReferences:["gpt-6"],candidates:[{id:"gpt-6",claimed:true,family:"gpt",weight:.52}],usedSamples:3,topWeight:.52,reason:"候选接近"},
     toolCheck:{state:"passed",requests:2},injection:{state:"measured",tokens:0},vision:{strict:true,recognized:true,score:100}}
   const evaluateNow=()=>evaluate(e,{alias:e.requested},e.protocol)
@@ -154,17 +153,21 @@ test("候选权重仅影响指纹归因，分数无固定封顶，确认阈值�
   assert.equal(evaluateNow().verdict,"insufficient")
   e.numeric.topWeight=.97
   assert.equal(evaluateNow().verdict,"consistent")
-  e.injection={state:"unstable"}
-  assert.equal(evaluateNow().items.some(x=>x.key==="injection"),false)
-  assert.equal(evaluateNow().score,100)
-  e.injection={state:"failed"}
-  assert.deepEqual(evaluateNow().skippedSections,["注入大小"])
-  assert.equal(evaluateNow().score,100)
-  assert.ok(evaluateNow().evidenceCoverage<100)
-  e.injection={state:"measured",tokens:70}
-  assert.equal(evaluateNow().items.find(x=>x.key==="injection").rawPoints,8)
+  const before=evaluateNow()
+  assert.deepEqual(before.items.map(row=>row.key),["fingerprint","vision","tools"])
+  assert.equal(before.evidenceCoverage,100)
+  for(const measurement of [undefined,{state:"unstable"},{state:"failed"},{state:"measured",tokens:3497},{state:"measured",tokens:10001}]){
+    e.injection=measurement
+    assert.deepEqual(evaluateNow(),before)
+  }
+  const observation={...base("openai"),taskOK:[],injection:{state:"measured",tokens:0}}
+  assert.equal(evaluate(observation,{alias:observation.requested},observation.protocol).score,null)
+  observation.taskOK=[true,false]
+  const ability=evaluate(observation,{alias:observation.requested},observation.protocol)
+  assert.equal(ability.abilityOnly,true)
+  assert.equal(ability.score,50)
 })
-test("RS-ID 3.4 按证据分配权重，传输中断和真实失败分别处理",()=>{
+test("RS-ID 3.5 按证据分配权重，传输中断和真实失败分别处理",()=>{
   const e={...base("responses"),numeric:{claimedReferences:["gpt-6"],usedSamples:2,topWeight:1,
     candidates:[{id:"gpt-6",family:"gpt",claimed:true,weight:1}],reason:"有效样本不足"},
     toolCheck:{state:"incomplete",requests:2},web:{known:false,passed:false,requests:1},
@@ -175,21 +178,21 @@ test("RS-ID 3.4 按证据分配权重，传输中断和真实失败分别处理"
   assert.equal(missing.evidenceCoverage,0)
   assert.equal(missing.verdict,"insufficient")
   assert.deepEqual(missing.items,[])
-  assert.deepEqual(missing.skippedSections,["数值指纹","注入大小","工具调用","识图能力","联网检测"])
+  assert.deepEqual(missing.skippedSections,["数值指纹","工具调用","识图能力","联网检测"])
   e.toolCheck.state="unavailable"
   e.numeric.usedSamples=3
   const valid=assess()
   assert.equal(valid.score,100)
-  assert.equal(valid.evidenceCoverage,44)
+  assert.equal(valid.evidenceCoverage,52)
   assert.equal(valid.verdict,"consistent")
   assert.deepEqual(channelCalculation(valid).items.map(row=>row.key),["fingerprint"])
   e.toolCheck.state="invalid"
   assert.equal(assess().score,78)
   e.toolCheck.state="passed"
-  e.injection={state:"measured",tokens:4226}
+  e.injection={state:"measured",tokens:3497}
   const actual=assess()
-  assert.equal(actual.score,86)
-  assert.deepEqual(actual.items.map(row=>[row.key,row.points,row.max]),[["fingerprint",61,61],["injection",8,22],["tools",17,17]])
+  assert.equal(actual.score,100)
+  assert.deepEqual(actual.items.map(row=>[row.key,row.points,row.max]),[["fingerprint",78,78],["tools",22,22]])
   e.numeric.replay=["fp_cyclic_wrap","fp_block_rotation_replay"]
   e.injection={state:"failed",issue:"usage"}
   assert.equal(assess().verdict,"review")
@@ -325,7 +328,7 @@ test("注入拟合、阈值、异常、请求预算和中止均保留准确用�
   const unstable=base("google")
   await checkInjection(async()=>({complete:true,usage:{inputTokens:1}}),"gemini",signal,unstable,progress)
   assert.equal(unstable.injection.state,"unstable")
-  const noUsage=base("openai")
+  const noUsage={...base("openai"),taskOK:[]}
   await assert.rejects(checkInjection(async()=>{throw new ProbeFailure(429,"限流")},"qwen",signal,noUsage,progress),error=>error.code===429)
   const step=await checkInjection(async()=>({complete:true,usage:{outputTokens:12}}),"qwen",signal,noUsage,progress)
   assert.equal(noUsage.injection.state,"failed")
@@ -335,7 +338,7 @@ test("注入拟合、阈值、异常、请求预算和中止均保留准确用�
   const failure=evaluate(noUsage,{alias:noUsage.requested},noUsage.protocol)
   assert.equal(failure.score,null)
   assert.deepEqual(failure.items,[])
-  assert.deepEqual(failure.skippedSections,["注入大小"])
+  assert.deepEqual(failure.skippedSections,[])
   assert.equal(noUsage.requestCount,4)
   const claude=base("anthropic")
   await checkInjection(async(prompt,options)=>{

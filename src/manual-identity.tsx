@@ -2,9 +2,9 @@ import {ManualLab} from "./manual-lab"
 import {BrainCircuit} from "lucide-react"
 import {replayLabels} from "./chanshui-replay"
 import {useEffect,useMemo,useRef,useState} from "react"
-import {ArrowRight,Check,ChevronDown,Languages,Layers3,ScanSearch,Target,CircleCheck,CircleAlert,CircleDashed,Ellipsis,Fingerprint,Info,LoaderCircle,LockKeyhole,RotateCw,ScanLine,Trash2} from "lucide-react"
-import {tr,localizedBankLabel} from "./i18n"
-import {Link,useApp} from "./state"
+import {Check,ChevronDown,Languages,Layers3,ScanSearch,Target,CircleCheck,CircleAlert,CircleDashed,Ellipsis,Fingerprint,Info,LoaderCircle,RotateCw,ScanLine,Trash2} from "lucide-react"
+import {tr} from "./i18n"
+import {useApp} from "./state"
 import {Button} from "./ui/button"
 import {Card,CardContent,CardHeader,CardTitle} from "./ui/card"
 import {NativeSelect} from "./ui/native-select"
@@ -132,7 +132,6 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
         {selected.map((row,i)=><div key={row.index} className="individual-vote"><span>{tr("样本 {{index}}",{index:row.index+1})}</span>
           <bdi>{display(rank.individual[i])||tr("无法区分")}</bdi></div>)}
         <p><Info size={14}/>{tr(target?"至少 3 组有效回复。其他候选权重达到 99.9% 或检测到回放特征时，指纹项计零分。满分不证明型号。":"自动识别只显示候选权重，选定目标后可核对指纹。")}</p>
-        <a href={/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(index.source)?index.source.replace(/\/$/,"")+"/tree/"+rank.version:index.source} target="_blank" rel="noopener noreferrer">{index.label} · {rank.version.slice(0,8)} <ArrowRight size={13}/></a>
       </section>
     </div>
     {raw.used>=3&&(raw.candidates[0]?.weight??1)<.6&&!raw.replay?.length&&<ManualBehavior family={raw.winningFamily}/>}
@@ -212,9 +211,6 @@ export function ManualIdentity(){
         </NativeSelect>
       </label>}
       <span className="manual-language" aria-label={tr("提示词语言")}><Languages size={17}/>{tr("多语言混合")}</span>
-      <div><span><LockKeyhole size={14}/>{tr("本机计算，回复不上传")}</span><small className="manual-engine" dir="auto">{localizedBankLabel(index.label)}</small>
-        <Link className="read-link" to="verify?tab=library&bank=manual">{tr("{{count}} 个型号",{count:index.models.length})}<ArrowRight size={14}/></Link>
-      </div>
     </div>
     {coverage&&<p className="manual-family-coverage" role="status">{coverage}</p>}
     <div className="sample-grid grid grid-cols-1 gap-4 min-[930px]:grid-cols-3">

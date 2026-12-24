@@ -15,7 +15,8 @@ export type Claim={id:string,service:string,applicant:string,domain:string,stage
 export type Offer={
   id:string,service:string,kind:"voucher"|"trial"|"credit",title:string,details:string,total:number,remaining:number,
   stage:"pending"|"approved"|"rejected"|"revoked",createdAt:number,group?:string,model?:string,amount?:number,
-  delivery?:"voucher",calls?:number,callsLeft?:number,expiresAt?:number,note?:string,used?:boolean
+  delivery?:"voucher",calls?:number,callsLeft?:number,expiresAt?:number,note?:string,used?:boolean,
+  claimPolicy?:"once"|"monthly",claimable?:boolean,claimId?:string,claimedAt?:number
 }
 export type Listing={id:string,service:string|null,name:string,domain:string,stage:"pending"|"approved"|"rejected",note:string,createdAt:number}
 export type SavedProvider={service:string,domain:string,savedAt:number}
@@ -26,17 +27,19 @@ export type Engagement={dishonest?:boolean,heat:number,details:number,outbound:n
 export type DirectoryStats=Record<string,Engagement>
 export type SiteNotice={text:string,publishedAt?:number}
 export type DeclaredModels={name:string,aliases:string[]}
+export type ModelReadStatus="available"|"disabled"|"denied"|"unavailable"|"empty"|"oversized"
 export type Detection={
   name:string,domain:string,summary:string,platform:"New API"|"Sub2API"|"未识别",access:string,logoId?:string,
   rechargeRatio?:number,paymentMethods?:import("./commerce.ts").Commerce["methods"],checkedAt?:number,
   groups:GroupRecord[],unmatched:string[],info:string[],announcements?:string[],announcementTimes?:(number|null)[],
   previewId?:string,accountRead?:{
-    at:number,groups:number,rates:number,modelSource?:"available"|"disabled"|"denied"|"unavailable",
-    unlinked?:{name:string,ratio:number|null,models:string[],reason?:"models-unavailable"|"models-unmatched"|"protocol-unavailable"}[]
+    at:number,groups:number,rates:number,modelSource?:ModelReadStatus,
+    sources?:{plaza:ModelReadStatus,channels?:ModelReadStatus},
+    unlinked?:{name:string,ratio:number|null,models:string[],protocol?:GroupRecord["protocol"],reason?:"models-unavailable"|"models-unmatched"|"protocol-unavailable"}[]
   }
 }
 export type VerifiedSubmission={id:string,info:Detection}
 export const emptyEngagement:Engagement={heat:0,details:0,outbound:0,rating:null,reviews:0}
 export const money=(v:number)=>"¥"+(v/100).toFixed(2)
 export const stageNames={pending:"待审核",approved:"已通过",rejected:"未通过",revoked:"已撤销",proof:"待验证",paid:"已到账",cancelled:"已取消"}
-export const offerTypes={voucher:"免费卡密",trial:"在线试用",credit:"免费额度"}
+export const offerTypes={voucher:"额度卡密",trial:"在线试用",credit:"额度卡密"}

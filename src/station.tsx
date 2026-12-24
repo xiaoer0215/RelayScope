@@ -7,20 +7,22 @@ import {paginate,pageSteps} from "./catalog"
 import {ServiceNotices} from "./service-notices"
 import {tr} from "./i18n"
 import {useEffect,useRef,useState} from "react"
-import {Activity,Layers3,Fingerprint,ClipboardList,Plug,MessagesSquare,ShieldCheck,ArrowDown,ArrowRight,ArrowUp,ArrowUpRight,BookOpen,Check,ChevronLeft,ChevronRight,CircleHelp,Clock3,Globe2,Info,Mail,UserRound} from "lucide-react"
+import {Activity,Layers3,Fingerprint,ClipboardList,Plug,MessagesSquare,ShieldCheck,ArrowDown,ArrowRight,ArrowUp,ArrowUpRight,BookOpen,Check,ChevronLeft,ChevronRight,CircleHelp,Clock3,Info,Mail,UserRound} from "lucide-react"
 import {Evidence,useHistory,useSiteApiOverview,StatusDot} from "./monitor"
 import {Performance,type FocusedService} from "./performance"
 import {ServiceReviews} from "./reviews"
 import {ListingContent} from "./listing"
+import {useWebsitePaused} from "./web-status"
 import {RelatedProviders} from "./related"
-import {OfferList} from "./benefits"
+import {OfferList,StationOfferLink} from "./benefits"
 import {DishonestMark,Heat,Official,StarsSummary,ProviderBadge} from "./community-context"
 import {stampLabel} from "./api"
-import {mode} from "./config"
+import {mode,settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {IdentityPanel} from "./verify"
 import {address,apiRoot,groupModel,planCount,publishedGroup,publishedGroups,protocols,ratioText,requestPath,type Group,type Model,type Provider} from "./data"
 import {newestModels,planModels} from "./market-prices"
-import {overviewFor,percent,periods,snapshot,type Target} from "./health"
+import {defaultPeriod,overviewFor,percent,periods,snapshot,type Target} from "./health"
 import {Link,siteSections,useApp,type SiteSection} from "./state"
 import {ModelIcon,SiteMark} from "./visuals"
 import {CopyButton,StarButton} from "./shared"
@@ -67,7 +69,7 @@ function SectionLinks({p,jump}:{p:Provider,jump:Jump}){
   </nav>
 }
 
-function Identity({p,jump,tested}:{p:Provider,jump:Jump,tested:boolean}){
+function Identity({p,jump,tested,offerCount}:{p:Provider,jump:Jump,tested:boolean,offerCount:number}){
   const [expanded,show]=useState(false)
   const [longIntro,setLongIntro]=useState(false)
   const intro=useRef<HTMLParagraphElement>(null)
@@ -81,7 +83,9 @@ function Identity({p,jump,tested}:{p:Provider,jump:Jump,tested:boolean}){
     return ()=>resize.disconnect()
   },[expanded,p.intro])
   return <header className="wrap identity">
-    <nav className="crumbs" aria-label={tr("当前位置")}><Link to="">{tr("首页")}</Link><ChevronRight/><Link to="providers">{tr("服务商库")}</Link><ChevronRight/><span aria-current="page">{p.name}</span></nav>
+    <nav className="crumbs" aria-label={tr("当前位置")}><Link to="">{tr("首页")}</Link>
+      {!isPageHidden("providers",settings.branding.hiddenPages)&&<><ChevronRight/><Link to="providers">{tr("服务商库")}</Link></>}
+      <ChevronRight/><span aria-current="page">{p.name}</span></nav>
     <div className="identity-main">
       <SiteMark p={p} size={54}/>
       <div className="identity-name">
@@ -91,7 +95,6 @@ function Identity({p,jump,tested}:{p:Provider,jump:Jump,tested:boolean}){
         </div>
         <ServiceNotices key={p.id} site={p}/>
         <div className="identity-meta identity-facts">
-          <span className="identity-domain"><Globe2/>{p.simulated?tr("样例资料 · 官网未配置"):<bdi>{p.domain}</bdi>}</span>
           <Heat p={p} label/><button type="button" className="identity-reviews" aria-label={tr("用户评价")} onClick={()=>jump("reviews")}><StarsSummary p={p} label/></button>
           {!p.listing&&p.registration?.trim()&&p.registration.trim()!=="请查看官网"&&<span className="identity-registration"><Mail/>{tr(p.registration)}</span>}
           {!p.verifiedOwner&&<span className="submission-origin"><UserRound aria-label={tr("游客提交标识")}/>{tr("游客提交")}</span>}
@@ -99,7 +102,7 @@ function Identity({p,jump,tested}:{p:Provider,jump:Jump,tested:boolean}){
           <span className="identity-updated">{tr("资料更新于")} {p.updated}</span>
         </div>
       </div>
-      <div className="identity-actions"><StarButton p={p} label/><CopyButton text={location.href} label={tr("复制链接")}/>
+      <div className="identity-actions"><StationOfferLink count={offerCount}/><StarButton p={p} label/><CopyButton text={location.href} label={tr("复制链接")}/>
         <Official p={p} primary>{tr("官网")}</Official>
       </div>
     </div>
@@ -111,7 +114,7 @@ function Identity({p,jump,tested}:{p:Provider,jump:Jump,tested:boolean}){
   </header>
 }
 
-function GroupLine({p,routes,group,model,active,choose,inspect}:{p:Provider,routes:Group[],group:Group,model:Model,active:boolean,choose:SelectGroup,inspect:()=>void}){
+function GroupLine({p,routes,group,model,active,paused,choose,inspect}:{p:Provider,routes:Group[],group:Group,model:Model,active:boolean,paused:boolean,choose:SelectGroup,inspect:()=>void}){
   const {r}=useApp()
   const [opened,open]=useState(false)
   const expanded=active&&opened
@@ -119,7 +122,7 @@ function GroupLine({p,routes,group,model,active,choose,inspect}:{p:Provider,rout
     open(!expanded)
     if(!active)choose(group,model)
   }
-  const h=overviewFor(p,group,"api",r.period,model)
+  const h=overviewFor(p,group,"api",r.fixedPeriod?r.period:defaultPeriod.api,model)
   const name=routes[0].name
   const offers=planModels(routes)
   const models=offers.map(offer=>offer.model)
@@ -139,9 +142,14 @@ function GroupLine({p,routes,group,model,active,choose,inspect}:{p:Provider,rout
         <span><StatusDot status={h.latest.status}/>{percent(h.uptime)}</span>
         <small>{model.name}</small>
       </button>
-      <button className="plan-setup" onClick={()=>choose(group,model,"access")} aria-label={tr("查看 ")+name+tr(" 接入说明")}>{tr("接入")}<ArrowDown size={13}/></button>
+      <button className="plan-setup disabled:cursor-not-allowed disabled:text-[var(--soft)]!" disabled={paused}
+        title={paused?tr("官网连续异常，暂不可接入"):undefined} onClick={()=>choose(group,model,"access")}
+        aria-label={paused?name+" · "+tr("暂停接入"):tr("查看 ")+name+tr(" 接入说明")}>
+        {paused?tr("暂停"):tr("接入")}{!paused&&<ArrowDown size={13}/>}
+      </button>
     </div>
     {expanded&&<div className="plan-choices">
+      <span className="plan-mobile-protocol">{tr("接口协议")} · {[...new Set(routes.map(route=>tr(protocols[route.protocol].title)))].join(" / ")}</span>
       <span>{tr("选择型号")}</span>
       {newestModels(offers,offer=>offer.model).map(({model:m,group:route})=><button key={m.id} aria-pressed={model===m}
         title={tr(protocols[route.protocol].title)} onClick={()=>choose(route,m)}>
@@ -153,6 +161,7 @@ function GroupLine({p,routes,group,model,active,choose,inspect}:{p:Provider,rout
 
 function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
   const {r,patch}=useApp()
+  const paused=useWebsitePaused(p)
   const table=useRef<HTMLDivElement>(null)
   const pageSize=8
   const plans=publishedGroups(p.groups)
@@ -170,7 +179,7 @@ function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
   return <section id="groups" className="plan-block" tabIndex={-1}>
     <header className="station-heading">
       <div><h2>{tr("分组与倍率")}</h2><span>{tr("{{groups}} 个分组 · {{models}} 款模型",{groups:planCount(p),models:p.models.length})}</span></div>
-      <Link to="guide/ratio" className="read-link"><CircleHelp size={14}/>{tr("倍率说明")}</Link>
+      <Link newTab to="guide/ratio" className="read-link"><CircleHelp size={14}/>{tr("倍率说明")}</Link>
     </header>
     <PriceControls/>
     <GroupQuote model={model} group={{...g,name:selected[0].name,models:options.map(o=>o.model)}}
@@ -178,12 +187,12 @@ function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
     <div className="plan-table" ref={table} tabIndex={-1}>
       <div className="plan-row plan-header">
         <span>{tr("分组 / 用途")}</span><span>{tr("分组倍率")}</span><span>{tr("支持模型")}</span><span>{tr("接口协议")}</span>
-        <span>{tr("对比官方价")}</span><span>{tr("近")} {tr(periods[r.period])}{tr("可用率")}</span><span/>
+        <span>{tr("对比官方价")}</span><span>{tr("近")} {tr(periods[r.fixedPeriod?r.period:defaultPeriod.api])}{tr("可用率")}</span><span/>
       </div>
       {info.rows.map(routes=>{
         const group=routes===selected?g:routes.find(route=>route.models.includes(model))??routes[0]
         const local=groupModel(group,model.id)
-        return <GroupLine key={routes[0].id} p={p} routes={routes} group={group} active={g===group} model={local} choose={choose} inspect={()=>choose(group,local,"checks")}/>
+        return <GroupLine key={routes[0].id} p={p} routes={routes} group={group} active={g===group} paused={paused} model={local} choose={choose} inspect={()=>choose(group,local,"checks")}/>
       })}
     </div>
     {info.pages>1&&<div className="group-pages">
@@ -200,6 +209,7 @@ function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
 }
 
 function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
+  const paused=useWebsitePaused(p)
   const protocol=protocols[g.protocol]
   const routes=publishedGroups(p.groups).find(rows=>rows.includes(g))!
   const planName=routes[0].name
@@ -210,9 +220,9 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
   return <section className="onboarding" id="access" tabIndex={-1}>
     <header className="station-heading">
       <div><h2>{tr("接入说明")}</h2><span>{planName} · {tr(ratioText(g.ratio))}</span></div>
-      <Link className="read-link" to={"guide/"+g.protocol}><BookOpen size={15}/>{protocol.tool} {tr("指南")}<ArrowUpRight size={14}/></Link>
+      <Link newTab className="read-link" to={"guide/"+g.protocol}><BookOpen size={15}/>{protocol.tool} {tr("指南")}<ArrowUpRight size={14}/></Link>
     </header>
-    <div className="setup-box">
+    {paused?<p className="plan-hint"><Info size={14}/>{tr("官网已连续至少 24 小时未通过在线检测，暂时无法接入或发起验真。检测恢复后将自动开放。")}</p>:<div className="setup-box">
       <div className="connection-info">
         <h3><ModelIcon model={model} size={19}/>{model.name}<span>{protocol.title}</span></h3>
         <p>{tr("在客户端选择")} {protocol.title} {tr("协议，使用「")}{planName}{tr("」对应的密钥。客户端自动拼接路径时只填写 Base URL。")}</p>
@@ -223,23 +233,26 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
         <div>{offers.map(({model:m,group})=><button key={m.id} aria-pressed={m===model} onClick={()=>choose(group,m,"access")}>
           <ModelIcon model={m} size={15}/>{m.name}{m===model&&<Check size={13}/>}</button>)}</div>
       </div>
-    </div>
+    </div>}
   </section>
 }
 
 export function Station({p}:{p:Provider}){
   const {r,patch,go}=useApp()
+  const [offers,setOffers]=useState<{service:string,count:number}>()
+  const showOffers=!isPageHidden("offers",settings.branding.hiddenPages)
+  const showProviders=!isPageHidden("providers",settings.branding.hiddenPages)
   const raw=p.groups.find(group=>group.id===r.group)
   const g=publishedGroup(p,r.group,r.probe)
   const model=g?groupModel(g,r.probe||raw?.models[0]?.id):undefined
   useEffect(()=>{
     if(raw&&g&&model&&raw.id!==g.id&&r.section!=="checks")patch({group:g.id,probe:model.id})
   },[raw,g,model,r.section,patch])
-  const api=useSiteApiOverview(p,r.period)
+  const api=useSiteApiOverview(p,r.fixedPeriod?r.period:defaultPeriod.api)
   const measured=r.section==="checks"&&raw&&(!r.probe||raw.models.some(m=>m.id===r.probe))?raw:g
   const measuredModel=measured?groupModel(measured,r.probe||model?.id):undefined
-  const selectedApi=useHistory(p,measured,"api",r.period,measuredModel)
-  const web=useHistory(p,p.groups[0],"web",r.period)
+  const selectedApi=useHistory(p,measured,"api",api.period,measuredModel)
+  const web=useHistory(p,p.groups[0],"web",r.fixedPeriod?r.period:defaultPeriod.web)
   const details=g&&model?{p,g,model}:null
   const focus=(id:SiteSection)=>requestAnimationFrame(()=>{
     const section=document.getElementById(id)
@@ -259,7 +272,7 @@ export function Station({p}:{p:Provider}){
     if(section)focus(section)
   }
   return <SitePricing key={p.id} site={p}><div className="station">
-    <Identity p={p} jump={jump} tested={!!details&&mode==="live"&&!p.simulated&&api.successful>0}/>
+    <Identity p={p} jump={jump} offerCount={showOffers&&offers?.service===p.id?offers.count:0} tested={!!details&&mode==="live"&&!p.simulated&&api.successful>0}/>
     <div className="station-body">
     <SectionLinks p={p} jump={jump}/>
     <div className="wrap station-content">
@@ -269,16 +282,16 @@ export function Station({p}:{p:Provider}){
       <Evidence p={p} g={measured} model={measuredModel!} h={r.target==="web"?web:r.group||r.probe?selectedApi:api}/>
       <Access {...details} choose={choose}/></>:<ListingContent p={p} web={web}/>}
       <PelicanGallery key={"pelican-"+p.id} service={p.id}/>
-      <OfferList service={p.id}/>
+      {showOffers&&<OfferList service={p.id} onAvailable={setOffers}/>}
       <SharedReports key={"shared-"+p.id} service={p.id}/>
       <ServiceReviews key={p.id} p={p}/>
       <RelatedProviders p={p} model={model}/>
       <div className="station-end">
         <Button variant="outline" onClick={()=>{
           if(history.state?.previous)history.back()
-          else go("#/providers")
-        }}>{history.state?.previous?tr("返回上一页"):tr("返回服务商库")}</Button>
-        <Link to="about">{tr("评测方法与资料来源")}<ArrowRight size={14}/></Link>
+          else go(showProviders?"#/providers":"#/")
+        }}>{history.state?.previous?tr("返回上一页"):showProviders?tr("返回服务商库"):tr("返回首页")}</Button>
+        <Link newTab to="about">{tr("评测方法与资料来源")}<ArrowRight size={14}/></Link>
       </div>
     </div>
     </div>

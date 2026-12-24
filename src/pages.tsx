@@ -74,7 +74,7 @@ export function ModelPage({model}:{model:Model}){
       <div className="model-provider" key={p.id}>
         <Link className="provider-name" to={sitePath(p,groups[0],model)}><SiteMark p={p}/>{p.name}</Link>
         <div className="group-links">{!groups.length&&<span>{tr("已收录型号 · 接入分组待确认")}</span>}{groups.map(g=><Link key={g.id} to={sitePath(p,g,model)}>{g.name}<span>{protocols[g.protocol].name}</span></Link>)}</div>
-        {groups.length?<Link className="read-link" aria-label={tr("查看 ")+p.name+" "+groups[0].name+" "+model.name+tr(" 调用记录")} to={monitorPath(p,groups[0],"api","day",-1,model)}>
+        {groups.length?<Link className="read-link" aria-label={tr("查看 ")+p.name+" "+groups[0].name+" "+model.name+tr(" 调用记录")} to={monitorPath(p,groups[0],"api",undefined,-1,model)}>
           <StatusDot status={latestFor(p,groups[0],"api",model).status}/><ChevronRight size={15}/>
         </Link>:<Link className="read-link" to={"site/"+p.id}>{tr("查看资料")}<ChevronRight size={15}/></Link>}
       </div>)}</div>

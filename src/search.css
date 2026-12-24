@@ -9,7 +9,6 @@
 .search-band p{color:#616977;font-size:14px;line-height:1.65;margin-top:7px}
 .search-band .main-search{margin:20px auto 0;width:min(57vw,628px);height:51px;border-radius:7px;padding:4px 4px 4px 16px;background:#fff;box-shadow:0 4px 15px #a64c1d08,0 1px 3px #a64c1d08;border:1px solid #ebd6c8;gap:10px}
 .search-band .main-search input{font-size:14px}
-.search-band .main-search:focus-within{border-color:#ec8e63;box-shadow:0 0 0 3px #f3936222}
 .search-band .main-search [data-slot=button]{height:100%;width:78px;border-radius:5px;font-size:14px;letter-spacing:.3px}
 .search-band .hot{justify-content:center;margin-top:14px;gap:19px;color:var(--muted-text);font-size:12px}
 .search-band .hot button{font-size:12px;gap:6px}

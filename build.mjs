@@ -42,7 +42,7 @@ const js=bundle.outputFiles[0].text
 const input=Object.keys(bundle.metafile.inputs).filter(p=>p.startsWith("src/")&&p.endsWith(".tsx"))
 const scanner=new Scanner({sources:[]})
 const candidates=scanner.scanFiles(input.map(path=>({content:read(path),extension:"tsx"})))
-const cssSource=["styles","pages","monitor","responsive","discovery","search","station","product","product-mobile","test-lab","ops","community","member","workbench","international","directory-ui","verification-ui","reference-library","manual-identity","commerce","report-layout","audit","behavior-report","profiles","governance","rulebook","sign-in","merchant-probe"].map(n=>read("src/"+n+".css")).join("\n")
+const cssSource=["styles","pages","monitor","responsive","discovery","search","station","product","product-mobile","test-lab","ops","community","member","workbench","international","directory-ui","verification-ui","reference-library","manual-identity","commerce","report-layout","audit","behavior-report","profiles","governance","rulebook","sign-in","merchant-probe","install","workspace","personal-workspace","owner-workspace","catalog-workspace","admin-workspace","account-records","field-help","support","controls"].map(n=>read("src/"+n+".css")).join("\n")
 const compiler=await compile('@import "tailwindcss" source(none);\n'+cssSource,{base:root,onDependency(){}})
 const font=uri("node_modules/@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2","font/woff2")
 const styles=compiler.build(candidates).replace("PUBLIC_SANS_FILE",font)

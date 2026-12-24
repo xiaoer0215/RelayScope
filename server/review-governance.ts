@@ -6,13 +6,13 @@ import type {ReviewAction,ReviewFlag,RiskItem} from "../src/access.ts"
 import {actionLabels} from "../src/access.ts"
 import {operator,rate} from "./auth.ts"
 import {profileCards,reviewCard,topicsFromProfile} from "./profiles.ts"
-import {requireMember} from "./members.ts"
+import {requireMember,requireOwner} from "./members.ts"
 import {notifyMember} from "./notifications.ts"
 import {recordChange} from "./repository.ts"
 import {recordRating} from "./heat.ts"
 import {safeContent,visibleText} from "./text.ts"
 import {hasReviewContent,replyContentMessage} from "../src/review-policy.ts"
-import {AppError} from "./validation.ts"
+import {AppError,serviceId} from "./validation.ts"
 
 const reference=z.object({review:z.uuid(),version:z.number().int().positive()}).strict()
 const action=z.enum(["normal","reduced","excluded"])
@@ -52,9 +52,12 @@ export function registerReviewGovernance(app:FastifyInstance,db:Database){
     return reply.type("image/webp").send(Buffer.from(row.encoded,"base64"))
   })
 
-  for(const scope of ["ops","account"]){
-    app.post("/api/v1/"+scope+"/review-reply",guard,async req=>{
-      const {review,version,body,expectedMember,parent}=reference.extend({parent:z.uuid().optional(),body:visibleText(800),expectedMember:z.uuid().optional()}).parse(req.body)
+  for(const scope of ["ops","account","owner"]){
+    const path=scope==="owner"?"account/site-reply":scope+"/review-reply"
+    const replyInput=reference.extend({parent:z.uuid().optional(),body:visibleText(800),expectedMember:z.uuid().optional(),...(scope==="owner"?{service:serviceId}:{})})
+    app.post("/api/v1/"+path,guard,async req=>{
+      const input=replyInput.parse(req.body)
+      const {review,version,body,expectedMember,parent}=input
       safeContent(body,true)
       if(!hasReviewContent(body,"reply"))throw new AppError(400,replyContentMessage)
       const official=scope==="ops"
@@ -63,6 +66,11 @@ export function registerReviewGovernance(app:FastifyInstance,db:Database){
         const member=official?req.session.operatorMember??null:(await requireMember(tx,req,expectedMember)).member_id
         const target=await reviewTarget(tx,review,version)
         if(official)checkReviewer(req,target)
+        if(scope==="owner"){
+          const service=String((input as {service:string}).service)
+          if(service!==target.service)throw new AppError(403,"需要通过该站点的归属审核")
+          await requireOwner(tx,member!,target.service)
+        }
         let recipient:string|null=target.member
         if(parent){
           const [original]=await tx.rows<{member_id:string|null}>("SELECT member_id FROM review_replies WHERE reply_id=? AND review_id=?",[parent,review])
@@ -93,15 +101,27 @@ export function registerReviewGovernance(app:FastifyInstance,db:Database){
   }
 
   app.post("/api/v1/account/review-flags",guard,async req=>{
-    const {review,version,reason,expectedMember}=reference.extend({reason:visibleText(480),expectedMember:z.uuid().optional()}).parse(req.body)
+    const {review,version,reply,reason,expectedMember}=reference.extend({reply:z.uuid().optional(),reason:visibleText(480),expectedMember:z.uuid().optional()}).parse(req.body)
     safeContent(reason)
     return db.transaction(async tx=>{
       const user=await requireMember(tx,req,expectedMember)
       const target=await reviewTarget(tx,review,version)
+      const id=randomUUID()
+      if(reply){
+        const [original]=await tx.rows<{member_id:string|null}>(
+          "SELECT r.member_id FROM review_replies r LEFT JOIN members m ON m.member_id=r.member_id "+
+          "WHERE r.reply_id=? AND r.review_id=? AND (r.is_official=1 OR m.enabled=1)"+lock,[reply,review])
+        if(!original)throw new AppError(409,"找不到所回复的内容，请刷新后重试。")
+        if(original.member_id===user.member_id)throw new AppError(403,"不能举报自己的回复。")
+        if((await tx.rows("SELECT 1 FROM review_reply_flags WHERE reply_id=? AND member_id=?"+lock,[reply,user.member_id])).length)
+          throw new AppError(409,"你已举报过这条回复。")
+        await tx.run("INSERT INTO review_reply_flags(flag_id,reply_id,member_id,reason,stage,created_at,note) VALUES(?,?,?,?,'open',?,'')",
+          [id,reply,user.member_id,reason,Date.now()])
+        return {id}
+      }
       if(target.member===user.member_id)throw new AppError(403,"不能举报自己的评价。")
       if((await tx.rows("SELECT 1 FROM review_flags WHERE review_id=? AND review_version=? AND member_id=?",[review,version,user.member_id])).length)
         throw new AppError(409,"你已举报过此版本的评价。")
-      const id=randomUUID()
       await tx.run("INSERT INTO review_flags(flag_id,review_id,review_version,member_id,reason,body,stars,stage,created_at,note) VALUES(?,?,?,?,?,?,?,'open',?,'')",
         [id,review,version,user.member_id,reason,target.body,target.stars,Date.now()])
       return {id}
@@ -109,7 +129,17 @@ export function registerReviewGovernance(app:FastifyInstance,db:Database){
   })
   app.get("/api/v1/ops/review-flags",async req=>{
     operator(req)
-    return db.rows<ReviewFlag>("SELECT f.flag_id AS id,f.review_id AS review,f.review_version AS version,r.service_id AS service,c.public_id AS member,a.public_id AS author,f.reason,f.stars,f.body,f.created_at AS createdAt,f.note,f.stage AS status,CASE WHEN p.review_id IS NOT NULL THEN 'excluded' ELSE COALESCE(w.action_name,'normal') END AS action FROM review_flags f JOIN service_reviews r ON r.review_id=f.review_id JOIN member_cards c ON c.member_id=f.member_id JOIN member_cards a ON a.member_id=r.member_id LEFT JOIN review_weights w ON w.review_id=f.review_id LEFT JOIN review_conflicts p ON p.review_id=f.review_id ORDER BY CASE WHEN f.stage='open' THEN 0 ELSE 1 END,f.created_at DESC LIMIT 500")
+    return db.rows<ReviewFlag>(
+      "SELECT * FROM ("+
+      "SELECT f.flag_id AS id,f.review_id AS review,NULL AS reply,f.review_version AS version,r.service_id AS service,c.public_id AS member,a.public_id AS author,f.reason,f.stars,f.body,f.created_at AS createdAt,f.note,f.stage AS status,"+
+      "CASE WHEN p.review_id IS NOT NULL THEN 'excluded' ELSE COALESCE(w.action_name,'normal') END AS action "+
+      "FROM review_flags f JOIN service_reviews r ON r.review_id=f.review_id JOIN member_cards c ON c.member_id=f.member_id JOIN member_cards a ON a.member_id=r.member_id "+
+      "LEFT JOIN review_weights w ON w.review_id=f.review_id LEFT JOIN review_conflicts p ON p.review_id=f.review_id "+
+      "UNION ALL "+
+      "SELECT f.flag_id,q.review_id,q.reply_id,q.created_at,r.service_id,c.public_id,a.public_id,f.reason,NULL,q.body,f.created_at,f.note,f.stage,NULL "+
+      "FROM review_reply_flags f JOIN review_replies q ON q.reply_id=f.reply_id JOIN service_reviews r ON r.review_id=q.review_id "+
+      "JOIN member_cards c ON c.member_id=f.member_id LEFT JOIN member_cards a ON a.member_id=q.member_id"+
+      ") AS reports ORDER BY CASE WHEN status='open' THEN 0 ELSE 1 END,createdAt DESC,id LIMIT 500")
   })
   app.post("/api/v1/ops/review-flags",guard,async req=>{
     const actor=operator(req)
@@ -117,7 +147,21 @@ export function registerReviewGovernance(app:FastifyInstance,db:Database){
     safeContent(input.note,true)
     return db.transaction(async tx=>{
       const [flag]=await tx.rows<{review_id:string,review_version:number,member_id:string}>("SELECT review_id,review_version,member_id FROM review_flags WHERE flag_id=? AND stage='open'",[input.id])
-      if(!flag)throw new AppError(409,"该举报已处理。")
+      if(!flag){
+        const [report]=await tx.rows<{reply:string,review:string,author:string|null,reporter:string,writer:string,owner:string|null,service:string,domain:string}>(
+          "SELECT q.reply_id AS reply,q.review_id AS review,q.member_id AS author,f.member_id AS reporter,r.member_id AS writer,o.member_id AS owner,s.service_id AS service,s.domain "+
+          "FROM review_reply_flags f JOIN review_replies q ON q.reply_id=f.reply_id JOIN service_reviews r ON r.review_id=q.review_id JOIN services s ON s.service_id=r.service_id "+
+          "LEFT JOIN service_owners o ON o.service_id=s.service_id AND o.domain=s.domain WHERE f.flag_id=? AND f.stage='open'"+lock,[input.id])
+        if(!report)throw new AppError(409,"该举报已处理。")
+        if(input.action)throw new AppError(400,"回复举报不涉及评价计分。")
+        if(req.session.operatorMember&&[report.author,report.reporter,report.writer,report.owner].includes(req.session.operatorMember))
+          throw new AppError(403,"不能处理与本人或所管理站点有关的评价。")
+        const closed=await tx.run("UPDATE review_reply_flags SET stage='closed',note=? WHERE flag_id=? AND stage='open'",[input.note,input.id])
+        if(!closed)throw new AppError(409,"该举报已处理。")
+        await notifyMember(tx,report.reporter,"reviews","回复举报已处理",report.domain+" · "+input.note,"site/"+report.service+"?section=reviews&review="+report.review+"&reply="+report.reply)
+        await recordChange(tx,actor,"处理回复举报",input.id,input.note)
+        return {ok:true}
+      }
       const target=await reviewTarget(tx,flag.review_id,flag.review_version,true)
       checkReviewer(req,target,flag.member_id)
       const updated=await tx.run("UPDATE review_flags SET stage='closed',note=? WHERE flag_id=? AND stage='open'",[input.note,input.id])

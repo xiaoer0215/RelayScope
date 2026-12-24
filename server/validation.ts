@@ -14,7 +14,7 @@ const modelIds=z.array(shortId).min(1).max(80).refine(a=>new Set(a).size===a.len
 const ratio=z.number().min(0).max(999).nullable()
 export const hostname=z.string().trim().toLowerCase().min(4).max(180).regex(/^(?=.{4,180}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,"请填写有效域名")
 export const group=z.object({
-  hidden:z.boolean().optional(),
+  hidden:z.boolean().optional(),autoAddModels:z.boolean().optional(),
   id:shortId,name:label(32),ratio,modelIds,protocol:protocolKey,use:label(120),
   concurrency:z.number().int().min(1).max(1000000).nullable(),rpm:z.number().int().min(1).max(10000000).nullable()
 }).strict()
@@ -43,6 +43,8 @@ export const serviceInput=z.object({
   groups:z.array(group).max(40).refine(groups=>new Set(groups.map(g=>g.id)).size===groups.length&&new Set(groups.map(g=>g.name)).size===groups.length,"分组名称与标识不能重复")
 }).strict()
 export const publicSubmission=z.object({
+  suggestedGroups:z.array(group.pick({name:true,protocol:true,ratio:true,modelIds:true,autoAddModels:true}))
+    .min(1).max(40).refine(groups=>new Set(groups.map(g=>g.name)).size===groups.length,"分组名称与标识不能重复").optional(),
   commerce:commerce.optional(),
   previewId:z.uuid().optional(),manual:z.boolean().optional(),
   name:label(36).optional(),domain:hostname,summary:label(250).optional(),
@@ -74,7 +76,7 @@ export class AppError extends Error{
   statusCode:number
   constructor(status:number,message:string){super(message);this.statusCode=status}
 }
-export function requireKnownModels(groups:ServiceRecord["groups"],available:Model[]){
+export function requireKnownModels(groups:Pick<ServiceRecord["groups"][number],"modelIds">[],available:Model[]){
   const ids=new Set(available.map(m=>m.id))
   if(groups.some(g=>g.modelIds.some(id=>!ids.has(id))))throw new AppError(400,"存在未收录的型号")
 }

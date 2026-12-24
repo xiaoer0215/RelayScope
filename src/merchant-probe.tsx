@@ -1,18 +1,21 @@
 import {useState,type ReactNode} from "react"
-import {Activity,ArrowUpRight,ChevronDown,KeyRound,Layers3,Plus,Search,ShieldCheck} from "lucide-react"
+import {ArrowRight,ArrowUpRight,ChevronDown,KeyRound,Layers3,Plus,RefreshCw,Search,ShieldCheck,X} from "lucide-react"
 import {Link} from "./state"
+import {useAccountQuery} from "./inbox"
 import {tr} from "./i18n"
 import {timestamp} from "./api"
 import {activeLine} from "./config"
-import {models,protocols,ratioText,type Protocol,type Provider} from "./data"
+import {formatCount,models,protocols,ratioText,type Protocol,type Provider} from "./data"
 import type {GrantInfo} from "./contracts"
 import {useResource} from "./verify"
 import {grantAdvice,grantSummary,monitorPoint} from "./grant-summary"
-import {EmptyList,MemberBlock,ProbeAdvice,useMemberAction} from "./member-forms"
+import {MemberBlock,ProbeAdvice,useMemberAction} from "./member-forms"
+import {OwnerEmpty,useOwnerList} from "./merchant"
 import {ownerPlans,VisibilityEditor,type GroupOptions} from "./owner-groups"
 import {Button} from "./ui/button"
 import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
+import {useConfirm} from "./ui/confirm"
 
 type Grant=GrantInfo&{baseUrl:string,alias:string,protocol:Protocol,tokenRevision:number}
 type Plan=ReturnType<typeof ownerPlans>[number]
@@ -22,7 +25,7 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
   const [modelId,select]=useState("")
   const {busy,send}=useMemberAction()
   const plan=plans.find(p=>p.id===planId)??plans[0]
-  if(!plan)return <p className="empty-line">{tr("站点的接口协议和可用分组确认后即可授权探测。")}</p>
+  if(!plan)return <OwnerEmpty>{tr("站点的接口协议和可用分组确认后即可授权探测。")}</OwnerEmpty>
   const {model,group}=plan.entries.find(entry=>entry.model.id===modelId)??plan.entries[0]
   const exists=grants.some(row=>row.group===group.id&&row.model===model.id&&row.line===activeLine&&!row.revokedAt)
   return <form className="member-form probe-new" autoComplete="off" onSubmit={async e=>{
@@ -39,6 +42,7 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
       website:fields.has("website")?provider.domain:undefined,token:tokenValue,suiteEnabled,repeatSuite:suiteEnabled,confirmed:fields.has("confirm")},tr("授权已保存"),false)
     if(saved)close(true)
   }}>
+    <p className="owner-probe-note">{tr("指定一个分组与型号。按平台全局频率采样，最多每小时一次，可另行允许自动验真，实际调用可能消耗站点余额。")}</p>
     <div className="panel-pair">
       <label>{tr("接入分组")}<NativeSelect disabled={busy} value={plan.id} onChange={e=>{choose(e.target.value);select("")}}>
         {plans.map(p=><option key={p.id} value={p.id}>{p.name} · {tr(ratioText(p.ratio))}</option>)}
@@ -49,7 +53,7 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
     </div>
     <div className="probe-destination"><span>{tr("授权目标")}</span><code dir="ltr">{provider.access}</code><bdi>{tr(protocols[group.protocol].title)}</bdi><bdi>{monitorPoint(activeLine)}</bdi></div>
     {exists?<p role="status">{tr("此型号已授权，可在下方记录中更换令牌。")}</p>:<fieldset key={[provider.access,group.id,model.id,activeLine].join("/")} disabled={busy}>
-      <ProbeAdvice/>
+      <details className="probe-guidance"><summary>{tr("授权须知")}</summary><ProbeAdvice/></details>
       <label>{tr("专用探测令牌")}<Input name="token" type="password" dir="ltr" required maxLength={4096} autoComplete="new-password"/></label>
       {website&&<label className="member-check"><input type="checkbox" name="website"/><span>{tr("允许采样时访问官网 https://")}<bdi>{provider.domain}</bdi>{tr("/，不携带令牌")}</span></label>}
       <label className="member-check"><input type="checkbox" name="suite"/>{tr("同时允许每次采样时执行该型号的验真方案，每次最多 63 个请求")}</label>
@@ -62,11 +66,12 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
 
 function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
   const {busy,send}=useMemberAction()
+  const confirmAction=useConfirm()
   const [editing,edit]=useState(false)
   const active=!!row.consentedAt&&!row.revokedAt
   const advice=active&&grantAdvice(row.summary)
   const model=models.find(model=>model.id===row.model)
-  return <article className="probe-record">
+  return <article className="probe-record" data-active={active}>
     <div className="probe-record-line">
       <div className="probe-record-model"><strong><bdi>{model?.name??row.alias}</bdi></strong>
         <small><bdi>{tr(protocols[row.protocol]?.title??row.protocol)}</bdi> · {monitorPoint(row.line)}</small></div>
@@ -76,12 +81,12 @@ function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
         </span>
         <small>{row.revokedAt?timestamp(row.revokedAt):row.nextRun?tr("下次 ")+timestamp(row.nextRun):tr("首次探测待执行")}</small>
       </div>
-      <div className="probe-record-actions">
-        {active&&<Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy} onClick={()=>edit(!editing)}><KeyRound/>{tr("更换令牌")}</Button>}
-        {active&&<Button type="button" size="sm" variant="ghost" className="probe-revoke" disabled={busy} onClick={async()=>{
-          if(confirm(tr("立即停止探测并清除托管内容？"))&&await send("account/revoke-grant",{id:row.id},tr("授权已撤销"),false))refresh()
-        }}>{tr("撤销授权")}</Button>}
-      </div>
+      {active&&<div className="probe-record-actions">
+        <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy} onClick={()=>edit(!editing)}><KeyRound/>{tr("更换令牌")}</Button>
+        <Button type="button" size="sm" variant="ghost" className="probe-revoke" disabled={busy} onClick={async()=>{
+          if(await confirmAction(tr("立即停止探测并清除托管内容？"))&&await send("account/revoke-grant",{id:row.id},tr("授权已撤销"),false))refresh()
+        }}>{tr("撤销授权")}</Button>
+      </div>}
     </div>
     {advice&&<p className="probe-advice">{advice}</p>}
     {editing&&active&&<form className="member-form probe-rotate" autoComplete="off" onSubmit={async e=>{
@@ -107,9 +112,9 @@ function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
         {row.lastRun&&<span>{tr("上次")} <time>{timestamp(row.lastRun)}</time> UTC+8</span>}
         {row.suiteEnabled&&<span>{row.repeatSuite?tr("自动验真"):tr("每日最多验真一次")}</span>}
         {row.revokedAt&&<span>{grantSummary(row.summary)}</span>}
-        {row.reportId&&!!row.reportPublished&&<Link className="read-link" to={"check/"+row.reportId}>{tr("最近报告")}{row.reportScore!=null?" · "+row.reportScore+tr(" 分"):""}<ArrowUpRight size={13}/></Link>}
-        {active&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={()=>{
-          if(confirm(tr("调用该授权模型一次生成鹈鹕骑行图，按上游实际用量计费，结果公开展示。")))void send("account/pelican",{id:row.id,confirmed:true},tr("已生成并展示"),false)
+        {row.reportId&&!!row.reportPublished&&<Link newTab className="read-link" to={"check/"+row.reportId}>{tr("最近报告")}{row.reportScore!=null?" · "+row.reportScore+tr(" 分"):""}<ArrowUpRight size={13}/></Link>}
+        {active&&<Button type="button" size="sm" variant="outline" disabled={busy} onClick={async()=>{
+          if(await confirmAction(tr("调用该授权模型一次生成鹈鹕骑行图，按上游实际用量计费，结果公开展示。")))void send("account/pelican",{id:row.id,confirmed:true},tr("已生成并展示"),false)
         }}>{tr("生成鹈鹕")}</Button>}
       </div>
     </details>
@@ -117,9 +122,9 @@ function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
 }
 
 function GrantHistory({rows,options,refresh}:{rows:Grant[],options:GroupOptions,refresh:()=>void}){
-  const [filter,select]=useState("active")
-  const [query,search]=useState("")
-  const [limit,more]=useState(12)
+  const {params,navigate,paginate}=useOwnerList()
+  const filter=params.get("status")==="revoked"?"revoked":"active"
+  const query=(params.get("q")??"").slice(0,70)
   const active=rows.filter(row=>!row.revokedAt)
   const keyword=query.trim().toLowerCase()
   const filtered=rows.filter(row=>{
@@ -129,58 +134,61 @@ function GrantHistory({rows,options,refresh}:{rows:Grant[],options:GroupOptions,
     const model=models.find(m=>m.id===row.model)
     return [name,row.alias,model?.name,grantSummary(row.summary)].join(" ").toLowerCase().includes(keyword)
   })
+  const {visible,pager}=paginate(filtered)
   const sections=new Map<string,{name:string,hidden:boolean,grants:Grant[]}>()
-  for(const row of filtered.slice(0,limit)){
+  for(const row of visible){
     const group=options.groups.find(g=>g.id===row.group)
     const id=group?.planId??row.group
     const section=sections.get(id)??{name:group?.name??row.group,hidden:!!group?.hidden,grants:[]}
     section.grants.push(row)
     sections.set(id,section)
   }
-  return <MemberBlock title={tr("授权记录")} action={<Button variant="ghost" size="sm" onClick={refresh}>{tr("刷新")}</Button>}>
+  return <MemberBlock title={tr("授权记录")} action={<Button type="button" variant="ghost" size="sm" onClick={refresh}><RefreshCw/>{tr("刷新")}</Button>}>
     <div className="probe-toolbar">
       <div role="group" aria-label={tr("授权记录")}>
-        {(["active","revoked"] as const).map(mode=><button type="button" key={mode} aria-pressed={filter===mode} onClick={()=>{select(mode);more(12)}}>
-          {mode==="active"?tr("授权中"):tr("已撤销")} <span>{mode==="active"?active.length:rows.length-active.length}</span>
-        </button>)}
+        {(["active","revoked"] as const).map(mode=><Button type="button" size="sm" variant="ghost" key={mode} aria-pressed={filter===mode} onClick={()=>navigate({status:mode==="active"?"":"revoked"})}>
+          {mode==="active"?tr("授权中"):tr("已撤销")} <span>{formatCount(mode==="active"?active.length:rows.length-active.length)}</span>
+        </Button>)}
       </div>
-      <label><Search aria-hidden="true" size={15}/><Input type="search" placeholder={tr("搜索分组或模型")} aria-label={tr("搜索分组或模型")} value={query} onChange={e=>{search(e.target.value);more(12)}}/></label>
+      <label><Search aria-hidden="true" size={15}/><Input type="search" placeholder={tr("搜索分组或模型")} aria-label={tr("搜索分组或模型")} maxLength={70} value={query} onChange={e=>navigate({q:e.target.value},true)}/></label>
     </div>
-    {!sections.size&&<EmptyList>{keyword?tr("没有匹配的分组或模型"):tr("暂无授权记录")}</EmptyList>}
+    {!sections.size&&<OwnerEmpty action={keyword&&<Button type="button" size="sm" variant="outline" onClick={()=>navigate({q:""})}>{tr("清空筛选")}</Button>}>{keyword?tr("没有匹配的分组或模型"):tr("暂无授权记录")}</OwnerEmpty>}
     {[...sections].map(([id,group])=><section key={id} className="probe-section">
       <h3><Layers3 size={15}/><bdi>{group.name}</bdi>{group.hidden&&<small>{tr("已隐藏")}</small>}</h3>
       {group.grants.map(row=><GrantRecord key={row.id+"-"+row.tokenRevision} row={row} refresh={refresh}/>)}
     </section>)}
-    {filtered.length>limit&&<Button className="probe-more" variant="outline" onClick={()=>more(limit+12)}>{tr("加载更多")}<ChevronDown/></Button>}
+    {pager}
   </MemberBlock>
 }
 
 export function ProbeWorkspace({provider,picker}:{provider:Provider,picker:ReactNode}){
   const [version,update]=useState(0)
-  const [view,open]=useState<"groups"|"new"|"closed">()
+  const {params,navigate}=useAccountQuery()
+  const view=params.get("view")
+  const open=(view:"groups"|"new"|"closed")=>navigate({view,group:provider.id})
   const refresh=()=>update(n=>n+1)
   const grants=useResource<Grant[]>("account/grants",version)
   const websites=useResource<string[]>("account/probe-options",version)
   const options=useResource<GroupOptions>("account/site-groups?service="+provider.id,version)
   const records=grants.item?.filter(row=>row.service===provider.id)
   const groups=options.item?ownerPlans(options.item):[]
-  const active=records?.filter(row=>!row.revokedAt)
-  const section=view??(active&&!active.length?"new":"closed")
+  const section=view==="groups"||view==="new"||view==="closed"?view:records?.length===0?"new":"closed"
   const error=options.error||grants.error
   function close(saved?:boolean){open("closed");if(saved)refresh()}
-  return <div className="merchant-probe">
-    <MemberBlock title={tr("主动探测授权")} note={tr("指定一个分组与型号。按平台全局频率采样，最多每小时一次，可另行允许自动验真，实际调用可能消耗站点余额。")}>
+  return <div className="merchant-probe owner-workspace">
+    <section className="member-panel owner-target" aria-label={tr("主动探测授权")}>
       <div className="probe-owner-bar">
         {picker}
-        <Button type="button" variant="outline" disabled={!options.item} aria-expanded={section==="groups"} onClick={()=>open(section==="groups"?"closed":"groups")}><Layers3/>{tr("分组展示")}{options.item&&<span>{groups.filter(g=>!g.hidden).length}/{groups.length}</span>}</Button>
-        <Button type="button" disabled={!options.item||!records} aria-expanded={section==="new"} onClick={()=>open(section==="new"?"closed":"new")}>{section==="new"?<Activity/>:<Plus/>}{tr("新增授权")}</Button>
+        <Link newTab className="read-link" to="verification-rules?section=probe">{tr("检测须知")}<ArrowRight size={14}/></Link>
+        <Button type="button" variant="outline" disabled={!options.item} aria-expanded={section==="groups"} onClick={()=>open(section==="groups"?"closed":"groups")}><Layers3/>{tr("分组展示")}{options.item&&<span>{formatCount(groups.filter(g=>!g.hidden).length)}/{formatCount(groups.length)}</span>}</Button>
+        <Button type="button" variant={section==="new"?"outline":"default"} disabled={!options.item||!records} aria-expanded={section==="new"} onClick={()=>open(section==="new"?"closed":"new")}>{section==="new"?<X/>:<Plus/>}{section==="new"?tr("收起"):tr("新增授权")}</Button>
       </div>
       {error?<p className="member-error" role="alert">{error} <Button size="sm" variant="outline" onClick={refresh}>{tr("刷新")}</Button></p>:!options.item||!records?<p className="empty-line" role="status">{tr("正在加载分组…")}</p>:<>
         {section==="groups"&&<VisibilityEditor item={options.item} key={options.item.revision} site={provider} close={revision=>close(!!revision)}/>}
-        {section==="new"&&<NewGrant provider={provider} grants={records} plans={groups.filter(g=>!g.hidden)} website={!!websites.item?.includes(provider.domain)} close={close}/>}
+        {section==="new"&&<NewGrant provider={provider} grants={records} plans={groups.filter(g=>!g.hidden&&g.entries.length)} website={!!websites.item?.includes(provider.domain)} close={close}/>}
         {websites.error&&<p className="member-error">{websites.error}</p>}
       </>}
-    </MemberBlock>
-    {records&&options.item&&<GrantHistory rows={records} options={options.item} refresh={refresh}/>}
+    </section>
+    {records&&options.item&&(!!records.length||section==="closed")&&<GrantHistory rows={records} options={options.item} refresh={refresh}/>}
   </div>
 }

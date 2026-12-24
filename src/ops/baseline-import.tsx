@@ -17,6 +17,8 @@ export function BaselineImport({alias,aliases,apply}:Props){
     const url=URL.createObjectURL(blob)
     const a=document.createElement("a")
     a.href=url
+    a.target="_blank"
+    a.rel="noopener noreferrer"
     a.download=alias+"-baseline.json"
     a.click()
     window.setTimeout(()=>URL.revokeObjectURL(url),1000)
@@ -33,8 +35,8 @@ export function BaselineImport({alias,aliases,apply}:Props){
     }catch{fail(tr("读取失败"))}
     finally{setReading(false)}
   }
-  return <div className="baseline-import">
-    <div className="baseline-controls">
+  return <div className="baseline-import min-w-0">
+    <div className="baseline-controls [&>button]:max-w-full">
       <Button type="button" variant="outline" onClick={download}><Download/>{tr("下载 JSON 模板")}</Button>
       <input type="file" hidden ref={input} accept=".json,application/json" onChange={event=>{
         const file=event.target.files?.[0]
@@ -45,7 +47,7 @@ export function BaselineImport({alias,aliases,apply}:Props){
     </div>
     <p className="ops-help">{tr("在本机筛选两组实测答案。只保留双方各自一致率达到 80% 且答案不同的题目。")}</p>
     {error&&<p className="ops-error" role="alert">{error}</p>}
-    {preview&&<div className="baseline-preview" role="status">
+    {preview&&<div className="baseline-preview min-w-0 [&>bdi]:min-w-0 [&>p]:min-w-0" role="status">
       <bdi>{preview.baseline}</bdi>
       <p>{tr("有效 {{valid}} 题，答案相同 {{same}} 题，结果不稳定 {{unstable}} 题。",{valid:preview.comparison.length,same:preview.same,unstable:preview.unstable})}</p>
       <Button type="button" variant="outline" disabled={preview.comparison.length<6} onClick={()=>{

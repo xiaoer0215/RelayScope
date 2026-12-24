@@ -102,8 +102,7 @@
  .station-nav .wrap{gap:8px;justify-content:space-between}
  .station-nav .return-identity,.station-nav .station-date{display:none}
  .performance-tools{flex-wrap:wrap}
- .performance-tools .monitor-actions{justify-content:space-between;width:100%}
- .performance-tools:after{display:none}
+ .performance-tools .monitor-actions{margin-inline-start:auto;max-width:100%}
 }
 
 @media(max-width:545px){

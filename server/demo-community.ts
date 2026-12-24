@@ -73,16 +73,12 @@ export async function seedDemoCommunity(tx:Executor,services:ServiceRecord[],mod
     const [kind,title,details]=[
       ["trial",model.name+" 在线体验","使用商家提供的体验名额完成一次对话。仅模拟回答，无需填写密钥。"],
       ["voucher","开发者体验卡","领取个人演示卡密，可在用户中心重新查看。示例卡密不能在外部网站兑换。"],
-      ["credit","新用户体验额度","每个账户可领取一次，余额会进入本站的演示钱包。"]
+      ["voucher","每月体验卡","每个账号每月可领取一份演示卡密。示例卡密不能在外部网站兑换。"]
     ][index]
-    const scope=kind==="trial"?{base:site.access,group:group.id,model:model.id,alias:model.alias,protocol:group.protocol}:kind==="credit"?{amount}:{}
+    const scope=kind==="trial"?{base:site.access,group:group.id,model:model.id,alias:model.alias,protocol:group.protocol}:{amount,delivery:"voucher",claimPolicy:index===2?"monthly":"once"}
     await tx.run("INSERT INTO offers(offer_id,member_id,service_id,kind,title,details,total,remaining,stage,created_at,updated_at,scope,ciphertext,note) VALUES(?,?,?,?,?,?,?,?,'approved',?,?,?,NULL,'演示活动')",
       [id,member,site.id,kind,title,details,total,total,at,at,JSON.stringify(scope)])
-    if(kind==="credit"){
-      await batchInsert(tx,"INSERT INTO member_ledger(entry_id,member_id,event_name,points,credit,created_at)",[
-        ["demo-"+id,member,"演示活动预算",0,amount*total,at-1],["fund-"+id,member,"预留赠送额度",0,-amount*total,at]
-      ])
-    }else if(kind==="voucher"){
+    if(kind==="voucher"){
       const cards=Array.from({length:total},()=>{
         const card=randomUUID()
         return [card,id,createHmac("sha256","demo").update("DEMO-"+card.slice(0,8)).digest("hex"),null]

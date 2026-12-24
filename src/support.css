@@ -1,0 +1,61 @@
+/* Shared by the member and staff views of the same ticket. */
+.mail-panel:has(.support-list,.support-thread,.support-compose) { --ticket-pad: var(--gutter,var(--work-pad,20px)); }
+.support-list,.support-thread { @apply min-w-0 wrap-anywhere; }
+.mail-panel .support-row {
+  @apply grid h-auto w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_16px] items-center gap-[18px]
+    rounded-none border-0 bg-card px-(--ticket-pad) py-4 text-start leading-normal whitespace-normal text-[#233148];
+}
+.mail-panel .support-row+.support-row { @apply border-t border-ops-divider; }
+.mail-panel .support-row[data-unread=true] { @apply bg-[#fffcf8]; }
+.mail-panel .support-row:hover { @apply bg-slate-50; }
+.mail-panel .support-row:focus-visible,.support-log:focus-visible { @apply outline-2 -outline-offset-2 outline-(--hot); }
+.support-row>svg { @apply text-slate-400; }
+.support-summary { @apply grid min-w-0 gap-1; }
+.support-summary strong,.support-summary small,.support-heading small,.support-entry header,.support-nav,.support-response footer>span,.support-compose footer>span { @apply flex items-center gap-[7px]; }
+.support-summary strong { @apply text-sm font-[590]; }
+.support-summary strong i { @apply size-[7px] flex-none rounded-full bg-(--hot); }
+.support-summary strong bdi,.support-summary>span { @apply min-w-0 truncate; }
+.support-summary>span { @apply text-start text-[13px] font-[410] text-slate-600; }
+.support-summary small,.support-row time,.support-heading small,.support-entry time { @apply text-xs font-[430] text-ops-muted tabular-nums; }
+.support-summary small { @apply mt-0.5 flex-wrap gap-x-1.5 gap-y-[3px]; }
+.support-summary small svg { @apply ms-1.5; }
+.support-row .ticket-state,.support-heading .ticket-state { @apply col-auto row-auto; }
+.support-nav { @apply justify-between px-[calc(var(--ticket-pad)-7px)] pt-2.5 text-slate-600; }
+.support-heading { @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-[5px] px-(--ticket-pad) pt-3 pb-[18px]; }
+.support-heading h2 { @apply text-[17px] leading-[1.55] font-[630] text-(--ink); }
+.support-heading small { @apply col-span-full flex-wrap gap-x-3 gap-y-[5px]; }
+.support-log { @apply flex max-h-[min(48dvh,530px)] flex-col gap-[18px] overflow-auto border-y border-ops-divider bg-ops-wash px-(--ticket-pad) py-[18px] [scrollbar-width:thin]; }
+.support-history { @apply text-center; }
+.support-entry { @apply min-w-0 max-w-[88%] flex-none self-start; }
+.support-entry header { @apply mb-1.5 flex-wrap gap-x-[7px] gap-y-1 text-xs font-[570] text-slate-600; }
+.support-entry header svg { @apply flex-none; }
+.support-entry time { @apply ms-1; }
+.support-entry p { @apply w-fit max-w-full rounded-md border border-ops-line bg-card px-[13px] py-2.5 text-sm leading-[1.7] wrap-anywhere whitespace-pre-wrap text-[#26394f]; }
+.support-entry[data-mine=true] { @apply self-end; }
+.support-entry[data-mine=true] header { @apply justify-end; }
+.support-entry[data-mine=true] p { @apply ms-auto border-[#d5e5fa] bg-[#e9f2ff] text-[#263f63]; }
+.support-failure { @apply mx-(--ticket-pad) mt-3 text-[13px] text-red-700; }
+.mail-panel .support-response,.mail-panel .support-compose { @apply m-0 grid grid-cols-1 gap-3 px-(--ticket-pad) py-[18px]; }
+.mail-panel .support-response label,.mail-panel .support-compose label { @apply grid min-w-0 grid-cols-1 gap-[7px]; }
+.mail-panel :is(.support-response,.support-compose) .personal-field-label { @apply flex w-full items-baseline justify-between gap-2; }
+.mail-panel :is(.support-response,.support-compose) .personal-field-label small { @apply text-xs font-[430] text-ops-muted; }
+.mail-panel :is(.support-response,.support-compose) textarea { @apply w-full min-w-0 resize-y leading-[1.6]; }
+.support-response footer>span,.support-compose footer>span { @apply me-auto flex-[1_1_245px] text-xs leading-[1.6] text-ops-muted; }
+.support-response footer>span svg,.support-compose footer>span svg { @apply flex-none; }
+@media (width <= 690px) {
+  .mail-panel:has(.support-list,.support-thread,.support-compose) { --ticket-pad:14px; }
+  .mail-panel .support-row { @apply grid-cols-[minmax(0,1fr)_auto_16px] gap-x-1.5 gap-y-2.5 py-3.5; }
+  .support-row .support-summary { @apply col-start-1 col-end-3 row-start-1; }
+  .support-row>svg { @apply col-start-3 row-start-1; }
+  .support-row .ticket-state { @apply col-start-1 row-start-2 justify-self-start; }
+  .support-row time { @apply col-start-2 col-end-4 row-start-2 justify-self-end; }
+  .support-entry { @apply max-w-[96%]; }
+  .support-entry p { @apply px-[11px] py-[9px] text-[13px]; }
+  .support-heading { @apply gap-2 pt-[9px] pb-3.5; }
+  .support-heading h2 { @apply text-[15px]; }
+  .support-heading small,.support-entry header,.support-entry time,.support-row time { @apply text-[11px]; }
+  .support-heading .ticket-state { @apply max-w-28 text-[11px]; }
+  .support-response footer>span,.support-compose footer>span { @apply basis-full; }
+  .mail-panel :is(.support-response,.support-compose) footer [data-slot=button] { @apply min-h-[38px]; }
+  .support-log { @apply max-h-[45dvh] py-3.5; }
+}

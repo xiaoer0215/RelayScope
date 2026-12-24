@@ -16,10 +16,10 @@ const needsLogin=(req:FastifyRequest)=>!req.session.memberSignedAt||Date.now()-r
 
 // Check the original session again after the network round trip. A concurrent logout,
 // password reset or account suspension must invalidate an outstanding authorization.
-async function activeMember(tx:Executor,req:FastifyRequest,id:string,epoch=req.session.memberEpoch){
+async function activeMember(tx:Executor,req:FastifyRequest,id:string,epoch=req.session.memberEpoch,confirming=false){
   if(!req.session.memberId)throw new AppError(401,"请先登录用户中心")
   if(id!==req.session.memberId||epoch!==req.session.memberEpoch)throw stale()
-  if(needsLogin(req))throw new AppError(403,"请重新登录后再管理快捷登录。")
+  if(!confirming&&needsLogin(req))throw new AppError(403,"请重新登录后再管理快捷登录。")
   const lock=tx.driver==="mysql"?" FOR UPDATE":""
   const [session]=await tx.rows<{stored:string}>("SELECT `stored` FROM sessions WHERE token_hash=? AND expires_at>?"+lock,[digest(req.session.sessionStoreId),Date.now()])
   // Fastify retains the storage key while rotating the generation on login and logout.
@@ -42,6 +42,15 @@ async function connections(tx:Executor,settings:AuthSettings,member:{member_id:s
     const canUnlink=!!row&&(alternative||linked.some(item=>item.provider!==provider&&settings.providers[item.provider]?.enabled))
     return {provider,enabled:settings.providers[provider].enabled,linkedAt:row?Number(row.created_at):null,canUnlink}
   })
+}
+
+// A fresh grant from the identity already linked to this account can confirm
+// the same member without signing out or creating a different account.
+export async function confirmLinkedIdentity(tx:Executor,req:FastifyRequest,provider:IdentityProvider,expectedMember:string,proof?:{epoch:number,subject:string}){
+  const member=await activeMember(tx,req,expectedMember,proof?.epoch,true)
+  const [identity]=await tx.rows<{subject_hash:string}>("SELECT subject_hash FROM member_identities WHERE member_id=? AND provider=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[expectedMember,provider])
+  if(!identity||proof&&identity.subject_hash!==digest(provider+"/"+proof.subject))throw new AppError(403,"快捷登录失败，请重新授权。")
+  return {memberId:member.member_id,epoch:Number(member.epoch)}
 }
 
 export async function beginLink(tx:Executor,req:FastifyRequest,provider:IdentityProvider,expectedMember:string){
@@ -70,7 +79,7 @@ export function registerLoginConnections(app:FastifyInstance,db:Database,env:Nod
   app.get("/api/v1/account/oauth/links",{config:rate(60)},async(req):Promise<LoginConnections>=>{
     const member=await requireMember(db,req)
     const providers=await connections(db,await authSettings(db,env),member)
-    return {memberId:member.member_id,reauthenticate:needsLogin(req),providers}
+    return {memberId:member.member_id,reauthenticate:needsLogin(req),passwordSet:member.password_hash!=="social.disabled",providers}
   })
   app.post("/api/v1/account/oauth/unlink",{onRequest:app.csrfProtection,config:rate(10,300000),bodyLimit:1024},async req=>{
     const {expectedMember,provider,linkedAt}=unlink.parse(req.body)

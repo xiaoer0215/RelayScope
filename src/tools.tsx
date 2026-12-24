@@ -1,5 +1,5 @@
 import {ArrowUpRight,BookOpen,Braces,CodeXml,Download,Globe,MessageSquare,Search,Terminal,X} from "lucide-react"
-import {tr} from "./i18n"
+import {newTabProps,tr} from "./i18n"
 import {Crumbs,NoResults} from "./shared"
 import {Link,urlFor,useApp} from "./state"
 import {toolCategories,tools,toolsDescription,type ToolEntry,type ToolCategory} from "./tool-catalog"
@@ -19,7 +19,7 @@ const destinations={
 function ToolLink({tool}:{tool:ToolEntry}){
   const {Icon:Action,label}=destinations[tool.destination]
   return <a className="group flex min-w-0 items-start gap-3 rounded-md border border-border bg-white p-4 hover:border-orange-300 hover:bg-orange-50/30 focus-visible:border-orange-400"
-    href={tool.url} rel="noopener noreferrer" target="_blank">
+    href={tool.url} {...newTabProps()}>
     <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-md border border-border bg-white text-slate-600">
       <ModelIcon model={{brand:tool.icon}} size={25}/>
     </span>

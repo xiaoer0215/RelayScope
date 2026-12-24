@@ -75,7 +75,7 @@ test("公开卡片不包含登录名，私密字段和头像可隐藏，职业�
   const {app,db}=await instance(t,"live","profiles",sample)
   const ops=await admin(app)
   const {request}=await browser(app)
-  const handle="NorthStarPrivate",password=random()
+  const handle="NorthPrivate",password=random()
   await request("account/register",{handle,password,nickname:handle},400)
   await request("account/register",{handle,password,nickname:"官方客服"},400)
   await request("account/register",{handle,password,nickname:"风筝"})
@@ -161,13 +161,36 @@ test("公开卡片不包含登录名，私密字段和头像可隐藏，职业�
   assert.equal((await request("account")).profile.id,profile.id)
 })
 
+test("新账号只接受 7 至 15 位 ASCII 字母数字，旧账号仍可按原名登录",async t=>{
+  const {app,db}=await instance(t,"live","handlepolicy",sample)
+  const password=random()
+  for(const [index,handle] of ["Six123","A123456789012345","用户帐号1234","test_123","test-123"," test1234 ","Ｔest1234"].entries()){
+    const {request}=await browser(app)
+    await request("account/register",{handle,password},400,ip(10+index))
+  }
+  for(const handle of ["User123","A12345678901234"]){
+    const {request}=await browser(app)
+    await request("account/register",{handle,password},200,ip(handle.length+30))
+    await request("session")
+    assert.equal((await request("account")).member.handle,handle)
+  }
+  const legacy="旧账号_1"
+  await db.run("UPDATE members SET handle=?,handle_key=? WHERE handle_key=?", [legacy,legacy,"user123"])
+  const {request}=await browser(app)
+  await request("account/login",{handle:legacy,password})
+  await request("session")
+  assert.equal((await request("account")).member.handle,legacy)
+})
+
 test("管理公开 ID 核对角色、并发冲突、登录隔离和历史数字编号",async t=>{
-  const {app}=await instance(t,"live","publicids",sample)
+  const {app,db}=await instance(t,"live","publicids",sample)
   const owner=await admin(app)
   const section=await member(app,"SectionAgent")
   const login="Max_36284",password=random()
   const {request:user}=await browser(app)
-  await user("account/register",{handle:login,password,nickname:"夜空"})
+  await user("account/register",{handle:"LegacyPerson",password,nickname:"夜空"})
+  // Simulate a historical login with the same format as a public ID.
+  await db.run("UPDATE members SET handle=?,handle_key=? WHERE handle_key=?", [login,login.toLowerCase(),"legacyperson"])
   await user("session")
   const peer=await member(app,"FriendlyMember")
   const {profile:writer,member:target}=await user("account")

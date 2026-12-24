@@ -93,3 +93,88 @@
   .member-login.auth-panel{padding-inline:15px}
   .auth-panel .auth-methods a{padding-inline:3px}
 }
+
+/* Public authentication pages use the approved single-column design. The
+   embedded variant keeps its compact card for account settings and prompts. */
+.login-redesign:not(.login-embedded){
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  min-height:calc(100vh - 190px);
+  padding-block:clamp(36px,7vh,66px);
+  background:
+    radial-gradient(circle at 12% 42%,#dfe5ec 0 1px,transparent 1.5px) 0 0/24px 24px,
+    radial-gradient(circle at 88% 52%,#dfe5ec 0 1px,transparent 1.5px) 0 0/24px 24px,
+    linear-gradient(180deg,#f7f9fb 0%,#f3f6f9 56%,#f8f9fb 100%);
+}
+.login-redesign:not(.login-embedded)::before,
+.login-redesign:not(.login-embedded)::after{
+  content:"";
+  position:absolute;
+  z-index:-1;
+  width:52vw;
+  height:1px;
+  background:linear-gradient(90deg,transparent,#dbe2ea 24%,#e8a687 52%,#dbe2ea 78%,transparent);
+  opacity:.7;
+  transform:rotate(-18deg);
+  pointer-events:none;
+}
+.login-redesign:not(.login-embedded)::before{inset:42% auto auto -7%}
+.login-redesign:not(.login-embedded)::after{inset:61% -7% auto auto;transform:rotate(18deg)}
+#main:has(.login-redesign:not(.login-embedded)){display:flex;flex-direction:column}
+.login-redesign .auth-shell{position:relative;z-index:1;max-width:456px}
+.login-redesign:not(.login-embedded){flex:1;min-height:0}
+.login-redesign .member-login.auth-panel{
+  max-width:none;
+  padding:34px 36px;
+  border-radius:.45rem;
+  border-color:#e0e5eb;
+  box-shadow:0 14px 40px #1e314e08,0 2px 5px #1e314e05;
+}
+.login-redesign .auth-panel>header{gap:11px;justify-content:center}
+.login-redesign .auth-panel .login-symbol{width:37px;height:37px}
+.login-redesign .auth-panel h1{font-size:23px;letter-spacing:-.035em}
+.login-redesign .auth-panel .auth-head-link{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  margin-inline-start:auto;
+  font-size:13px;
+  white-space:nowrap;
+}
+.login-redesign .auth-panel .auth-intro{font-size:13px;line-height:1.75;text-align:center;margin:12px 0 0}
+.login-redesign .auth-panel .member-form{gap:17px}
+.login-redesign .member-login.auth-panel .member-form [data-slot=input]{height:44px;font-size:14px;padding-inline:13px}
+.login-redesign .member-login.auth-panel [type=submit]{
+  min-height:44px;
+  background:#d7441b;
+  border-color:#d7441b;
+}
+.login-redesign .member-login.auth-panel [type=submit]:hover{background:#bd3714}
+.login-redesign .auth-social{margin-top:22px}
+.login-redesign .auth-networks{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.login-redesign .auth-networks:has(>[data-slot=button]:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+.login-redesign .auth-networks>[data-slot=button]:last-child:nth-child(odd){grid-column:auto}
+.login-redesign .auth-networks [data-slot=button]{min-height:42px;padding-inline:5px;gap:7px;font-size:12.5px}
+.login-redesign .auth-panel>p.auth-switch{display:block;margin:22px 0 0;padding-top:18px;border-top:1px solid #edf0f4;color:#697586;text-align:center}
+.login-redesign .auth-panel>small{margin-top:17px}
+body:has(.login-redesign:not(.login-embedded)){background:#f8f9fb}
+body:has(.login-redesign:not(.login-embedded)) .bottom{display:none}
+#main:has(.login-redesign:not(.login-embedded)){min-height:calc(100dvh - 70px);background:#f8f9fb}
+@media(max-width:560px){
+  .login-page.login-redesign:not(.login-embedded){min-height:0;padding:34px max(20px,6vw) 30px;background:#fff}
+  .login-redesign:not(.login-embedded)::before,
+  .login-redesign:not(.login-embedded)::after{display:none}
+  .login-redesign .member-login.auth-panel{padding:0;border:0;box-shadow:none}
+  .login-redesign .auth-panel h1{font-size:22px}
+  body:has(.login-redesign:not(.login-embedded)),#main:has(.login-redesign:not(.login-embedded)){background:#fff}
+  .login-redesign .member-login.auth-panel .member-form [data-slot=input]{height:46px;font-size:16px}
+  .login-redesign .member-login.auth-panel [type=submit]{min-height:46px}
+  .login-redesign .auth-networks{gap:8px}
+  .login-redesign .auth-networks [data-slot=button]{min-height:44px;padding-inline:4px;gap:5px}
+}
+@media(max-width:375px){
+  .login-page.login-redesign:not(.login-embedded){padding-inline:17px}
+  .login-redesign .auth-networks [data-slot=button]{min-height:55px;flex-direction:column;gap:4px;font-size:11px}
+  .login-redesign .auth-networks:has(>[data-slot=button]:nth-child(4)) [data-slot=button]{min-height:44px;flex-direction:row;gap:7px;font-size:12.5px}
+}

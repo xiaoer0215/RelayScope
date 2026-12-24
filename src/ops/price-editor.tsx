@@ -1,6 +1,6 @@
 import {useState} from "react"
 import type {Model} from "../data"
-import {tr} from "../i18n"
+import {newTabProps,tr} from "../i18n"
 import {Block,EditActions,useOps} from "./context"
 import {Input} from "../ui/input"
 import {NativeSelect} from "../ui/native-select"
@@ -20,7 +20,7 @@ export function PriceEditor({item,close,official=false}:{item:Model,close:()=>vo
     if(await save("model-price",{model:item.id,revision:item.priceRevision??0,...patch,...(mode==="date"||releasedOn!==(item.releasedOn??null)?{releasedOn}:{})},tr("已更新模型价格")))close()
   }}>
     <Block title={item.name+" · "+tr(official?"官方价格":"模型价格")} hint={tr("价格单位为美元 / 百万 Token。基价用于估算分组价格，官方价格用于计算折扣。")}>
-      <div className="form-grid">
+      <div className="form-grid min-w-0 [&_small]:font-normal [&_small]:text-(--soft)">
         <label>{tr("价格设置")}<NativeSelect value={mode} onChange={e=>setMode(e.currentTarget.value)}>
           <option value="manual">{tr("手动设置")}</option><option value="reset">{tr("恢复内置价格")}</option>
           <option value="official">{tr("更新官方报价")}</option>
@@ -28,9 +28,9 @@ export function PriceEditor({item,close,official=false}:{item:Model,close:()=>vo
           <option value="date">{tr("仅更新发布日期")}</option>
           <option value="hide">{tr("暂停展示")}</option>
         </NativeSelect></label>
-        <div className="ops-help flex-wrap">
+        <div className="ops-help flex-wrap min-w-0 wrap-anywhere">
           {current?priceSource(current)+" · "+current.asOf:tr("未配置")}
-          {current?.sourceUrl&&<a className="read-link" target="_blank" rel="noreferrer noopener" href={current.sourceUrl}>{tr("厂商公开报价链接")}</a>}
+          {current?.sourceUrl&&<a className="read-link" {...newTabProps()} href={current.sourceUrl}>{tr("厂商公开报价链接")}</a>}
         </div>
         {(mode==="manual"||mode==="official")&&(["input","output"] as const).map(k=><label key={mode+k}>{tr(mode==="official"?(k==="input"?"官方输入价":"官方输出价"):(k==="input"?"输入基价":"输出基价"))}
           <Input type="number" min="0" max="1000000" step="0.000001" name={k} required defaultValue={(mode==="official"?item.officialPrice:item.price)?.[k]}/></label>)}

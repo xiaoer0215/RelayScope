@@ -7,6 +7,7 @@ import {dedicatedTokenInput,submitToken} from "./probe/application-token.ts"
 import {registerDetection} from "./detect.ts"
 import {cacheDirectoryMetadata} from "./directory-cache.ts"
 import {recordApprovedSelections} from "./directory-models.ts"
+import {addNewGroupModels} from "./group-models.ts"
 import {matchCatalogEntries} from "./directory-profile.ts"
 import {registerOwnership,moderation,updateOwnership} from "./ownership.ts"
 import {safeContent} from "./text.ts"
@@ -18,7 +19,7 @@ import {z} from "zod"
 import {operator,rate} from "./auth.ts"
 import type {Database,Executor} from "./database.ts"
 import {configuration,getServices,getModels,getApplications,getAudit,recordChange,saveService,loadChecks} from "./repository.ts"
-import {AppError,modelInput,serviceInput,settingsInput,publicSubmission,shortId,group,commerce} from "./validation.ts"
+import {AppError,modelInput,serviceInput,settingsInput,publicSubmission,shortId,group,commerce,requireKnownModels} from "./validation.ts"
 import {defaultSuite,getSuites,suiteInput} from "./suites.ts"
 import {activeBank} from "./fingerprint/repository.ts"
 import {detectorsFor} from "../src/verification.ts"
@@ -72,7 +73,7 @@ async function dashboard(tx:Executor,db:Database,env:NodeJS.ProcessEnv,access:Ma
   }
   if(hasPermission(access,"companies"))pending.companies=Number((await tx.rows("SELECT COUNT(*) AS n FROM enterprise_cases WHERE stage='pending'"))[0].n)
   if(hasPermission(access,"reviews"))pending.reviews=Number((await tx.rows("SELECT COUNT(*) AS n FROM review_appeals WHERE stage='open'"))[0].n)
-  if(hasPermission(access,"risk"))pending.risk=Number((await tx.rows("SELECT (SELECT COUNT(*) FROM risk_flags WHERE stage='open')+(SELECT COUNT(*) FROM review_flags WHERE stage='open')+"+
+  if(hasPermission(access,"risk"))pending.risk=Number((await tx.rows("SELECT (SELECT COUNT(*) FROM risk_flags WHERE stage='open')+(SELECT COUNT(*) FROM review_flags WHERE stage='open')+(SELECT COUNT(*) FROM review_reply_flags WHERE stage='open')+"+
     "(SELECT COUNT(DISTINCT a.service_id) FROM heat_alerts a JOIN services s ON s.service_id=a.service_id AND s.domain=a.domain AND s.active=1 LEFT JOIN heat_sanctions h ON h.service_id=s.service_id AND h.domain=s.domain WHERE a.stage='pending' AND h.service_id IS NULL) AS n"))[0].n)
   return {access,pending,mode,revision,settings,services,models,archive,checkTotals,community:await moderation(tx),checks:[...await personalSummaries(tx),...history].sort((a,b)=>b.testedAt-a.testedAt),
     applications:await getApplications(tx),audit:await getAudit(tx),driver:db.driver,
@@ -109,9 +110,19 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       group:primary?.name??"待核对",protocol:primary?.protocol??"openai",modelIds:primary?.modelIds??[],ratio:primary?.ratio??null}
     safeContent(data.name,true)
     safeContent(data.summary,true)
+    for(const suggestion of data.suggestedGroups??[])safeContent(suggestion.name,true)
     if(data.message)safeContent(data.message)
     if(Buffer.byteLength(JSON.stringify(data))>60000)throw new AppError(400,"公开资料过大，请联系平台审核人员")
     const submitted=await db.transaction(async tx=>{
+      if(data.suggestedGroups){
+        requireKnownModels(data.suggestedGroups,await getModels(tx))
+        const names=new Set(detected.groups.map(g=>g.name))
+        for(const suggestion of data.suggestedGroups){
+          if(names.has(suggestion.name))throw new AppError(400,"分组名称与标识不能重复")
+          names.add(suggestion.name)
+        }
+        if(names.size>40)throw new AppError(400,"最多可提交 40 个分组")
+      }
       if((await tx.rows("SELECT service_id FROM services WHERE domain=?",[data.domain])).length)throw new AppError(409,"该域名已收录")
       if((await tx.rows("SELECT application_id FROM pending_domains WHERE domain=?",[data.domain])).length)throw new AppError(409,"该域名已经在审核中")
       const id=randomUUID(),time=Date.now()
@@ -144,6 +155,7 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       if(!updated)throw new AppError(409,"申请已处理，请刷新")
       await tx.run("DELETE FROM pending_domains WHERE application_id=?",[input.id])
       const data={...JSON.parse(String(row.profile)),id:input.id} as Submission
+      if(input.approved&&data.suggestedGroups?.length&&!input.groups)throw new AppError(409,"请核实公开分组与型号后再发布")
       const priorGroups=data.detected?.groups
       // Older unverified applications may contain public contact details.
       delete data.contacts
@@ -218,6 +230,7 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       await tx.run("INSERT INTO catalog_models(model_id,position_num,profile) VALUES(?,?,?)",[model.id,known.length,JSON.stringify(model)])
       await tx.run("INSERT INTO verification_suites(model_id,version_num,created_at,profile) VALUES(?,?,?,?)",[model.id,1,Date.now(),JSON.stringify(defaultSuite(model))])
       await matchCatalogEntries(tx,model.id)
+      await addNewGroupModels(tx,[model],actor)
       await recordChange(tx,actor,"收录新型号",model.id,model.name+" · "+model.alias,true)
       if(model.officialPrice)await recordChange(tx,actor,"导入官方报价",model.id,"models.dev · USD / 1M · "+model.officialPrice.input+" / "+model.officialPrice.output)
       return model

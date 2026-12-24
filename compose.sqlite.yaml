@@ -1,0 +1,18 @@
+# SQLite uses the same app image, persistent app volume and updater.
+# Docker Compose 2.24.4+ supports the reset tag.
+services:
+  db:
+    profiles: [mysql]
+  redis:
+    profiles: [mysql]
+  app:
+    depends_on: !reset {}
+    # SQLite still needs application and session encryption keys. Only the
+    # MySQL password is omitted from this variant.
+    secrets: !override [session_key,supplier_key,collector_key,company_key,auth_key,offer_key,visit_key,payment_key,legacy_key]
+    environment:
+      MYSQL_SOCKET: !reset null
+      MYSQL_DATABASE: !reset null
+      MYSQL_USER: !reset null
+      MYSQL_PASSWORD_FILE: !reset null
+      REDIS_URL: ""

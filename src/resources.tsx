@@ -70,13 +70,13 @@ export function About(){
     <NumberedHeading number={3} title={tr("官网和 API 分别记录")}/>
     <p>{tr("官网记录页面能否正常访问。API 记录指定分组和模型能否返回有效回复。没有筛选条件时，优先展示最近有公开验真或有效采样的模型。搜索特定模型或从模型库进入时，页面会显示所选模型的监测结果。站点监测记录还可切换分组与模型。一次成功仅能说明这个分组里的该模型在当时能返回内容。")}</p>
     <NumberedHeading number={4} title={tr("状态柱怎么读？")}/>
-    <p>{tr("数据截至")} {snapshot}{tr("。近 24 小时每格 1 小时，近 7 天每格 6 小时，近 30 天每格 24 小时。点选时间柱可查看采样明细。")}</p>
-    <p>{tr("官网每小时检测一次。响应低于 5 秒为绿色，5 至不足 10 秒为橙色，达到 10 秒或访问失败为红色。灰色表示未采样。")}</p>
+    <p>{tr("数据截至")} {snapshot}{tr("。近 24 小时每格 1 小时，近 7 天每格 7 小时，近 30 天每格 24 小时。点选时间柱可查看采样明细。")}</p>
+    <p>{tr("官网每小时检测一次。绿色表示响应不足 5 秒，橙色表示 5 至不足 10 秒，红色表示达到 10 秒或访问失败。浅蓝柱表示未采样。")}</p>
     <NumberedHeading number={5} title={tr("在线率、可用率与采样覆盖")}/>
     <p>{websiteRateNote}</p>
     <p>{tr("API 可用率为成功次数除以有效采样次数。缺测只影响覆盖率，API 返回 HTTP 200 但回复为空也计为失败。")}</p>
     <NumberedHeading number={6} title={tr("如何使用排序？")}/>
-    <p>{tr("综合排名按近 7 天的表现计算。最新上架按首次收录时间排列，口碑按有效星级排序，热度按当前余额排序。")} {tr("首页和服务商库的默认列表与热度降序列表先展示有效广告（最多 5 家），再展示管理员置顶，随后按自然排名排列。验真降序仅在同分时采用这一优先顺序。")} <Link className="read-link" to="positions">{tr("展示口径")}</Link></p>
+    <p>{tr("综合排名按近 7 天的表现计算。最新上架按首次收录时间排列，口碑按有效星级排序，热度按当前余额排序。")} {tr("首页和服务商库的默认列表与热度降序列表先展示有效广告（最多 5 家），再展示管理员置顶，随后按自然排名排列。验真降序仅在同分时采用这一优先顺序。")} <Link newTab className="read-link" to="positions">{tr("展示口径")}</Link></p>
     <NumberedHeading number={7} title={tr("监测有何局限？")}/><p>{tr("这里的模型名表示请求时使用的标识。即使接口按预期返回内容，也不能据此确认上游模型身份或判断回答质量。不同时间和网络条件下的结果可能不同。")}</p>
     <NumberedHeading number={8} title={tr("排行榜如何计算？")}/><RankingMethod/>
     <NumberedHeading number={9} title={tr("渠道真实度")} id="identity"/><p>{tr("快速验真核对数值指纹和渠道表现。完整体检增加任务能力，深度检测还核对多轮对话与缓存。能力快测不判断型号。")}</p>
@@ -88,6 +88,6 @@ export function About(){
     <NumberedHeading number={10} title={tr("鹈鹕降智测试")}/>
     <p>{tr("平台独立检查车轮、脚踏、翻转和喙囊，判断本次绘图是否有降智迹象。")} {tr("根据 SVG 几何和动作抽样，无法核实的项目不算失败。模型自评不参与判断。")}</p>
     <NumberedHeading number={11} title={tr("哪些信息会保留？")}/><p>{tr("个人验真永久保留脱敏结果。公开报告可分享，私密报告不关联服务商。平台不保存个人令牌或原始回复。专用探测账号和令牌需单独授权托管。")}</p>
-    <Link className="read-link" to="privacy">{tr("隐私政策")}<ArrowRight/></Link>
+    <Link newTab className="read-link" to="privacy">{tr("隐私政策")}<ArrowRight/></Link>
   </>
 }

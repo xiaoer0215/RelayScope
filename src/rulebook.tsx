@@ -1,6 +1,7 @@
 import {ArrowLeft,ArrowUp,ChevronRight,ClipboardCheck,ClipboardList,FileText,Flame,Gift,KeyRound,LockKeyhole,Scale,ShieldAlert,TestTubeDiagonal} from "lucide-react"
 import {Brand} from "./visuals"
 import {settings,mode} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {Link,useApp} from "./state"
 import {href,subtitle,tr} from "./i18n"
 import {rulePages} from "./public-paths"
@@ -47,7 +48,7 @@ function HeatRules(){
       <figcaption>{tr("例如，查实时为 10,256，处置后显示为 −10,256。重复处置不会恢复正值。")}</figcaption>
     </figure>
     <aside><ShieldAlert size={17}/><div>{tr("平台不颁发“诚信服务商”标识，也不为任何服务商担保。没有违规标记不代表交易安全，任何服务商都可能停运或失联。")}</div></aside>
-    <p>{tr("如有异议，站长可通过工单提交流量来源和推广记录，申请复核。")} <Link className="read-link" to="account/support">{tr("联系我们")}<ChevronRight size={14}/></Link></p>
+    <p>{tr("如有异议，站长可通过工单提交流量来源和推广记录，申请复核。")} <Link newTab className="read-link" to="account/support">{tr("联系我们")}<ChevronRight size={14}/></Link></p>
     <p>{tr("处置期间继续记录正常活动。超级管理员或系统主复核撤销后，按原始记录重新计算热度。")}</p>
   </>
 }
@@ -103,8 +104,8 @@ function SubmissionRules(){
     <h3>{tr("（二）真实性与公开范围")}</h3>
     <p>{tr("只能提交你有权公开的信息。请勿填写个人敏感信息、登录凭据、令牌或未获授权的内部资料。平台可要求补充说明、拒绝或更正明显不完整或不实的信息。")}</p>
     <p>{tr("公开联系方式仅可由已完成站点归属认证的站长维护。提交资料不代表平台认可服务商，也不保证收录、排名、交易安全或服务可用性。")}</p>
-    <Link to="owner-terms" className="read-link">{tr("站长协议")}<ChevronRight size={15}/></Link>
-    <Link to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link>
+    <Link newTab to="owner-terms" className="read-link">{tr("站长协议")}<ChevronRight size={15}/></Link>
+    <Link newTab to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link>
   </>
 }
 function AccountRules(){
@@ -154,9 +155,9 @@ function OwnerTerms(){
     <NumberedHeading number={6} title={tr("第6条 归属变更")}/>
     <p>{tr("域名变更或站点归属认证撤销后，管理权限及关联的持续探测授权和福利可能被撤销，相关待处理申诉也会关闭。重新取得管理权限须重新验证域名归属。")}</p>
     <p>{tr("站长身份标识仅说明当前站点控制权已通过平台核验，不是对站点服务、付款安全或履约能力的背书。")}</p>
-    <Link to="account/company" className="read-link">{tr("提交企业认证")}<ChevronRight size={15}/></Link>
-    <Link to="verification-rules" className="read-link">{tr("检测须知")}<ChevronRight size={15}/></Link>
-    <Link to="offer-rules" className="read-link">{tr("福利条款")}<ChevronRight size={15}/></Link>
+    <Link newTab to="account/company" className="read-link">{tr("提交企业认证")}<ChevronRight size={15}/></Link>
+    <Link newTab to="verification-rules" className="read-link">{tr("检测须知")}<ChevronRight size={15}/></Link>
+    <Link newTab to="offer-rules" className="read-link">{tr("福利条款")}<ChevronRight size={15}/></Link>
   </>
 }
 function Terms(){
@@ -165,7 +166,7 @@ function Terms(){
     <p>{tr("本站展示服务商资料、报价、检测结果与用户评价。使用服务前请阅读相关规则。第三方交易由你与服务商自行约定。")}</p>
     <NumberedHeading number={2} title={tr("第2条 资料核实")}/>
     <p>{tr("服务商资料与报价主要来自公开网络，也包括站方和用户提交的信息。检测数据来自获准的采样。资料可能滞后，交易前请向服务商核实。")}</p>
-    <p>{tr("如发现资料有误或涉及侵权，请通过“联系我们”提交页面链接和相关证明。平台核实后会更正或移除相关内容。")} <Link to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link></p>
+    <p>{tr("如发现资料有误或涉及侵权，请通过“联系我们”提交页面链接和相关证明。平台核实后会更正或移除相关内容。")} <Link newTab to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link></p>
     <NumberedHeading number={3} title={tr("第3条 使用规范")}/>
     <p>{tr("妥善保管登录凭据，仅提交有权使用的资料。不得冒用身份、操纵排名、侵害他人权益、绕过访问限制或干扰平台与第三方服务。")}</p>
     <p>{tr("请根据实际体验评价。同一站点可多次发布，发布后不能修改。请勿提交重复数字、无意义内容、广告或他人的隐私。")}</p>
@@ -177,12 +178,12 @@ function Terms(){
     <NumberedHeading number={6} title={tr("第6条 条款更新")}/>
     <p>{tr("账号与社区、站长与商家、模型验真与探测、福利试用、价格排名与热度分别设有完整主题规则。请在使用相关功能前查看，相关规则说明各自适用条件、操作范围和风险。")}</p>
     <p>{tr("本页及专项规则会显示各自发布日期。功能、上游服务和适用要求变化时，平台会更新相关说明。具体交易、退款和开票条件仍由对应服务商与用户确认。")}</p>
-    <Link to="account-rules" className="read-link">{tr("社区守则")}<ChevronRight size={15}/></Link>
-    <Link to="owner-terms" className="read-link">{tr("站长协议")}<ChevronRight size={15}/></Link>
-    <Link to="verification-rules" className="read-link">{tr("检测须知")}<ChevronRight size={15}/></Link>
-    <Link to="offer-rules" className="read-link">{tr("福利条款")}<ChevronRight size={15}/></Link>
-    <Link to="positions" className="read-link">{tr("展示口径")}<ChevronRight size={15}/></Link>
-    <Link to="privacy" className="read-link">{tr("隐私政策")}<ChevronRight size={15}/></Link>
+    <Link newTab to="account-rules" className="read-link">{tr("社区守则")}<ChevronRight size={15}/></Link>
+    <Link newTab to="owner-terms" className="read-link">{tr("站长协议")}<ChevronRight size={15}/></Link>
+    <Link newTab to="verification-rules" className="read-link">{tr("检测须知")}<ChevronRight size={15}/></Link>
+    <Link newTab to="offer-rules" className="read-link">{tr("福利条款")}<ChevronRight size={15}/></Link>
+    <Link newTab to="positions" className="read-link">{tr("展示口径")}<ChevronRight size={15}/></Link>
+    <Link newTab to="privacy" className="read-link">{tr("隐私政策")}<ChevronRight size={15}/></Link>
   </>
 }
 function VerificationRules(){
@@ -205,7 +206,7 @@ function VerificationRules(){
     <p>{tr("个人验真完成后报告默认公开并长期保存。未完成的检测仅自己可见。公开报告可能显示检测结论、用量和安全转换后的图形结果。可在“我的检测”撤回公开；撤回不会自动删除平台记录，也不能保证第三方副本同步消失。")}</p>
     <NumberedHeading number={5} title={tr("第5条 持续探测")} id="probe"/>
     <ProbeRules/>
-    <Link to="privacy" className="read-link">{tr("隐私政策")}<ChevronRight size={15}/></Link>
+    <Link newTab to="privacy" className="read-link">{tr("隐私政策")}<ChevronRight size={15}/></Link>
   </>
 }
 function ProbeRules(){
@@ -224,19 +225,19 @@ function ProbeRules(){
 function OfferRules(){
   return <>
     <NumberedHeading number={1} title={tr("第1条 发布资格")}/>
-    <p>{tr("认证站长只能发布自己有权提供的免费卡密、免费额度或在线试用。提交时应选定对应站点和分组，写清适用范围、数量、领取次数、调用次数和截止时间。平台审核通过后才会在公开福利页展示。")}</p>
+    <p>{tr("认证站长可发布有权提供的额度卡密和在线试用。请写明适用范围、数量和限制，审核通过后上架。")}</p>
     <p>{tr("每项活动可发放 1 至 100 份福利。在线试用每份可设 1 至 1,000 次调用，截止时间可选。每条试用消息最多 600 个字符。")}</p>
     <NumberedHeading number={2} title={tr("第2条 活动资料")}/>
-    <p>{tr("卡密和免费额度须逐份填写实际兑换码。在线试用须使用专用上游令牌并限定到活动指定的分组和型号。不得发布已失效、无法兑现、超出授权范围或误导用户的福利。")}</p>
+    <p>{tr("每份卡密需提供独立的有效兑换码。在线试用须使用限额令牌，限定分组和型号。")}</p>
     <NumberedHeading number={3} title={tr("第3条 领取条件")}/>
-    <p>{tr("每位登录用户每项活动限领一份。领取后的卡密可在个人福利中查看，兑换及实际服务由对应服务商处理。福利库存、适用条件和有效期限以活动页面为准。")}</p>
+    <p>{tr("领取和试用均需注册并登录。每个账号按活动规则限领一次或每月一次，按北京时间自然月计算。卡密须在对应服务商兑换。")}</p>
     <NumberedHeading number={4} title={tr("第4条 在线试用")}/>
-    <p>{tr("在线试用会为每位领取人签发独立试用令牌，仅可请求活动指定的接口、分组和型号。站内体验与 POST /api/v1/trial 接口共用调用次数。接口使用 Bearer 令牌提交 prompt 文本，不能在网址或提示词中传送令牌。")}</p>
-    <p>{tr("在线试用每次成功请求扣除一次调用。失败请求会退回次数。请勿分享试用令牌，也不要把令牌放入网址或提示词。")}</p>
+    <p>{tr("本站使用站长提供的限额令牌调用该站点。上游令牌加密托管，不向领取用户公开，额度耗尽后停止试用。")}</p>
+    <p>{tr("每次成功调用扣一次，失败退回次数。临时限流时可稍后重试。")}</p>
     <NumberedHeading number={5} title={tr("第5条 活动终止")}/>
     <p>{tr("站长撤回活动后，其他用户不能继续领取。已领取的卡密仍可查看；该活动的试用令牌会失效，不能再调用。到达活动截止时间、用完次数或站点权限失效后，相关试用也会停止。")}</p>
     <p>{tr("平台展示活动资料和领取状态，不替代服务商兑现福利或提供售后。发现兑换问题时，可保留活动页面和领取记录后联系服务商或平台支持。")}</p>
-    <Link to="owner-terms" className="read-link">{tr("站长协议")}<ChevronRight size={15}/></Link>
+    <Link newTab to="owner-terms" className="read-link">{tr("站长协议")}<ChevronRight size={15}/></Link>
   </>
 }
 function Privacy(){
@@ -250,12 +251,11 @@ function Privacy(){
     <p>{tr("启用人机验证时，本站会把验证令牌和请求 IP 地址发送给 Cloudflare Turnstile，用于识别自动化操作。")}</p>
     <NumberedHeading number={2} title={tr("第2条 社区内容")}/>
     <p>{tr("评价、回复和配图可公开展示。举报和工单由授权人员处理。申诉理由和使用记录供提交申诉的站长及审核人员查看，处理意见对站长和评价作者双方可见。")}</p>
-    <p>{tr("平台记录每个账号的领取时间、活动和剩余次数。兑换卡密和站长提供的上游试用令牌会加密保存；用户试用令牌仅存储不可还原的摘要。在线试用会把你输入的消息转发给活动指定的服务商，请勿输入个人隐私或密钥。")}</p>
-    <p>{tr("评价、回复及评价图片可能在公开页面展示。举报理由、申诉材料和支持工单仅向处理所需的授权人员提供，不向所有访客公开。请勿提交密钥、密码或无关敏感信息。")}</p>
+    <p>{tr("平台记录领取时间、活动和剩余次数，加密保存卡密与试用凭据。试用消息会转发给对应服务商，请勿输入隐私信息或密钥。")}</p>
     <NumberedHeading number={3} title={tr("第3条 检测数据")}/>
     <p>{tr("个人 API Key 仅用于本次模型列表与验真请求，不写入数据库、日志或报告。专用探测凭据须另行授权并加密托管。")}</p>
     <aside><ShieldAlert size={17}/><div>{tr("请为个人验真创建限额、短期的专用令牌。测试结束后，请立即在服务商后台停用并删除该令牌。关闭页面不会使令牌失效。")}</div></aside>
-    <p>{tr("如发现异常用量，请先停用令牌，保留脱敏的调用记录、时间和账单并联系平台核查。请勿发送完整密钥或在核实前断言盗用。")} <Link to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link></p>
+    <p>{tr("如发现异常用量，请先停用令牌，保留脱敏的调用记录、时间和账单并联系平台核查。请勿发送完整密钥或在核实前断言盗用。")} <Link newTab to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link></p>
     <p>{tr("完成后报告自动公开并永久保存，可在「我的检测」撤回公开。")} {tr("未完成的检测仅自己可见。绘图结果和用量可能随报告展示。")}</p>
     <p>{tr("管理员可按日期、型号、类型或去重条件清理报告。撤回公开只改变访问权限，不等于删除该报告记录。")}</p>
     <p>{tr("完成验真时，必要请求内容会发送给所选上游 AI 服务商；邮箱验证码由平台配置的邮件发送服务传送。登录服务、邮件服务及上游服务按各自隐私政策处理收到的信息。跳转到其他网站后，其隐私政策和处理规则适用。")}</p>
@@ -265,12 +265,11 @@ function Privacy(){
     <p>{tr("保留企业登记编号、名称、审核结论与操作记录用于防止重复认证和处理争议，证件不进入公开页面。")}</p>
     <NumberedHeading number={5} title={tr("第5条 访问统计")}/>
     <p>{tr("平台使用必要 Cookie 维持登录和统计访问。为按日去重访问及计算热度，系统会根据请求 IP、随机设备 Cookie、可选的浏览器环境信息，以及登录后的账号标识计算 HMAC 标识。日度去重明细会在日期过后清理，按站点汇总的日计数可能为历史统计继续保留。设备 Cookie 最长可保存约 365 天。语言偏好保存在浏览器本机，收藏与账号关联。")}</p>
-    <p>{tr("为防止多账号重复评价，平台会将 IP 地址、设备 Cookie 和可用的浏览器环境信息分别生成摘要，与评价账号关联保存。这些关联记录不会随每日访问统计一起清除。")}</p>
     <NumberedHeading number={6} title={tr("第6条 个人权利")}/>
     <p>{tr("你可以在个人资料中调整公开信息范围、移除头像或取消收藏，也可撤回已完成验真报告的公开分享。需要访问、更正或删除个人信息时，可通过联系我们提出；我们会核实请求并告知可处理范围。安全、防止滥用或争议处理所需记录可能仍需保留。")}</p>
     <p>{tr("当前没有自助账号注销或个人数据导出入口。你可以通过支持工单提出相关请求，平台核实后说明可处理的资料和保留限制。")}</p>
-    <Link to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link>
-    <Link to="account/profile" className="read-link">{tr("个人资料")}<ChevronRight size={15}/></Link>
+    <Link newTab to="account/support" className="read-link">{tr("联系我们")}<ChevronRight size={15}/></Link>
+    <Link newTab to="account/profile" className="read-link">{tr("个人资料")}<ChevronRight size={15}/></Link>
   </>
 }
 const articles={terms:Terms,privacy:Privacy,"account-rules":AccountRules,"owner-terms":OwnerTerms,
@@ -315,7 +314,7 @@ export function Rulebook(){
 export function Footer(){
   const groups=[
     ["服务商库",[["providers","服务商库"],["models","模型库"],["ranking","排行榜"],["reports","检测报告"]]],
-    ["接入指南",[["guide","接入指南"],["tools","工具导航"],["guide/ratio","了解分组倍率"],["verify","模型验真"],["offers","免费福利"]]],
+    ["接入指南",[["guide","接入指南"],["tools","工具导航"],["guide/ratio","了解分组倍率"],["verify","模型验真"],["offers","免费羊毛"]]],
     ["平台规则",[["rules","规则目录"],["account-rules","社区守则"],["owner-terms","站长协议"],["verification-rules","检测须知"],["offer-rules","福利条款"],["positions","展示口径"]]],
     ["用户中心",[["account","用户中心"],["account/support","联系我们"],["submit","提交收录"],["account/merchant","站长中心"],["announcements","公告"]]]
   ] as const
@@ -324,7 +323,7 @@ export function Footer(){
       <Link to=""><Brand name={settings.branding.name}/></Link><strong>{subtitle()}</strong>
       <p>{tr(mode==="demo"?"当前展示的是样例服务商与历史数据。个人验真会真实请求你填写并授权的 HTTPS 接口，令牌不持久保存。":"评测结果仅代表指定型号、分组与时段。")}</p>
     </section>
-    {groups.map(([title,links])=><nav key={title} aria-label={tr(title)}>
+    {groups.filter(([,links])=>links.some(([path])=>!isPageHidden(path,settings.branding.hiddenPages))).map(([title,links])=><nav key={title} aria-label={tr(title)}>
       <h2>{tr(title)}</h2>{links.map(([path,label])=><Link key={path} to={path}>{tr(label)}</Link>)}
     </nav>)}
     <section className="footer-end">

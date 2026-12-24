@@ -1,7 +1,7 @@
 import https from "node:https"
 import {StringDecoder} from "node:string_decoder"
 import type {IncomingMessage} from "node:http"
-import {capacityError} from "./capacity.ts"
+import {capacityError,quotaExhausted} from "./capacity.ts"
 import {publicHost} from "../network.ts"
 import {baseAddress} from "../../src/endpoint.ts"
 import {toolBody} from "./tool-protocol.ts"
@@ -13,13 +13,15 @@ export const illustrationTimeoutMs=180000
 export class ProbeFailure extends AppError{
   code:number|"timeout"
   reason?:"network"|"interrupted"|"oversize"|"capacity"
+  quotaExhausted:boolean
   stopsRun:boolean
   usage?:Output["usage"]
-  constructor(code:number|"timeout",message:string,blocked=false,usage?:Output["usage"],reason?:ProbeFailure["reason"]){
+  constructor(code:number|"timeout",message:string,blocked=false,usage?:Output["usage"],reason?:ProbeFailure["reason"],quota=false){
     super(502,message)
     this.code=code
     this.reason=blocked?"capacity":reason
     this.stopsRun=blocked||code===401||code===402||code===403||code===429
+    this.quotaExhausted=quota||code===402
     this.usage=usage
   }
 }
@@ -28,19 +30,19 @@ const unavailable="上游暂时没有可用渠道或额度，请稍后重试。"
 // Bound non-success responses independently. Never return or log their content.
 export function rejectUpstream(res:IncomingMessage,reject:(cause:ProbeFailure)=>void,code:number,onParameterError?:GenerationOptions["onParameterError"]){
   const generic=code===401||code===403?"接口鉴权失败，请检查令牌权限":code===402?"上游余额不足或计费受限，已停止检测。":code===429?"上游限流或额度不足，请稍后重试":"接口未返回成功状态，HTTP "+code
-  if(![400,422,502,503].includes(code)){
+  if(![400,403,422,429,502,503].includes(code)){
     reject(new ProbeFailure(code,generic))
     res.destroy()
     return
   }
   let length=0,done=false
   const chunks:Buffer[]=[]
-  const finish=(blocked=false)=>{
+  const finish=(blocked=false,quota=false)=>{
     if(done)return
     done=true
     clearTimeout(timer)
     chunks.length=0
-    reject(new ProbeFailure(code,blocked?unavailable:generic,blocked))
+    reject(new ProbeFailure(code,blocked?unavailable:generic,blocked,undefined,undefined,quota))
     res.destroy()
   }
   const timer=setTimeout(()=>finish(),1200)
@@ -58,15 +60,16 @@ export function rejectUpstream(res:IncomingMessage,reject:(cause:ProbeFailure)=>
     if(body.startsWith("{")){
       let obj
       try{obj=JSON.parse(body)}catch{finish();return}
-      const blocked=capacityError(obj.error??obj)
+      const quota=quotaExhausted(obj.error??obj)
+      const blocked=quota||capacityError(obj.error??obj)
       const message=obj.error?.message
       // Only the in-memory parameter classifier sees a bounded error message.
       // Never attach it, or a classifier exception, to a report or rejection.
       if(!blocked&&onParameterError&&(code===400||code===422)&&typeof message==="string"&&message.trim()){
         try{onParameterError(message)}catch{finish();return}
       }
-      finish(blocked)
-    }else finish(!body.startsWith("<")&&capacityError(body))
+      finish(blocked,quota)
+    }else finish(!body.startsWith("<")&&capacityError(body),!body.startsWith("<")&&quotaExhausted(body))
   })
 }
 export type AskOptions=GenerationOptions&{timeoutMs?:number}
@@ -108,7 +111,7 @@ export async function singleUseClient(address:string,alias:string,protocol:Proto
           if(format==="json")receiver.json(raw+decoder.end())
           else receiver.push(decoder.end())
           const output=receiver.finish()
-          if(receiver.capacityBlocked){reject(new ProbeFailure(200,unavailable,true,output.usage));return}
+          if(receiver.capacityBlocked||receiver.quotaBlocked){reject(new ProbeFailure(200,unavailable,true,output.usage,undefined,receiver.quotaBlocked));return}
           resolve({...output,elapsedMs:Math.floor(performance.now()-startedAt),sse:sse&&format==="sse"})
         }
         res.on("data",(part:Buffer)=>{

@@ -1,8 +1,9 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import {admin,browser,instance,member} from "./support.mjs"
+import {migrate} from "../server/schema.ts"
 
-test("平台工单按提交账号和工作台权限隔离，回复只发送一次并可标记已读",async t=>{
+test("平台工单按提交账号和工作台权限隔离，同一版本只接受一次回复并可标记已读",async t=>{
   const {app}=await instance(t,"live","tickets")
   const ops=await admin(app)
   const user=await member(app,"ContactVisitor")
@@ -88,7 +89,7 @@ test("平台工单按提交账号和工作台权限隔离，回复只发送一�
 
 test("工单分页只统计本人的记录，后台优先处理最早的待回复工单",async t=>{
   const {app}=await instance(t,"live","ticketpages")
-  const ops=await admin(app),user=await member(app,"ContactPagination"),other=await member(app,"OtherVisitor")
+  const ops=await admin(app),user=await member(app,"ContactPages"),other=await member(app,"OtherVisitor")
   const expectedMember=(await user("account")).member.id
   for(let i=0;i<11;i++){
     await user("account/support",{expectedMember,title:"测试工单 "+i,body:"分页检查"},200,{"x-forwarded-for":"192.0.2."+(i+1)})
@@ -115,4 +116,110 @@ test("工单分页只统计本人的记录，后台优先处理最早的待回�
   assert.equal((await user("account/support?status=answered")).total,1)
   await user("account/support?page=-1",undefined,400)
   await ops("ops/support?status=other",undefined,400)
+})
+
+test("用户追问使工单重新待处理，双方连续回复按顺序保留，旧窗口不会误标已读或覆盖新回复",async t=>{
+  const {app}=await instance(t,"live","ticket_thread")
+  const ops=await admin(app),user=await member(app,"TicketOwner"),other=await member(app,"OtherReader")
+  const guest=(await browser(app)).request
+  const expectedMember=(await user("account")).member.id
+  const otherId=(await other("account")).member.id
+  const {id}=await user("account/support",{title:"报告缺少记录",body:"昨晚提交的报告在哪里？",expectedMember})
+  const detail="account/support/"+id
+  const adminDetail="ops/support/"+id
+  const ask={id,expectedMember,revision:0,body:"补充一下，提交时间是昨晚八点。"}
+  await guest(detail,undefined,401)
+  await other(detail,undefined,404)
+  await other("account/support/reply",{...ask,expectedMember:otherId},404)
+  await guest("account/support/reply",ask,401)
+  await user("account/support/reply",ask,403,{"csrf-token":""})
+  await user("account/support/reply",{...ask,expectedMember:otherId},409)
+  await user("account/support/reply",{...ask,body:"联络 user@qa.example"},400)
+  await user("account/support/reply",{...ask,body:"  "},400)
+  await ops("ops/access",{id:otherId,role:"admin",permissions:["messages"]})
+  await other("account/operator",{})
+  await other(adminDetail,undefined,403)
+  assert.deepEqual((await user(detail)).entries,[])
+  const competing=await Promise.all([user("account/support/reply",ask,[200,409]),user("account/support/reply",ask,[200,409])])
+  assert.equal(competing.filter(r=>r.ok).length,1)
+  await ops("ops/support/reply",{id,body:"旧窗口的首次回复。"},409)
+  assert.equal((await ops("ops/support")).rows[0].latestBody,ask.body)
+  const first={id,revision:1,body:"请在验真报告中选择对应的日期。"}
+  await ops("ops/support/reply",first)
+  assert.equal((await user("account/messages/summary")).unread.support,1)
+  await user("account/support/read",{expectedMember,id,revision:2})
+  assert.equal((await user("account/messages/summary")).unread.support,undefined)
+  const more={...ask,revision:2,body:"已选择正确日期，仍然没有看到。"}
+  await user("account/support/reply",more)
+  assert.equal((await ops("ops/dashboard")).pending.support,1)
+  assert.equal((await ops("ops/support")).rows[0].reply,null)
+  assert.equal((await user("account/support?status=pending")).total,1)
+  const final={id,revision:3,body:"已恢复显示，请刷新查看。"}
+  await ops("ops/support/reply",final)
+  const extra={id,revision:4,body:"可以从我的验真直接打开。"}
+  await ops("ops/support/reply",extra)
+  assert.deepEqual(await user("account/support/read",{expectedMember,id,revision:4}),{ok:false})
+  assert.equal((await user("account/messages/summary")).unread.support,1)
+  const item=await user(detail)
+  assert.equal(item.revision,5)
+  assert.equal(item.reply,extra.body)
+  assert.equal(item.unread,1)
+  assert.equal(Object.hasOwn(item,"member"),false)
+  assert.deepEqual(item.entries.map(e=>[e.seq,e.staff,e.body]),[[1,0,ask.body],[2,1,first.body],[3,0,more.body],[4,1,final.body],[5,1,extra.body]])
+  assert.deepEqual((await ops(adminDetail)).entries,item.entries)
+  assert.equal((await ops("ops/dashboard")).pending.support,undefined)
+  assert.equal((await user("account/support?status=answered")).total,1)
+  assert.deepEqual(await other("ops/messages"),[])
+  assert.ok((await user("account/messages")).every(m=>m.section==="profile"))
+  await user("account/support/read",{expectedMember,id,revision:5})
+  assert.equal((await user("account/messages/summary")).unread.support,undefined)
+  const branding=(await ops("ops/dashboard")).settings.branding
+  await ops("ops/branding",{...branding,hiddenPages:["account/support"]})
+  await user(detail,undefined,404)
+  await user("account/support/reply",{...ask,revision:5},404)
+})
+
+test("升级后旧版已读回复仍在对话中，用户追问后历史回复不会出现在普通消息列表",async t=>{
+  const {app,db}=await instance(t,"live","ticket_upgrade")
+  const ops=await admin(app),user=await member(app,"LegacyTicket")
+  const expectedMember=(await user("account")).member.id
+  const {id}=await user("account/support",{title:"旧工单",body:"升级前的问题。",expectedMember})
+  await ops("ops/support/reply",{id,body:"升级前的回复。"})
+  await user("account/support/read",{expectedMember,id})
+  await db.run("DELETE FROM message_targets WHERE section_name='support'")
+  await db.run("DELETE FROM support_entries")
+  await db.run("UPDATE support_tickets SET revision=0,updated_at=NULL")
+  await db.run("UPDATE platform_messages SET kind='direct',published_at=created_at WHERE kind='ticket'")
+  await db.run("DELETE FROM schema_log WHERE version_num>=43")
+  await migrate(db)
+  await migrate(db)
+  const detail="account/support/"+id
+  const restored=await user(detail)
+  assert.equal(restored.unread,0)
+  assert.equal(restored.revision,1)
+  assert.equal(restored.entries[0].body,"升级前的回复。")
+  await user("account/support/reply",{id,expectedMember,body:"升级后的追问。",revision:1})
+  assert.deepEqual((await user(detail)).entries.map(row=>row.body),["升级前的回复。","升级后的追问。"])
+  assert.ok((await user("account/messages")).every(m=>m.section==="profile"))
+  assert.deepEqual(await ops("ops/messages"),[])
+})
+
+test("长工单按序号向前分页，不遗漏同一时间的消息",async t=>{
+  const {app,db}=await instance(t,"live","ticket_earlier")
+  const ops=await admin(app),user=await member(app,"TicketHistory")
+  const expectedMember=(await user("account")).member.id
+  const {id}=await user("account/support",{title:"长工单",body:"第一条问题",expectedMember})
+  const now=Date.now()
+  await db.transaction(async tx=>{
+    for(let seq=1;seq<=32;seq++)
+      await tx.run("INSERT INTO support_entries(ticket_id,sequence_num,created_at,member_body) VALUES(?,?,?,?)",[id,seq,now,"消息 "+seq])
+    await tx.run("UPDATE support_tickets SET revision=32,updated_at=? WHERE ticket_id=?",[now,id])
+  })
+  const latest=await user("account/support/"+id)
+  assert.equal(latest.entries.length,30)
+  assert.equal(latest.entries[0].seq,3)
+  assert.equal(latest.entries.at(-1).seq,32)
+  const earlier=await ops("ops/support/"+id+"?before="+latest.entries[0].seq)
+  assert.deepEqual(earlier.entries.map(e=>e.body),["消息 1","消息 2"])
+  await user("account/support/"+id+"?before=-1",undefined,400)
 })

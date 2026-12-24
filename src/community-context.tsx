@@ -1,10 +1,11 @@
 import {contactLink,type ContactKind} from "./contact"
 import {tr,language} from "./i18n"
 import {Popover,PopoverContent,PopoverDescription,PopoverTitle,PopoverTrigger} from "./ui/popover"
-import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from "react"
+import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from "react"
 import {Button} from "./ui/button"
 import {createPortal} from "react-dom"
-import {ArrowUpRight,BadgeCheck,Star,Globe2,ShieldAlert,X} from "lucide-react"
+import {ArrowUpRight,Star,Globe2,PauseCircle,Power,ShieldAlert,X} from "lucide-react"
+import {onWebChange,webAccessStatus} from "./health"
 import {get,messageFor,post,RequestError,sessionEvents,sessionInfo} from "./api"
 import {emptyEngagement,type AccountData,type DirectoryStats,type MessageSummary} from "./community"
 import {byId,formatCount,providers,type Provider} from "./data"
@@ -143,16 +144,32 @@ export function useStats(id:string){
   const {stats}=useCommunity()
   return stats[id]??emptyEngagement
 }
+function OfficialSealIcon(){
+  return <svg className="shrink-0" viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="currentColor">
+    <path d="M12 0 15.5 3.5H20.5V8.5L24 12 20.5 15.5V20.5H15.5L12 24 8.5 20.5H3.5V15.5L0 12 3.5 8.5V3.5H8.5Z"/>
+    <path d="m6.4 11.7 3.8 3.8 7.5-7.4" fill="none" stroke="var(--seal-check,#202e42)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>
+}
+
 export function ProviderBadge({p,kind}:{p:Provider,kind:"warning"|"official"}){
   const {dishonest}=useStats(p.id)
   const official=kind==="official"
+  const stopped=useSyncExternalStore(onWebChange,()=>official&&webAccessStatus(p)==="stopped")
+  if(stopped)return <Popover>
+    <PopoverTrigger type="button" className="stopped-seal">
+      <Power size={16} aria-hidden="true"/>{tr("停止运营")}
+    </PopoverTrigger>
+    <PopoverContent side="bottom" align="start" sideOffset={8} collisionPadding={12} className="identity-card">
+      <PopoverTitle><bdi>{p.name}</bdi></PopoverTitle>
+      <PopoverDescription>{tr("该服务商官网的连通性检测已连续超过 7 天未通过，平台据此标记为「停止运营」。此标记仅依据官网检测结果，恢复连通后将自动解除。")}</PopoverDescription>
+    </PopoverContent>
+  </Popover>
   if(official?!p.verifiedOwner:!dishonest)return null
   const label=tr(official?"官方入驻":"不诚信服务商")
-  const Icon=official?BadgeCheck:ShieldAlert
   return <Popover>
     <PopoverTrigger type="button" openOnHover delay={120} closeDelay={180} aria-label={label}
       className={official?"official-seal":"dishonest-mark integrity-seal"}>
-      <Icon size={16} aria-hidden="true"/>{label}
+      {official?<OfficialSealIcon/>:<ShieldAlert size={16} aria-hidden="true"/>}{label}
     </PopoverTrigger>
     <PopoverContent side="bottom" align="start" sideOffset={8} collisionPadding={12} className="identity-card" data-official={official}>
       {!official&&<span className="integrity-stamp" aria-hidden="true">
@@ -161,7 +178,7 @@ export function ProviderBadge({p,kind}:{p:Provider,kind:"warning"|"official"}){
         <Star size={12} fill="currentColor"/>
       </span>}
       <div>
-        <PopoverTitle>{official&&<Icon size={18} aria-hidden="true"/>}<bdi>{p.name}</bdi></PopoverTitle>
+        <PopoverTitle>{official&&<OfficialSealIcon/>}<bdi>{p.name}</bdi></PopoverTitle>
         <PopoverDescription>{tr(official?"当前服务商已入驻平台，已通过站点归属验证。":"该服务商涉嫌刷取热度影响排名，已被标记为不诚信服务商。")}</PopoverDescription>
       </div>
     </PopoverContent>
@@ -198,6 +215,21 @@ export function StarsSummary({p,label=false}:{p:Provider,label?:boolean}){
 export function Official({p,children,primary=false,contact}:{p:Provider,children?:ReactNode,primary?:boolean,contact?:ContactKind}){
   const {visit}=useCommunity(),{notify}=useApp()
   const modal=useRef<HTMLDialogElement>(null)
+  const status=useSyncExternalStore(onWebChange,()=>contact?"open":webAccessStatus(p))
+  if(status!=="open"){
+    const stopped=status==="stopped"
+    return <Popover>
+      <PopoverTrigger render={<Button type="button" variant={primary?"secondary":"ghost"} className="official-paused"/>}>
+        <PauseCircle aria-hidden="true"/>{tr("暂停访问")}
+      </PopoverTrigger>
+      <PopoverContent side="bottom" align="end" sideOffset={8} collisionPadding={12} className="identity-card">
+        <PopoverTitle><bdi>{p.name}</bdi> · {stopped?tr("停止运营"):tr("暂停访问")}</PopoverTitle>
+        <PopoverDescription>{stopped?
+          tr("该服务商官网的连通性检测已连续超过 7 天未通过，平台据此标记为「停止运营」。此标记仅依据官网检测结果，恢复连通后将自动解除。"):
+          tr("该站官网已连续至少 24 小时未通过在线检测，平台暂时关闭官网入口。检测恢复正常后，入口将自动开放。")}</PopoverDescription>
+      </PopoverContent>
+    </Popover>
+  }
   const target=contact?contactLink(contact,p.contacts?.[contact]??"")??"":p.listing?.website??"https://"+p.domain
   const url=URL.canParse(target)?new URL(target):undefined
   const allowed=url&&url.protocol==="https:"&&!url.password&&!url.username&&
@@ -222,7 +254,7 @@ export function Official({p,children,primary=false,contact}:{p:Provider,children
       <p>{tr("请核对域名、退款规则和密钥权限。首次使用建议小额充值，避免提交敏感资料。")}</p>
       {url.searchParams.has("aff")&&<p>{tr("此链接包含推荐码。")}</p>}
       <footer><Button variant="outline" onClick={()=>modal.current?.close()}>{tr("返回")}</Button>
-        <Button onClick={proceed}>{tr("继续前往")}<ArrowUpRight size={15}/></Button></footer>
+        <Button onClick={proceed} title={tr("在新标签页打开")} aria-description={tr("在新标签页打开")}>{tr("继续前往")}<ArrowUpRight size={15}/></Button></footer>
     </dialog>,document.body)}
   </>
 }

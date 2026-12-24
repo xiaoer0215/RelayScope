@@ -18,7 +18,6 @@
 .connect-test [data-slot=input],.connect-test [data-slot=native-select]{height:39px;color:var(--ink);font-weight:400;min-width:0;width:100%;border:1px solid #dae1e9;border-radius:5px;background:#fff;font-size:13.5px}
 .connect-test [data-slot=input]{margin-top:7px;padding:0 11px}
 .connect-test .test-input [data-slot=input]{padding-inline:37px}
-.connect-test [data-slot=input]:focus,.connect-test [data-slot=native-select]:focus{outline:0;border-color:#fa997e;box-shadow:0 0 0 3px #ffeee8}
 .connect-test [data-slot=native-select-wrapper]{width:100%;margin-top:7px}
 .model-preset>div,.test-modes,.test-run,.task-outcomes>span{display:flex;align-items:center;gap:7px}
 .model-preset>div{flex-wrap:wrap;margin-top:8px}
@@ -47,7 +46,8 @@
 .connect-test .test-agree{overflow-wrap:anywhere;font-weight:400;line-height:1.7}
 .test-agree input{margin-right:7px;accent-color:var(--accent)}
 .test-run{gap:12px;margin-top:20px;padding-top:18px;border-top:1px solid #edf0f4}
-.test-run [data-slot=button]{height:38px;padding-inline:22px}
+.test-run>span:empty{display:none}
+.test-run [data-slot=button]{margin-inline-start:auto;height:38px;padding-inline:22px}
 .test-run svg{width:15px}
 .test-plan{padding-bottom:18px}
 .test-plan header small{background:#f4f6fa;padding:3px 7px;border-radius:4px}
@@ -66,7 +66,7 @@
 .task-outcomes b{margin-left:auto;font-size:12px;white-space:nowrap}
 .task-outcomes .ok b,.task-outcomes .ok svg{color:#0d8b62}
 .task-outcomes .fail b,.task-outcomes .fail svg{color:#bc4625}
-.ops .task-content{display:grid;min-width:0;gap:6px}
+.ops .task-content { @apply grid min-w-0 gap-1.5; }
 @media(max-width:960px){
  .test-wrap{gap:15px}
  .connect-test,.test-plan{padding:18px}

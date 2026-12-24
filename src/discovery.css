@@ -53,6 +53,9 @@
 .bench-item{min-height:63px;padding-block:9px;border-top:1px solid #edf0f3;font-size:13px;line-height:1.45;color:#333b47}
 .bench-item:hover,.bench-item:focus-within,.report-entry:not(.feed-header):hover,.model-provider:hover{background:#fafbfc}
 .bench-item:last-child,.report-entry:last-child{border-radius:0 0 6px 6px}
+.directory-limit{display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:wrap;padding:16px 0;margin-top:12px;border-top:1px solid var(--stroke);font-size:13px;color:#536478}
+.directory-limit a{display:inline-flex;align-items:center;gap:3px;color:#ad411e;font-weight:550}
+.directory-limit a:hover{text-decoration:underline}
 .bench-item .timeline:has(.segment-tip){z-index:8}
 .entry-provider{gap:10px;min-width:0}
 .entry-provider>div{min-width:0}
@@ -64,9 +67,8 @@
 .bench-item .route-id b{display:block;font-weight:510;font-size:12.5px;color:#354050}
 .bench-item .route-id strong{font-weight:560;color:#424d58;margin-left:3px}
 .bench-item .trend{min-width:0}
-.bench-item .timeline{height:25px;margin-inline:-1px;width:calc(100% + 2px)}
-.bench-item .timeline>[data-segment]{padding:1px 1.3px}
-.bench-item .timeline>[data-segment] i{border-radius:1.7px;opacity:.85}
+.bench-item .timeline{--bar-inset:3px;--bar-gap:1.3px;height:25px;margin-inline:-1px;width:calc(100% + 2px)}
+.bench-item .timeline>[data-segment] i{border-radius:1.7px}
 .bench-item .rate{font-weight:590;font-size:13px}
 .bench-item .verification{white-space:nowrap;font-size:12.5px}
 .bench-item .check-jump{display:inline-flex;gap:3px;align-items:center;color:#66748a;width:fit-content}
@@ -133,7 +135,7 @@
   .bench-item .supports img{width:14px;height:14px}
   .bench-item .supports small{font-size:10px}
   .entry-provider small{font-size:11px}
-  .bench-item .timeline>[data-segment]{padding-inline:1px}
+  .bench-item .timeline{--bar-gap:1px}
   .bench-item .route-id,.bench-item .route-id b{font-size:12px}
   .bench-labels{font-size:11.5px}
   .sort-col{gap:2px}
@@ -169,7 +171,7 @@
   .entry-provider small{font-size:10.5px}
   .bench-item .rate{font-size:12px}
   .bench-line .route-id b,.bench-line .route-id small{font-size:11.5px}
-  .bench-item .timeline>[data-segment]{padding-inline:.9px}
+  .bench-item .timeline{--bar-gap:.9px}
   .bench-line .status-text{font-size:11px;gap:4px}
   .bench-tools{gap:10px}
   .family-filter button,.family-filter button:first-child{padding-inline:5px}
@@ -261,8 +263,7 @@
   .bench-item .route-id small:before{content:"";width:1px;height:11px;background:var(--stroke);margin-right:7px}
   .bench-item .route-id strong{font-weight:610}
   .bench-item .trend{grid-column:1/3;grid-row:3}
-  .bench-item .trend .timeline{height:23px}
-  .bench-item .trend .timeline>[data-segment]{padding:2px 1px}
+  .bench-item .trend .timeline{--bar-inset:4px;--bar-gap:1px;height:23px}
   .bench-item .rate{grid-column:3/5;grid-row:3;justify-self:end;font-size:13px}
   .bench-item .route-id{grid-column:1/3}
   .bench-table .bench-item .timeline{margin-block:0}
@@ -360,7 +361,7 @@
   .family-filter button,.family-filter button:first-child,.families button{font-size:10.5px;gap:3px}
   .bench-table .bench-item .route-id b,.bench-table .bench-item .route-id small{font-size:10.5px}
   .bench-table.api .bench-line,.bench-table.web .bench-line{padding:9px 10px}
-  .bench-item .trend .timeline>[data-segment]{padding-inline:.8px}
+  .bench-item .trend .timeline{--bar-gap:.8px}
   .reports .health-filters button{padding-inline:3px}
   .results-pager .page-steps{gap:3px}
   .page-steps a,.page-steps>span{width:24px;height:28px}

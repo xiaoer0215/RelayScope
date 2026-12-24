@@ -1,12 +1,68 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {byId,groupModel} from "../src/data.ts"
-import {historyFor,latestFor,overviewFor,percent,dateTime,summarize,installMonitoring,siteApiOverview,end} from "../src/health.ts"
+import {historyFor,latestFor,overviewFor,percent,dateTime,summarize,installMonitoring,siteApiOverview,end,webAccessPaused,webAccessStatus,rememberWeb} from "../src/health.ts"
 import {installConfig,initialConfig} from "../src/config.ts"
-import {slotMs} from "../src/sample-series.ts"
+import {slotMs,decodeOutcome,inBeijing} from "../src/sample-series.ts"
 
 const cloud=byId("cloudpier")
 const general=cloud.groups[0]
+
+test("官网连续失败满 24 小时暂停，超过 7 天标记停止运营，恢复后自动解除",()=>{
+  const before=end,hour=3600000,now=Date.UTC(2026,11,23,1),until=inBeijing(now)
+  const site={...cloud,simulated:false}
+  const check=(age,code=451)=>[until-age*hour,1,code]
+  const hourly=Array.from({length:26},(_,i)=>check(26-i))
+  const row=checks=>({
+    line:"main",service:site.id,group:"",model:"",spans:checks.flat(),
+    sample:decodeOutcome(checks.at(-1)[2],true,checks.at(-1)[0])
+  })
+  try{
+    installConfig(initialConfig,"live")
+    for(const [reason,checks] of [
+      ["短期四次异常",[check(14),check(13),check(12),check(1)]],
+      ["未满 24 小时",hourly.slice(2)],
+      ["中间长时间停采",[check(26),check(25),check(5),check(1)]],
+      ["最近已停采",hourly.map(([time])=>[time-hour,1,451])],
+      ["中间恢复",hourly.map((item,i)=>i===12?check(14,1200):item)],
+      ["慢响应仍算连通",hourly.map((item,i)=>i===12?check(14,7500):item)]
+    ]){
+      installMonitoring(until,[row(checks)])
+      assert.equal(webAccessPaused(site),false,reason)
+    }
+    installMonitoring(until,[{...row(hourly),group:general.id,model:general.models[0].id},{...row(hourly),line:"other"}])
+    assert.equal(webAccessPaused(site),false,"API 或其他线路异常不影响官网")
+    installMonitoring(until,[row(hourly.slice(1))])
+    assert.equal(webAccessStatus(site),"paused","恰好 24 小时")
+    installMonitoring(until,[row([check(26),check(16),check(11),check(1)])])
+    assert.equal(webAccessStatus(site),"paused","零星漏采不清除持续的失败记录")
+    installMonitoring(until,[row(hourly)])
+    assert.equal(webAccessPaused(site),true)
+    assert.equal(webAccessPaused(cloud),false,"演示服务商不可暂停")
+    rememberWeb(site,decodeOutcome(1200,true,now))
+    assert.equal(webAccessPaused(site),false,"当前官网恢复即生效")
+    installMonitoring(until,[row(hourly.slice(2))],{[site.id]:decodeOutcome(0,true,now)})
+    assert.equal(webAccessPaused(site),true,"最新未归档样本可延续之前的失败")
+    installMonitoring(until,[row([[until-26*hour,26*hour/slotMs,503]])])
+    assert.equal(webAccessPaused(site),true,"连续压缩记录按实际首尾时间判定")
+    installMonitoring(until,hourly.map(([time])=>({...row([[time,1,451]]),spans:undefined})).reverse())
+    assert.equal(webAccessPaused(site),true,"稀疏记录不依赖返回顺序")
+    const week=7*24*hour/slotMs
+    const exactWeek=[[until-(week+1)*slotMs,week+1,503]]
+    installMonitoring(until,[row(exactWeek)])
+    assert.equal(webAccessStatus(site),"paused","恰好 7 天仍处于暂停状态")
+    installMonitoring(until,[row(exactWeek)],{[site.id]:decodeOutcome(0,true,now)})
+    assert.equal(webAccessStatus(site),"stopped","超过 7 天即使未入驻也标记停止运营")
+    assert.equal(webAccessPaused(site),true,"停止运营期间不可跳转官网")
+    rememberWeb(site,decodeOutcome(7500,true,now+slotMs))
+    assert.equal(webAccessStatus(site),"open","缓慢但可达也应解除停止运营标记")
+    installMonitoring(until,[row([[until-10*24*hour,week,451],...hourly])])
+    assert.equal(webAccessStatus(site),"paused","长期断采前的异常不影响当前已满一天的暂停")
+  }finally{
+    installConfig(initialConfig,"demo")
+    installMonitoring(before,[])
+  }
+})
 
 test("站点 API 按请求总数汇总，跨组同时采样分别计入，排除隐藏分组和其他线路",()=>{
   const until=end
@@ -132,7 +188,10 @@ test("切换日期范围仍能追溯同一时刻的模拟原始采样",()=>{
   const day=historyFor(cloud,general,"api","day")
   const week=historyFor(cloud,general,"api","week")
   const month=historyFor(cloud,general,"api","month")
-  assert.deepEqual([day.buckets.length,week.buckets.length,month.buckets.length],[24,28,30])
+  assert.deepEqual([day.buckets.length,week.buckets.length,month.buckets.length],[24,24,30])
+  assert.equal(week.buckets[0].start,end-7*86400000)
+  assert.ok(week.buckets.every((b,i)=>b.end-b.start===7*3600000&&(!i||week.buckets[i-1].end===b.start)))
+  assert.equal(week.buckets.at(-1).end,end)
   assert.deepEqual(month.samples.slice(-week.samples.length),week.samples)
   assert.deepEqual(week.samples.slice(-day.samples.length),day.samples)
   assert.equal(month.buckets.at(-1).uptime,day.uptime)
