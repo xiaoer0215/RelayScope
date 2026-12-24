@@ -4,7 +4,8 @@ import {Link} from "./state"
 import {useAccountQuery} from "./inbox"
 import {tr} from "./i18n"
 import {timestamp} from "./api"
-import {activeLine} from "./config"
+import {activeLine,settings} from "./config"
+import {isPageHidden} from "./page-visibility"
 import {formatCount,models,protocols,ratioText,type Protocol,type Provider} from "./data"
 import type {GrantInfo} from "./contracts"
 import {GrantPlanEditor,GrantPlanField,grantPlanLabel,useGrantPlan} from "./grant-plan"
@@ -21,14 +22,14 @@ import {useConfirm} from "./ui/confirm"
 type Grant=GrantInfo&{baseUrl:string,alias:string,protocol:Protocol,tokenRevision:number}
 type Plan=ReturnType<typeof ownerPlans>[number]
 
-function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans:Plan[],website:boolean,grants:Grant[],close:(saved?:boolean)=>void}){
+function NewGrant({provider,line,plans,website,grants,close,refresh}:{provider:Provider,line:string,plans:Plan[],website:boolean,grants:Grant[],close:(saved?:boolean)=>void,refresh:()=>void}){
   const [planId,choose]=useState("")
   const [modelId,select]=useState("")
   const {busy,send}=useMemberAction()
   const plan=plans.find(p=>p.id===planId)??plans[0]
   const entry=plan?.entries.find(entry=>entry.model.id===modelId)??plan?.entries[0]
-  const exists=entry&&grants.find(row=>row.group===entry.group.id&&row.model===entry.model.id&&row.line===activeLine&&!row.revokedAt)
-  const selection=useGrantPlan("account",entry&&!exists?{service:provider.id,group:entry.group.id,model:entry.model.id,line:activeLine}:undefined,"connect")
+  const exists=entry&&grants.find(row=>row.group===entry.group.id&&row.model===entry.model.id&&row.line===line&&!row.revokedAt)
+  const selection=useGrantPlan("account",entry&&!exists?{service:provider.id,group:entry.group.id,model:entry.model.id,line}:undefined)
   if(!entry)return <OwnerEmpty>{tr("站点的接口协议和可用分组确认后即可授权探测。")}</OwnerEmpty>
   const {model,group}=entry
   return <form className="member-form probe-new" autoComplete="off" onSubmit={async e=>{
@@ -40,11 +41,16 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
     const fields=new FormData(form)
     token.value=""
     fields.delete("token")
-    const saved=await send("account/grants",{service:provider.id,group:group.id,model:model.id,line:activeLine,destination:provider.access,
-      website:fields.has("website")?provider.domain:undefined,token:tokenValue,...selection.scope,repeatSuite:selection.scope.suiteEnabled,confirmed:fields.has("confirm")},tr("授权已保存"),false)
-    if(saved)close(true)
+    const saved=await send<{id:string,worker:boolean}>("account/grants",{service:provider.id,group:group.id,model:model.id,line,destination:provider.access,
+      website:fields.has("website")?provider.domain:undefined,token:tokenValue,...selection.scope,repeatSuite:true,confirmed:fields.has("confirm")},tr("已接入，正在安排首次探测"),false)
+    if(!saved)return
+    close(true)
+    if(!saved.worker){
+      await send("account/grants/run",{id:saved.id},tr("首次探测完成"),false)
+      refresh()
+    }
   }}>
-    <p className="owner-probe-note">{tr("指定一个分组与型号。按平台全局频率采样，最多每小时一次，可另行允许自动验真，实际调用可能消耗站点余额。")}</p>
+    <p className="owner-probe-note">{tr("保存后发起首次探测，后续按平台频率执行所选方案。每次调用可能消耗站点额度。")}</p>
     <div className="panel-pair">
       <label>{tr("接入分组")}<NativeSelect disabled={busy} value={plan.id} onChange={e=>{choose(e.target.value);select("")}}>
         {plans.map(p=><option key={p.id} value={p.id}>{p.name} · {tr(ratioText(p.ratio))}</option>)}
@@ -53,16 +59,17 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
         {plan.entries.map(({model})=><option key={model.id} value={model.id}>{model.name}</option>)}
       </NativeSelect></label>
     </div>
-    <div className="probe-destination"><span>{tr("授权目标")}</span><code dir="ltr">{provider.access}</code><bdi>{tr(protocols[group.protocol].title)}</bdi><bdi>{monitorPoint(activeLine)}</bdi></div>
-    {exists?<p role="status">{tr("已授权")} · {grantPlanLabel(exists)}</p>:<fieldset key={[provider.access,group.id,model.id,activeLine].join("/")} disabled={busy}>
+    <div className="probe-destination"><span>{tr("授权目标")}</span><code dir="ltr">{provider.access}</code><bdi>{tr(protocols[group.protocol].title)}</bdi><bdi>{monitorPoint(line)}</bdi></div>
+    {exists?<p role="status">{tr("已授权")} · {grantPlanLabel(exists)}</p>:<fieldset key={[provider.access,group.id,model.id,line].join("/")} disabled={busy}>
       <details className="probe-guidance"><summary>{tr("授权须知")}</summary><ProbeAdvice/></details>
       <label>{tr("专用探测令牌")}<Input name="token" type="password" dir="ltr" required maxLength={4096} autoComplete="new-password"/></label>
       {website&&<label className="member-check"><input type="checkbox" name="website"/><span>{tr("允许采样时访问官网 https://")}<bdi>{provider.domain}</bdi>{tr("/，不携带令牌")}</span></label>}
       <GrantPlanField state={selection}/>
+      {selection.error&&!isPageHidden("account/support",settings.branding.hiddenPages)&&<Link className="read-link" to="account/support">{tr("联系我们")}</Link>}
       <label className="member-check" key={selection.value}><input type="checkbox" name="confirm" required disabled={!selection.ready}/>{tr("我有权授权此站，明确同意托管专用令牌并公开探测结果，知晓可随时撤销。")}</label>
     </fieldset>}
     <footer><Button type="button" variant="outline" disabled={busy} onClick={()=>close()}>{tr("取消")}</Button>
-      {!exists&&<Button type="submit" disabled={busy||!selection.ready}><ShieldCheck/>{tr("确认授权")}</Button>}</footer>
+      {!exists&&<Button type="submit" disabled={busy||!selection.ready}><ShieldCheck/>{tr("保存并发起探测")}</Button>}</footer>
   </form>
 }
 
@@ -90,6 +97,11 @@ function GrantRecord({row,group,refresh}:{row:Grant,group:string,refresh:()=>voi
           if(saved)refresh()
           return saved
         }}/>
+        {row.summary!=="检测中"&&(!row.nextRun||row.nextRun<=Date.now())&&<Button type="button" size="sm" variant="outline" disabled={busy||editing} onClick={async()=>{
+          if(!await confirmAction(tr("此次探测将使用供应商授权额度，确认执行？")))return
+          await send("account/grants/run",{id:row.id},tr("已完成本次探测"),false)
+          refresh()
+        }}>{tr("立即探测")}</Button>}
         <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy} onClick={()=>edit(!editing)}><KeyRound/>{tr("更换令牌")}</Button>
         <Button type="button" size="sm" variant="ghost" className="probe-revoke" disabled={busy} onClick={async()=>{
           if(await confirmAction(tr("立即停止探测并清除托管内容？"))&&await send("account/revoke-grant",{id:row.id},tr("授权已撤销"),false))refresh()
@@ -100,6 +112,7 @@ function GrantRecord({row,group,refresh}:{row:Grant,group:string,refresh:()=>voi
     {editing&&active&&<form key={row.tokenRevision} className="member-form probe-rotate" autoComplete="off" onSubmit={async e=>{
       e.preventDefault()
       const form=e.currentTarget
+      if(busy)return
       const field=form.elements.namedItem("token") as HTMLInputElement
       const token=field.value.trim()
       field.value=""
@@ -193,7 +206,7 @@ export function ProbeWorkspace({provider,picker}:{provider:Provider,picker:React
       </div>
       {error?<p className="member-error" role="alert">{error} <Button size="sm" variant="outline" onClick={refresh}>{tr("刷新")}</Button></p>:!options.item||!records?<p className="empty-line" role="status">{tr("正在加载分组…")}</p>:<>
         {section==="groups"&&<VisibilityEditor item={options.item} key={options.item.revision} site={provider} close={revision=>close(!!revision)}/>}
-        {section==="new"&&<NewGrant provider={provider} grants={records} plans={groups.filter(g=>!g.hidden&&g.entries.length)} website={!!websites.item?.includes(provider.domain)} close={close}/>}
+        {section==="new"&&<NewGrant key={provider.id} provider={provider} line={options.item.probeLine??activeLine} refresh={refresh} grants={records} plans={groups.filter(g=>!g.hidden&&g.entries.length)} website={!!websites.item?.includes(provider.domain)} close={close}/>}
         {websites.error&&<p className="member-error">{websites.error}</p>}
       </>}
     </section>

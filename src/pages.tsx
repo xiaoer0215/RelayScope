@@ -40,7 +40,8 @@ export function SearchBox({placeholder,large=false}:{placeholder:string,large?:b
 }
 export function ModelCatalog(){
   const {r,patch}=useApp()
-  const found=newestModels(models.filter(m=>(!r.family||r.family===m.brand)&&[m.name,m.alias,m.type,m.family,m.vendor].join(" ").toLowerCase().includes(r.q.trim().toLowerCase())),model=>model)
+  const query=r.q.trim().toLowerCase()
+  const found=newestModels(models.filter(m=>(!r.family||r.family===m.brand)&&(!query||[m.name,m.alias,m.type,m.family,m.vendor,tr(m.type),tr(m.vendor)].join(" ").toLowerCase().includes(query))),model=>model)
   return <section className="wrap page">
     <Crumbs label={tr("模型库")}/>
     <div className="simple-head"><div><h1>{tr("模型库")}</h1><p>{tr("选择型号，查看各服务商支持的分组、协议与调用状态。")}</p></div><SearchBox placeholder={tr("查找模型名称或厂商")}/></div>

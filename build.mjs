@@ -27,6 +27,8 @@ const fingerprint=value=>createHash("sha256").update(value).digest("hex").slice(
 const {languages}=await import("./src/public-paths.ts")
 const translations=Object.fromEntries(Object.keys(languages).map(code=>[code,read("src/locales/"+code+".json")]))
 const localeVersions=Object.fromEntries(Object.entries(translations).map(([code,json])=>[code,fingerprint(json)]))
+// The retry label must be available even when the locale request itself fails.
+const localeRetry=Object.fromEntries(Object.entries(translations).map(([code,json])=>[code,JSON.parse(json)["Could not load the page. Retry"]]))
 const worker=await build({entryPoints:["src/identity-worker.ts"],platform:"browser",target:"es2022",bundle:true,
   write:false,format:"iife",minify:true,legalComments:"inline"})
 const workerJS=worker.outputFiles[0].text
@@ -35,7 +37,7 @@ const iqWorker=await build({entryPoints:["src/iq-worker.ts"],platform:"browser",
 const iqJS=iqWorker.outputFiles[0].text
 const bundle=await build({
   entryPoints:["src/start.ts"],platform:"browser",target:"es2022",bundle:true,write:false,format:"iife",
-  jsx:"automatic",define:{ "process.env.NODE_ENV":'"production"',MODEL_ICONS:JSON.stringify(icons),IDENTITY_WORKER_VERSION:JSON.stringify(fingerprint(workerJS)),IQ_WORKER_VERSION:JSON.stringify(fingerprint(iqJS)),LOCALE_VERSIONS:JSON.stringify(localeVersions) },
+  jsx:"automatic",define:{ "process.env.NODE_ENV":'"production"',MODEL_ICONS:JSON.stringify(icons),IDENTITY_WORKER_VERSION:JSON.stringify(fingerprint(workerJS)),IQ_WORKER_VERSION:JSON.stringify(fingerprint(iqJS)),LOCALE_VERSIONS:JSON.stringify(localeVersions),LOCALE_RETRY:JSON.stringify(localeRetry) },
   metafile:true,minify:true,legalComments:"inline"
 })
 const js=bundle.outputFiles[0].text

@@ -5,6 +5,9 @@ import {operator,rate} from "../auth.ts"
 import {secret,type Database,type Executor} from "../database.ts"
 import {AppError,ephemeralToken,hostname,shortId} from "../validation.ts"
 import {getModels,getServices,recordChange,saveService} from "../repository.ts"
+import {getSuites} from "../suites.ts"
+import type {GrantPlans} from "../../src/contracts.ts"
+import {scheduledPlan,scheduledPresets} from "../../src/verification-plan.ts"
 import {createOperatorGrant,vaultEnabled} from "./consent.ts"
 import {discoverModels} from "./models.ts"
 
@@ -50,7 +53,9 @@ export async function submitToken(tx:Executor,env:NodeJS.ProcessEnv,id:string,do
 
 const applicationTokenRequest=z.object({id:z.uuid(),domain:hostname}).strict()
 type TokenRequest=z.infer<typeof applicationTokenRequest>
-const assign=applicationTokenRequest.extend({previewId:z.uuid(),model:shortId,confirmed:z.literal(true)}).strict()
+const assign=applicationTokenRequest.extend({
+  previewId:z.uuid(),model:shortId,confirmed:z.literal(true),preset:z.enum(scheduledPresets).optional()
+}).strict()
 
 async function approvedToken(tx:Executor,{id,domain}:TokenRequest){
   const service="s-"+id.slice(0,12)
@@ -66,7 +71,7 @@ async function approvedToken(tx:Executor,{id,domain}:TokenRequest){
 export function registerApplicationTokens(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const protect={onRequest:app.csrfProtection,config:rate(12),bodyLimit:1024}
   // Short-lived, session-bound selection. The credential never enters this cache.
-  type Preview={session:string,application:string,revision:number,version:string,group:string,until:number,models:string[]}
+  type Preview={session:string,application:string,revision:number,version:string,group:string,until:number,models:Map<string,{alias:string,suite:number}>}
   const previews=new Map<string,Preview>()
   app.addHook("onClose",async()=>{previews.clear()})
   app.post("/api/v1/ops/application-token",protect,async(req,reply)=>{
@@ -93,32 +98,49 @@ export function registerApplicationTokens(app:FastifyInstance,db:Database,env:No
       if(!group||group.hidden)throw new AppError(409,"令牌分组与已发布的分组不一致，请先核对服务商资料。")
       const found=await discoverModels(site.access,group.protocol,key.token,AbortSignal.timeout(18000))
       const available=new Set(found.models.filter(alias=>!found.protocols[alias]?.length||found.protocols[alias].includes(group.protocol)))
-      const models=(await getModels(db)).filter(m=>available.has(m.alias)&&(group.modelIds.length<80||group.modelIds.includes(m.id))).map(m=>m.id)
-      if(!models.length)throw new AppError(409,"未匹配到可探测的型号，请先核对平台模型目录。")
+      // A matched model can be missing from the saved group until transfer succeeds.
+      // Evaluate the catalog suites in one batch without changing published groups.
+      const {matches,suites}=await db.transaction(async tx=>{
+        const matches=(await getModels(tx)).filter(m=>available.has(m.alias)&&(group.modelIds.length<80||group.modelIds.includes(m.id)))
+        if(!matches.length)throw new AppError(409,"未匹配到可探测的型号，请先核对平台模型目录。")
+        return {matches,suites:await getSuites(tx,matches)}
+      })
+      const models=new Map(matches.map((model,i)=>[model.id,{alias:model.alias,suite:suites[i].number}]))
+      const plansByModel:Record<string,GrantPlans["plans"]>=Object.fromEntries(matches.map((model,i)=>[
+        model.id,scheduledPresets.map(preset=>{
+          const {total,allowed,reason}=scheduledPlan(suites[i],model.alias,group.protocol,true,preset)
+          return {preset,total,allowed,reason}
+        })
+      ]))
       const previewId=randomUUID(),now=Date.now()
       for(const [id,item] of previews)if(item.until<=now)previews.delete(id)
       if(previews.size>=200)previews.delete(previews.keys().next().value!)
       previews.set(previewId,{session:req.session.sessionId,application:request.id,revision:site.revision,version:row.version_id,group:group.id,until:now+600000,models})
-      return {previewId,models,group:group.id,destination:site.access}
+      return {previewId,models:[...models.keys()],plansByModel,group:group.id,destination:site.access}
     }finally{key.token=""}
   })
   app.post("/api/v1/ops/application-token/connect",protect,async req=>{
     const actor=operator(req),request=assign.parse(req.body)
     const preview=previews.get(request.previewId)
-    if(!preview||preview.session!==req.session.sessionId||preview.until<=Date.now()||preview.application!==request.id||!preview.models.includes(request.model))
+    const selected=preview?.models.get(request.model)
+    if(!preview||!selected||preview.session!==req.session.sessionId||preview.until<=Date.now()||preview.application!==request.id)
       throw new AppError(409,"请重新读取可用模型。")
     const result=await db.transaction(async tx=>{
       const {site,row}=await approvedToken(tx,request)
       const group=site.groups.find(g=>g.id===preview.group)
       if(!group||group.hidden||site.revision!==preview.revision||row.version_id!==preview.version)throw new AppError(409,"请重新读取可用模型。")
+      const model=(await getModels(tx)).find(m=>m.id===request.model)
+      if(!model||model.alias!==selected.alias||request.preset&&(await getSuites(tx,[model]))[0].number!==selected.suite)
+        throw new AppError(409,"请重新读取可用模型。")
       const key=open(env,row)
       try{
         if(!group.modelIds.includes(request.model)){
           group.modelIds.push(request.model)
           await saveService(tx,site,actor)
         }
+        // Legacy clients only confirmed connectivity. Only an explicit preset grants recurring verification.
         const grant=await createOperatorGrant(tx,env,actor,{confirmed:true,service:site.id,group:group.id,model:request.model,line:env.PROBE_LINE??"main",
-          destination:site.access,token:key.token,suiteEnabled:false})
+          destination:site.access,token:key.token,suiteEnabled:request.preset!==undefined,preset:request.preset})
         // Transfer custody atomically. Revocation must not leave a second copy on the application.
         const removed=await tx.run("DELETE FROM application_tokens WHERE application_id=? AND version_id=?",[request.id,row.version_id])
         if(!removed)throw new AppError(409,"请重新读取可用模型。")

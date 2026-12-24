@@ -1,6 +1,7 @@
 import {summarizeCalls,missingTokenizerUsage,prefixReading,type CallUsage,type ControlReading} from "../../src/usage.ts"
 import {randomInt} from "node:crypto"
 import {isIP} from "node:net"
+import {siteProbeHost} from "../../src/ownership-host.ts"
 import {AppError} from "../validation.ts"
 import {attachSuite} from "../suites.ts"
 import {singleUseClient,ProbeFailure,type Ask} from "./transport.ts"
@@ -28,20 +29,20 @@ export {singleUseClient,ProbeFailure} from "./transport.ts"
 
 export type TargetRoute={provider:ServiceRecord,group:GroupRecord,model:Model,line:string,suite:Suite}
 export function allowedOrigins(env:NodeJS.ProcessEnv){
-  return (env.PROBE_ORIGINS??"").split(",").map(v=>v.trim()).filter(Boolean)
+  return (env.PROBE_ORIGINS??"").split(",").map(v=>v.trim()).filter(Boolean).map(value=>
+    /^https:\/\/[a-z0-9.-]+(?::443)?\/?$/i.test(value)?value.toLowerCase().replace(/(?::443)?\/?$/,""):value)
 }
 export function allowedRoute(route:TargetRoute,env:NodeJS.ProcessEnv){
   const url=new URL(route.provider.access)
   return url.protocol==="https:"&&!url.port&&!url.username&&!url.password&&!url.search&&!url.hash&&!isIP(url.hostname)
     &&allowedOrigins(env).includes(url.origin)&&(env.PROBE_LINE||"main")===route.line
 }
-// Only explicit operator grants and grants from verified owners may opt into site-bound routing.
+// The current owner authorizes the registered site. Operators still need deployment permission.
 export function grantRoute(route:TargetRoute,env:NodeJS.ProcessEnv,source:GrantInfo["source"]){
-  const enabled=source==="operator"?env.PROBE_OPERATOR_TARGETS:source==="merchant"?env.PROBE_MERCHANT_TARGETS:undefined
-  if(allowedRoute(route,env)||enabled!=="1")return env
+  const enabled=source==="merchant"?route.provider.verifiedOwner:source==="operator"&&env.PROBE_OPERATOR_TARGETS==="1"
+  if(!enabled||allowedRoute(route,env))return env
   const url=new URL(route.provider.access)
-  const domain=route.provider.domain
-  if(url.hostname!==domain&&!url.hostname.endsWith("."+domain))return env
+  if(!siteProbeHost(url.hostname,route.provider.domain))return env
   return {...env,PROBE_ORIGINS:url.origin}
 }
 export async function probeClient(scope:TargetRoute,token:string,env:NodeJS.ProcessEnv,signal:AbortSignal){

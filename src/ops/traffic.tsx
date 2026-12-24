@@ -38,7 +38,7 @@ export function TrafficPanel({compact=false}:{compact?:boolean}){
   ]:[]
   const max=Math.max(1,...(item?.days.map(d=>d.visitors)??[]))
   return <>
-    <Block title={compact?tr("今日访问"):tr("访问概览")} hint={compact?undefined:(data.mode==="demo"?tr("演示库包含模拟历史访问。"):"")+tr("每天零点重新统计。跨日为每日人数之和，详情与官网按各服务商分别去重。")}
+    <Block title={compact?tr("今日访问"):tr("访问概览")} hint={compact?undefined:(data.mode==="demo"?tr("演示库包含模拟历史访问。")+" ":"")+tr("每天零点重新统计。跨日为每日人数之和，详情与官网按各服务商分别去重。")}
       action={compact?<a className="read-link" href="#traffic">{tr("访问统计")}<ExternalLink size={14}/></a>:undefined}>
       {!compact&&<form className="ops-filter traffic-filter @max-[761px]/admin:grid @max-[761px]/admin:grid-cols-2" onSubmit={e=>{e.preventDefault();pick(tr("自定义"));setWindow({from,to})}}>
         <div className="period-picker">{[[tr("今日"),today],[tr("近 7 天"),toDay(6)],[tr("本月"),today.slice(0,8)+"01"]].map(([name,date])=>

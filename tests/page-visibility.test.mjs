@@ -92,7 +92,7 @@ test("隐藏页的专属读写接口返回 404，保留其他页面、后台审�
   const more=await ops("ops/branding",{...hidden,hiddenPages:[...hiddenPages,"account/verifications",
     "account/probe","account/reviews","account/benefits"]})
   for(const path of ["account/site-groups","account/appeals","account/grants","my-checks?page=1"])await request(path,undefined,404)
-  for(const path of ["account/site-groups","account/voucher","account/trial","account/rotate-grant","verification/unshare"])await request(path,{},404)
+  for(const path of ["account/site-groups","account/voucher","account/trial","account/rotate-grant","account/grants/run","verification/unshare"])await request(path,{},404)
   await ops("ops/branding",{...more,hiddenPages:[]})
   await request("announcements")
   await request("account/messages")

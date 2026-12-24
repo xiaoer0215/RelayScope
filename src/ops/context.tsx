@@ -1,4 +1,5 @@
 import {tr} from "../i18n"
+import {formatCount} from "../data"
 import {Children,cloneElement,createContext,Fragment,isValidElement,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react"
 import {ChevronLeft,ChevronRight,Inbox,Search,SearchX} from "lucide-react"
 import {createPortal} from "react-dom"
@@ -48,15 +49,15 @@ function GridPager({info,change}:{info:RemotePage,change:(page:number,size:numbe
  const {page,pages,size,total}=info
  const start=total?(page-1)*size+1:0
  return <nav className="ops-pager" aria-label={tr("结果分页")}>
-   <span className="me-auto text-[12px] text-ops-muted tabular-nums @max-[496px]/admin:basis-full"><bdi dir="ltr">{start}–{Math.min(total,page*size)} / {total.toLocaleString(document.documentElement.lang)}</bdi></span>
+   <span className="me-auto text-[12px] text-ops-muted tabular-nums @max-[496px]/admin:basis-full"><bdi>{tr("{{from}}–{{to}} 条，共 {{total}} 条",{from:formatCount(start),to:formatCount(Math.min(total,page*size)),total:formatCount(total)})}</bdi></span>
    <label className="inline-flex flex-wrap items-center gap-2 text-xs">{tr("每页条数")}
      <NativeSelect aria-label={tr("每页条数")} value={size} onChange={event=>change(1,Number(event.target.value))}>
-       {[10,25,50,100].map(value=><option key={value} value={value}>{value}</option>)}
+       {[10,25,50,100].map(value=><option key={value} value={value}>{formatCount(value)}</option>)}
      </NativeSelect>
    </label>
    {pages>1&&<div className="flex items-center gap-2">
      <Button type="button" variant="outline" size="icon" disabled={page<=1} aria-label={tr("上一页")} onClick={()=>change(page-1,size)}><ChevronLeft className="rtl:rotate-180"/></Button>
-     <span className="text-xs tabular-nums"><bdi dir="ltr">{page} / {pages}</bdi></span>
+     <span className="text-xs tabular-nums"><bdi dir="ltr">{formatCount(page)} / {formatCount(pages)}</bdi></span>
      <Button type="button" variant="outline" size="icon" disabled={page>=pages} aria-label={tr("下一页")} onClick={()=>change(page+1,size)}><ChevronRight className="rtl:rotate-180"/></Button>
    </div>}
  </nav>
@@ -97,7 +98,7 @@ export function Grid<T>({items,headers,render,terms,placeholder,filters,empty=tr
  return <>
   {(terms||filters)&&<div className="ops-filter" onChange={()=>move(1)}>
     {terms&&<label className="ops-search"><Search size={15}/><Input aria-label={placeholder??tr("搜索记录")} placeholder={placeholder??tr("搜索记录")} type="search" value={search} onChange={e=>setSearch(e.target.value)}/></label>}
-    {filters}{!remote&&<span role="status">{tr("共")} {filtered.length.toLocaleString(document.documentElement.lang)} {tr("条")}</span>}
+    {filters}{!remote&&<span role="status">{tr("共计 {{total}} 条记录",{total:formatCount(filtered.length)})}</span>}
   </div>}
   {info.total?<div ref={anchor} className="ops-scroll ops-records @container/records scroll-mt-3.5" data-actions={headers.at(-1)===tr("操作")}>
    <Table role="table" className="min-w-0 text-ops-body whitespace-normal tabular-nums">
@@ -111,7 +112,7 @@ export function Grid<T>({items,headers,render,terms,placeholder,filters,empty=tr
      {query&&<Button type="button" size="sm" variant="outline" onClick={()=>{setSearch("");move(1)}}>{tr("清空搜索")}</Button>}
    </div>}
   {info.total>10||info.pages>1?<GridPager info={info} change={change}/>:remote&&info.total>0&&
-    <div className="ops-pager"><span role="status">{tr("共")} {info.total.toLocaleString(document.documentElement.lang)} {tr("条")}</span></div>}
+    <div className="ops-pager"><span role="status">{tr("共计 {{total}} 条记录",{total:formatCount(info.total)})}</span></div>}
  </>
 }
 export function EditActions({text,onCancel}:{text:string,onCancel?:()=>void}){

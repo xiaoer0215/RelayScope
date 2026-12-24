@@ -20,7 +20,7 @@ import {CompactScore,VerificationEligibility} from "./score"
 import {verifyLink} from "./verify"
 import {DishonestMark,Heat} from "./community-context"
 
-const factorNames={availability:tr("可用率下限"),verification:tr("验真通过率下限")}
+const factorNames={availability:"可用率下限",verification:"验真通过率下限"}
 export function RankingMethod(){
   const w=settings.weights
   return <div className="method-explainer">
@@ -32,10 +32,13 @@ export function RankingMethod(){
 }
 function ScoreCell({row}:{row:RankedSite}){
   const {r}=useApp()
-  if(row.reason)return <span className="rank-reason">{tr(row.reason)}</span>
+  if(row.reason){
+    const minimum=row.reason.match(/^验真不足 (\d+) 次$/)
+    return <span className="rank-reason">{minimum?tr("验真不足 {{count}} 次",{count:minimum[1]}):tr(row.reason)}</span>
+  }
   const axes=Object.keys(factorNames) as (keyof typeof factorNames)[]
   const values=axes.map(key=>row[key]*settings.weights[key])
-  const title=axes.map((key,i)=>factorNames[key]+" "+values[i].toFixed(2)+tr(" 分")).join(" · ")
+  const title=axes.map((key,i)=>tr(factorNames[key])+" "+values[i].toFixed(2)+tr(" 分")).join(" · ")
   if(r.board!=="total")return <b className="rank-value">{percent(row.score)}</b>
   return <div className="rank-value" title={title} aria-label={title}>
     <b>{row.score?.toFixed(2)}</b><span>{axes.map((key,i)=><i key={key} className={key} style={{width:values[i]+"%"}}/>)}</span>
@@ -56,7 +59,7 @@ function Row({row}:{row:RankedSite}){
       <Link data-label={tr("验真")} title={entry?tr(verdicts[reportOutcome(entry)]):tr("发起验真")} className={"rank-check"+(entry?" scored "+outcomeTone(reportOutcome(entry)):"")} to={entry?"check/"+entry.id:group&&model?verifyLink(p.id,group.id,model.id):"verify?service="+p.id}>
       {entry?<CompactScore report={entry}/>:tr("去验真")}<ChevronRight size={13}/></Link>}
     <span className="rank-uptime"><small>{tr("可用率")} </small>{percent(metrics.uptime)}</span>
-    <Link to={path+"&section=checks"} className="rank-count" title={row.targets+tr(" 个监测对象，共 ")+metrics.coverage+" / "+metrics.expected+tr(" 次有效采样")}><small>{tr("采样")} </small>{formatCount(metrics.coverage)} <span> / {formatCount(metrics.expected)}</span></Link>
+    <Link to={path+"&section=checks"} className="rank-count" title={tr("监测对象")+" "+formatCount(row.targets)+" · "+tr("有效 / 计划采样")+" "+formatCount(metrics.coverage)+" / "+formatCount(metrics.expected)}><small>{tr("采样")} </small>{formatCount(metrics.coverage)} <span> / {formatCount(metrics.expected)}</span></Link>
     <Heat p={p}/>
   </div>
 }
@@ -75,7 +78,7 @@ export function Leaderboard(){
     </div>
     <div className="board-bar"><nav className="lab-tabs" aria-label={tr("榜单类型")}>
       {(Object.keys(boards) as Board[]).map(key=><button key={key} aria-current={r.board===key?"page":undefined}
-        onClick={()=>patch({board:key,excluded:false})}>{boards[key]}</button>)}
+        onClick={()=>patch({board:key,excluded:false})}>{tr(boards[key])}</button>)}
     </nav><PeriodPicker includeDay={false}/></div>
     <div className="rank-meta">
       <div className="rank-scope"><button aria-pressed={!r.excluded} onClick={()=>patch({excluded:false})}>{tr("已入榜")} <b>{eligible}</b></button>

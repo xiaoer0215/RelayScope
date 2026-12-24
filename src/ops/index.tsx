@@ -65,9 +65,9 @@ function Overview(){
  const visible=data.services.filter(p=>p.active&&(!p.simulated||!data.archive.records))
  const can=(key:string)=>hasPermission(data.access,key)
  const metrics=[
-  {path:"services",label:tr("展示中服务商"),n:visible.length,sub:formatCount(visible.reduce((n,p)=>n+planCount(p),0))+tr(" 个分组"),icon:Layers3},
+  {path:"services",label:tr("展示中服务商"),n:visible.length,sub:tr("分组")+" · "+formatCount(visible.reduce((n,p)=>n+planCount(p),0)),icon:Layers3},
   {path:"applications",label:tr("待审核申请"),n:data.applications.filter(a=>a.stage==="pending").length,sub:tr("查看收录申请"),icon:FileCheck2},
-  {path:"checks",label:tr("验真记录"),n:data.checkTotals.all,sub:formatCount(data.checkTotals.private)+tr(" 份个人检测"),icon:Fingerprint},
+  {path:"checks",label:tr("验真记录"),n:data.checkTotals.all,sub:tr("个人检测")+" · "+formatCount(data.checkTotals.private),icon:Fingerprint},
   {path:"grants",label:tr("有效探测授权"),n:data.grants.filter(row=>row.consentedAt&&!row.revokedAt).length,sub:tr("授权与探测"),icon:ShieldCheck}
  ].filter(m=>can(m.path))
  const counts={...data.pending,claims:data.community.claims.filter(c=>c.stage==="pending").length,offers:data.community.offers.filter(o=>o.stage==="pending").length,applications:data.applications.filter(a=>a.stage==="pending").length}
@@ -107,7 +107,7 @@ function Overview(){
    <dl className="ops-facts">
      <div><dt>{tr("数据库")}</dt><dd>{data.driver==="sqlite"?"SQLite":"MySQL"}</dd></div>
      <div><dt>{tr("已写入采样")}</dt><dd>{formatCount(data.sampleCount)}</dd></div>
-     <div><dt>{tr("启用验真方案")}</dt><dd>{data.suites.filter(s=>s.enabled).length} / {data.models.length}</dd></div>
+     <div><dt>{tr("启用验真方案")}</dt><dd>{formatCount(data.suites.filter(s=>s.enabled).length)} / {formatCount(data.models.length)}</dd></div>
      <div><dt>{tr("公开验真")}</dt><dd>{formatCount(data.checkTotals.public)} {tr("份")}</dd></div>
    </dl>
   </Block>}
@@ -240,13 +240,13 @@ export function Operations(){
       return <div className="ops-nav-group workspace-group" key={index} data-current={active}>
         <button type="button" aria-expanded={open} aria-controls={"ops-section-"+index} onClick={()=>navigation.toggle(String(index))}>
           <span>{title}</span>
-          {!open&&count>0&&<small>{count}</small>}<ChevronDown size={15}/>
+          {!open&&count>0&&<small>{formatCount(count)}</small>}<ChevronDown size={15}/>
         </button>
         <div id={"ops-section-"+index} hidden={!open}>
           {items.map(k=>{
             const Child=icons[k]
             return <a href={"#"+k} key={k} aria-current={k===current?"page":undefined}><Child size={17}/><span>{titles[k]}</span>
-              {!!alerts[k]&&<small>{alerts[k]}</small>}</a>
+              {!!alerts[k]&&<small>{formatCount(alerts[k]!)}</small>}</a>
           })}
         </div>
       </div>

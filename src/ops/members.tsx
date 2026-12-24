@@ -3,6 +3,7 @@ import {useEffect,useRef,useState,type FormEvent} from "react"
 import {ArrowLeft,ArrowRight,CalendarDays,Check,ClipboardList,Coins,Globe2,IdCard,KeyRound,MessageSquareText,Minus,Plus,Power,Search,UserRoundCog,Wallet} from "lucide-react"
 import {useTranslation} from "react-i18next"
 import {language,tr} from "../i18n"
+import {formatBalance as currency} from "./currency"
 import {get,messageFor,timestamp} from "../api"
 import {roleNames} from "../access"
 import {Button} from "../ui/button"
@@ -24,7 +25,6 @@ type Tab=typeof tabs[number][0]
 const accountFields="grid min-w-0 items-start gap-x-[22px] gap-y-4 @max-[656px]/editor:grid-cols-1 @max-[656px]/editor:gap-3"
 const roles=(user:User)=>user.access?tr(roleNames[user.access.role]):tr("普通用户")
 const points=(n:number)=>n.toLocaleString(language)
-const currency=(n:number)=>(n/100).toLocaleString(language,{style:"currency",currency:"CNY",minimumFractionDigits:2,maximumFractionDigits:2})
 
 function ProfileForm({info,close}:{info:Details,close:()=>void}){
   const {busy,save}=useOps()
@@ -216,7 +216,7 @@ function MemberEditor({user,close}:Props){
         {tab==="status"?<div className="user-account-status flex flex-wrap items-center justify-between gap-3.5">
           <p className="flex-[1_1_320px]">{tr("停用后账号无法登录，公开评价暂时隐藏，站点活动和托管授权会被撤销。")}</p>
           <Button type="button" variant={user.enabled?"destructive":"outline"} disabled={busy} onClick={async()=>{
-            if(!await confirmAction((user.enabled?tr("停用账号将撤销关联福利和探测授权，确认停用 "):tr("确认恢复 "))+user.handle+"？"))return
+            if(!await confirmAction(user.enabled?tr("停用账号将撤销关联福利和探测授权，确认停用 {{account}}？",{account:user.handle}):tr("确认恢复 {{account}}？",{account:user.handle})))return
             if(await save("members",{id:user.id,enabled:!user.enabled},tr("用户状态已更新")))close()
           }}><Power/>{tr(user.enabled?"停用":"恢复")}</Button>
         </div>:issue?<div role="alert">{issue} <Button type="button" variant="outline" onClick={()=>again(n=>n+1)}>{tr("重试")}</Button></div>

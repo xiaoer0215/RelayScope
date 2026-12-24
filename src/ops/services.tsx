@@ -9,7 +9,7 @@ import {siteRoute} from "../public-paths"
 import {href} from "../i18n"
 import {useEffect,useMemo,useState} from "react"
 import {ArrowLeft,ArrowUp,ChevronDown,ExternalLink,Plus,Trash2} from "lucide-react"
-import {planCount,protocols,ratioText,topics,type Protocol} from "../data"
+import {formatCount,planCount,protocols,ratioText,topics,type Protocol} from "../data"
 import {DirectoryOverview,JobSummary,useDirectoryRefresh} from "./directory"
 import {ServiceProbes} from "./probing"
 import {SubmittedToken} from "./submitted-token"
@@ -137,7 +137,7 @@ function Editor({item,finish}:{item:Editable,finish:()=>void}){
      action={<Button variant="outline" type="button" onClick={finish}><ArrowLeft/>{tr("返回列表")}</Button>}>
      <div className="ops-profile min-w-0 flex-wrap">
        {draft.logoId&&<img width="31" height="31" alt={tr("服务商标志")} src={"/api/v1/logo/"+draft.logoId}/>}
-       <b>{draft.platform||tr("未识别平台")}</b><span className="ops-help">{tr("从官网读取公开分组、倍率、站标和模型。预览后选择要应用的内容。")}</span>
+       <b>{draft.platform?tr(draft.platform):tr("未识别平台")}</b><span className="ops-help">{tr("从官网读取公开分组、倍率、站标和模型。预览后选择要应用的内容。")}</span>
        <Button type="button" variant="outline" disabled={loading||!draft.domain.trim()} onClick={detect}>{loading?tr("识别中…"):tr("重新识别")}</Button>
      </div>
      {source&&<div className="ops-inline"><span>{tr("旧站收录 ·")} {source.plans.length} {tr("个历史分组")}</span><span>{tr("加密账号 ·")} {accountState(archived?.state)}</span><span className="ops-help">{tr("历史账号只作归档。核实接口和分组后可申请独立探测授权。")}</span></div>}
@@ -201,18 +201,18 @@ export function Services(){
  if(route.view==="edit")return <Block title={tr("站点不存在")}><div className="ops-inline"><Button type="button" variant="outline" onClick={()=>open()}><ArrowLeft/>{tr("返回列表")}</Button></div></Block>
  return <div className="catalog-workspace @container/catalog min-w-0 catalog-list service-directory">
   {live&&<DirectoryOverview state={directory} total={data.services.filter(p=>!p.simulated&&p.active).length}/>}
-  <Block title={tr("服务商资料")} hint={data.archive.records?tr("旧站已归档 ")+data.archive.records.toLocaleString("zh-CN")+tr(" 条记录，含 ")+data.archive.accounts+tr(" 份加密账号（包括待审核申请）。"):tr("管理公开资料、模型分组、接入协议和展示状态。")}
+  <Block title={tr("服务商资料")} hint={data.archive.records?tr("旧站已归档 {{records}} 条记录，含 {{accounts}} 份加密账号（包括待审核申请）。",{records:formatCount(data.archive.records),accounts:formatCount(data.archive.accounts)}):tr("管理公开资料、模型分组、接入协议和展示状态。")}
    action={<Button onClick={()=>open("new")}><Plus/>{tr("新增服务商")}</Button>}>
    <Grid items={data.services.filter(p=>filter==="failed"?directory.index.get(p.id)?.result?.outcome==="failed":filter==="real"?!p.simulated:filter==="accounts"?archived.has(p.id):filter==="archive"?!!p.listing:filter==="all"||p.active===(filter==="visible"))}
     filters={<NativeSelect aria-label={tr("展示状态")} value={filter} onChange={e=>select(e.target.value)}>{data.archive.records>0&&<><option value="real">{tr("真实站点")}</option><option value="archive">{tr("旧站收录")}</option><option value="accounts">{tr("已归档账号")}</option></>}<option value="all">{tr("全部状态")}</option><option value="visible">{tr("展示中")}</option><option value="hidden">{tr("已隐藏")}</option>{live&&<option value="failed">{tr("读取失败")}</option>}</NativeSelect>}
     terms={p=>[p.name,p.domain,p.id].join(" ")} placeholder={tr("搜索名称、域名或标识")}
     headers={[tr("服务商"),tr("平台"),tr("分组"),tr("型号"),live?tr("公开资料识别"):tr("更新日期"),tr("状态"),tr("操作")]} render={p=>
-      <tr key={p.id}><td><b>{p.name}</b><small>{p.domain}</small>{archived.has(p.id)&&<small>{tr("加密账号 ·")} {accountState(archived.get(p.id))}</small>}</td><td data-label={tr("平台")}>{p.platform||"—"}</td><td data-label={tr("分组")}>{planCount(p)}{p.listing&&p.groups.length>0&&p.listing.plans.length>0&&<small>{p.listing.plans.length} {tr("个历史分组")}</small>}</td>
+      <tr key={p.id}><td><b>{p.name}</b><small>{p.domain}</small>{archived.has(p.id)&&<small>{tr("加密账号 ·")} {accountState(archived.get(p.id))}</small>}</td><td data-label={tr("平台")}>{p.platform?tr(p.platform):"—"}</td><td data-label={tr("分组")}>{planCount(p)}{p.listing&&p.groups.length>0&&p.listing.plans.length>0&&<small>{p.listing.plans.length} {tr("个历史分组")}</small>}</td>
        <td data-label={tr("型号")}>{new Set([...p.groups.flatMap(g=>g.modelIds),...p.listing?.modelIds??[]]).size}</td><td data-label={live?tr("公开资料识别"):tr("更新日期")}>{live?<JobSummary profile={directory.index.get(p.id)} web={directory.readings.get(p.id)}/>:p.updated}</td><td><Flag on={p.active}>{p.active?tr("展示中"):tr("已隐藏")}</Flag></td>
        <td><div className="ops-links"><button onClick={()=>open("edit",p.id)}>{tr("编辑")}</button>
          {live&&p.active&&!p.simulated&&<button disabled={busy||!!directory.index.get(p.id)?.next} onClick={()=>void directory.start(p.id)}>{tr("重新识别")}</button>}
          <button disabled={busy} onClick={async()=>{
-           if(p.active&&!await confirmAction(tr("确认隐藏 ")+p.name+tr("？该服务商关联的托管授权将被撤销。")))return
+           if(p.active&&!await confirmAction(tr("确认隐藏 {{name}}？该服务商关联的托管授权将被撤销。",{name:p.name})))return
            void save("service",{...editable(p),active:!p.active},p.active?tr("已隐藏服务商"):tr("已恢复展示"))
          }}>{p.active?tr("隐藏"):tr("展示")}</button>
          {p.active&&<a href={href(siteRoute(p))} aria-label={tr("查看前台")+" "+p.name} {...newTabProps(tr("查看前台"))}><ExternalLink size={14}/></a>}
@@ -349,7 +349,7 @@ export function Applications(){
       {Object.entries(phases).map(([id,label])=><option key={id} value={id}>{label}</option>)}</NativeSelect>}
     terms={row=>[row.name,row.domain,row.submittedBy].join(" ")} placeholder={tr("搜索申请名称、域名或提交人")}
     headers={[tr("服务商"),tr("提交人"),tr("平台"),tr("分组"),tr("提交时间"),tr("状态"),tr("操作")]} render={row=><tr key={row.id}>
-     <td><b>{row.name}</b><small>{row.domain}</small></td><td data-label={tr("提交人")}>{row.submittedBy||(origins.has(row.id)?tr("旧站申请"):tr("游客"))}{origins.get(row.id)?.state&&<small>{tr("已归档账号")}</small>}</td><td data-label={tr("平台")}>{row.detected?.platform||tr("未识别")}</td>
+     <td><b>{row.name}</b><small>{row.domain}</small></td><td data-label={tr("提交人")}>{row.submittedBy||(origins.has(row.id)?tr("旧站申请"):tr("游客"))}{origins.get(row.id)?.state&&<small>{tr("已归档账号")}</small>}</td><td data-label={tr("平台")}>{row.detected?.platform?tr(row.detected.platform):tr("未识别")}</td>
      <td data-label={tr("分组")}>{row.detected?.accountRead?.groups||submissionProfile(row).groups.length||"—"}</td>
      <td data-label={tr("提交时间")}>{timestamp(row.createdAt)}</td><td><Flag on={row.stage==="approved"}>{phases[row.stage]}</Flag></td>
      <td><button onClick={()=>{location.hash=opsLocation("applications","review",row.id);window.scrollTo(0,0)}}>{row.stage==="pending"?tr("审核资料"):tr("查看资料")}</button></td></tr>}/>

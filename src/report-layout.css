@@ -234,7 +234,7 @@
  .token-totals>div:nth-child(2n){border-inline-start:1px solid #e7edf3}
  .token-totals dd{font-size:18px}
 }
-.report-disclosure{margin:0 0 22px;padding:12px 15px;border:1px solid #e6eaf0;border-inline-start:3px solid #b6c2d0;border-radius:.3rem;background:#f8fafc;color:#657184;font-size:12px;line-height:1.85}
+.report-disclosure{margin:0 0 22px;padding:12px 15px;border:1px solid #e6eaf0;border-radius:.3rem;background:#f8fafc;color:#657184;font-size:12px;line-height:1.85}
 .report-disclosure p{margin:0}
 .report-lead .score-figure{display:flex;align-items:center;flex-direction:column;gap:0;border:none;padding:0;min-width:0}
 :is(.verification-result,.manual-output) [data-score-tone=green]{--score-color:var(--report-match);--score-ink:var(--report-match-text)}

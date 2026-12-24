@@ -2,6 +2,11 @@
 export function siteHost(domain:string){
   return domain.toLowerCase().replace(/\.$/,"").replace(/^www\.(?=[^.]+\.)/,"")
 }
+// The www alias can also point to the bare site. Subdomains must remain
+// under the registered hostname, never under an inferred parent domain.
+export function siteProbeHost(hostname:string,domain:string){
+  return siteHost(hostname)===siteHost(domain)||hostname.endsWith("."+domain)
+}
 export function proofHosts(domain:string){
   return Array.from(new Set([siteHost(domain),domain])).map(host=>"_relayscope."+host)
 }

@@ -76,7 +76,7 @@ export function About(){
     <p>{tr("数据截至")} {snapshot}{tr("。近 24 小时每格 1 小时，近 7 天每格 7 小时，近 30 天每格 24 小时。点选时间柱可查看采样明细。")}</p>
     <p>{tr("官网每小时检测一次。绿色表示响应不足 5 秒，橙色表示 5 至不足 10 秒，红色表示达到 10 秒或访问失败。浅蓝柱表示未采样。")}</p>
     <NumberedHeading number={5} title={tr("在线率、可用率与采样覆盖")}/>
-    <p>{websiteRateNote}</p>
+    <p>{tr(websiteRateNote)}</p>
     <p>{tr("API 可用率为成功次数除以有效采样次数。缺测只影响覆盖率，API 返回 HTTP 200 但回复为空也计为失败。")}</p>
     <NumberedHeading number={6} title={tr("如何使用排序？")}/>
     <p>{tr("综合排名按近 7 天的表现计算。最新上架按首次收录时间排列，口碑按有效星级排序，热度按当前余额排序。")} {tr("首页和服务商库的默认列表与热度降序列表先展示有效广告（最多 5 家），再展示管理员置顶，随后按自然排名排列。验真降序仅在同分时采用这一优先顺序。")} <Link newTab className="read-link" to="positions">{tr("展示口径")}</Link></p>

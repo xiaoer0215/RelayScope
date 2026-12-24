@@ -43,7 +43,7 @@ function EmailFields({purpose,actions,enabled=true,onFailure,policiesAccepted,ag
     }else onFailure?.()
   }
   return <>
-    <label>{tr("邮箱地址")}<Input ref={email} required type="email" pattern=".+@.+[.].{2,}" dir="ltr" name="email" autoComplete="email" maxLength={254}
+    <label>{tr("邮箱地址")}<Input ref={email} required type="email" pattern=".+@.+[.].{2,}" dir="ltr" name="email" autoComplete={purpose==="register"?"username":"email"} autoCapitalize="none" spellCheck={false} maxLength={254}
       placeholder="name@example.com" onChange={e=>{if(sentTo&&sentTo!==e.currentTarget.value)showSent("")}}/></label>
     {agreement}
     <div className="auth-code grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
@@ -135,20 +135,25 @@ export function SignIn({next,embedded=false}:{next?:string,embedded?:boolean}){
         const password=String(fields.get("password")??"")
         if((register||reset)&&password!==fields.get("confirm")){fail(tr("两次填写的密码不一致"));return}
         const proof={email:stringField(fields,"email"),code:stringField(fields,"code"),policiesAccepted:accepted}
-        const credentials={handle:stringField(fields,"handle"),password,policiesAccepted:accepted}
+        const credentials={handle:stringField(fields,"handle")||undefined,password,policiesAccepted:accepted}
         const success=register?await send("account/register",{...credentials,...(emailRegistration?proof:{})},tr("账号已创建")):
           reset?await send("account/password/reset",{...proof,newPassword:password},tr("密码已修改，请重新登录")):
           emailLogin?await send("account/email/login",proof,tr("已登录")):await send("account/login",credentials,tr("已登录"))
         if(success){form.reset();go("#/"+(reset?login:back))}
         else if(register)refresh()
       }}>
-        {!reset&&!emailLogin&&<div className="grid min-w-0 gap-1">
+        {!emailFlow&&<div className="grid min-w-0 gap-1">
           <label>{register?tr("登录账号"):tr("账号或邮箱")}<Input required name="handle" minLength={register?7:3} maxLength={register?15:254} pattern={register?"[a-zA-Z0-9]{7,15}":"\\s*\\S{3,}\\s*"} autoComplete="username" autoCapitalize="none" spellCheck={false}
             aria-describedby={register?handleHint:undefined} placeholder={register?undefined:tr("账号或邮箱")}/></label>
           {register&&<small id={handleHint} className="text-xs leading-5 text-slate-600">{tr("7～15 位，仅限英文字母或数字。")}</small>}
         </div>}
         {emailFlow&&<EmailFields actions={actions} purpose={reset?"reset":register?"register":"login"} enabled={!!options?.mail&&accepted} policiesAccepted={accepted}
           agreement={agreement} onFailure={refresh}/>}
+        {emailRegistration&&<details className="grid min-w-0 gap-2 text-sm">
+          <summary className="cursor-pointer text-slate-600">{tr("自定义登录账号（可选）")}</summary>
+          <label className="mt-2">{tr("登录账号")}<Input name="handle" minLength={7} maxLength={15} pattern="[a-zA-Z0-9]{7,15}" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={handleHint}/></label>
+          <small id={handleHint} className="text-xs leading-5 text-slate-600">{tr("7～15 位，仅限英文字母或数字。")}</small>
+        </details>}
         {!emailLogin&&<PasswordField newPassword={register||reset} reset={reset} forgot={options?.mail&&!register&&!reset?login+"&method=reset":undefined}/>}
         {(register||reset)&&<PasswordField confirm newPassword/>}
         {!emailFlow&&agreement}

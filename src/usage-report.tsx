@@ -68,7 +68,7 @@ export function DrawingPanel({drawing}:{drawing:DrawingResult}){
       </>}/></div>:<p role="alert"><TriangleAlert size={18}/>{tr(failure??(drawing.state==="invalid"?"模型未返回可展示的完整 SVG 图形。":"绘图请求未完成"))}</p>}
       <article>
         {call&&<div className="ride-usage">
-          <bdi>{protocols[call.protocol].title}</bdi>
+          <bdi>{tr(protocols[call.protocol].title)}</bdi>
           {used!==undefined&&<span>{tr("实际输出")} <b>{number(used)}</b>{limit!==undefined&&<> / {number(limit)}</>} Token</span>}
         </div>}
         {svg&&!drawing.animated&&<p className="drawing-mode">{tr("本次模型只返回了静态图。")}</p>}
@@ -106,7 +106,7 @@ export function UsageReport({e}:{e:Evidence}){
         const exceeded=outputExceedsLimit(call)
         const check=call.claudeCheck
         const claude=check==="metadata"?tr("型号信息"):check==="knowledge"?tr("知识题"):check?claudeParameterLabels[check]:tr("Claude 5.6 专属核对")
-        return <tr key={i} data-exceeded={exceeded}><td>{i+1}</td><td>{call.stage==="claude"?claude:tr(call.stage==="behavior"?"行为比对":call.stage==="pelican"?"鹈鹕测试":call.stage==="injection"?"注入大小":call.stage==="tools"?"工具调用":call.stage==="vision"||call.stage==="web"||call.stage==="cache"?sectionNames[call.stage]:e.detectors?.find(x=>x.id===call.stage)?.label??call.stage)}</td><td>{protocols[call.protocol].title}</td><td>{number(measuredTokens(call.protocol,call.usage))}</td><td>{number(call.usage?.outputTokens)}</td><td>{number(call.limit)}</td><td>{number(call.usage?.totalTokens)}</td>
+        return <tr key={i} data-exceeded={exceeded}><td>{i+1}</td><td>{call.stage==="claude"?claude:tr(call.stage==="behavior"?"行为比对":call.stage==="pelican"?"鹈鹕测试":call.stage==="injection"?"注入大小":call.stage==="tools"?"工具调用":call.stage==="vision"||call.stage==="web"||call.stage==="cache"?sectionNames[call.stage]:e.detectors?.find(x=>x.id===call.stage)?.label??call.stage)}</td><td>{tr(protocols[call.protocol].title)}</td><td>{number(measuredTokens(call.protocol,call.usage))}</td><td>{number(call.usage?.outputTokens)}</td><td>{number(call.limit)}</td><td>{number(call.usage?.totalTokens)}</td>
           <td>{exceeded&&<TriangleAlert role="img" aria-label={tr(outputLimitWarning)} size={14}/>}{tr(call.parameterRejected?"明确不支持":call.status==="complete"?"完成":call.status==="failed"?"失败":"未完成")}</td>
         </tr>
       })}</tbody>

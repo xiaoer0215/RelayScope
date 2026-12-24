@@ -353,9 +353,9 @@
 .section-notices[open]>summary::after{transform:rotate(225deg)}
 .section-notices>footer{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:10px 16px}
 .section-messages .inbox-item{border-inline:0;border-radius:0}
-.member-body [data-record-target]:focus{outline:none;background:#eff6ff}
-.member-body tr[data-record-target]:focus>td{background:#eff6ff}
-@media(forced-colors:active){.member-body [data-record-target]:focus{outline:1px solid Highlight;outline-offset:-1px}}
+.member-body [data-record-target]:focus:not(:focus-visible){outline:none}
+.member-body [data-record-target]:focus-visible{outline:2px solid var(--field-focus);outline-offset:-2px}
+@media(forced-colors:active){.member-body [data-record-target]:focus-visible{outline-color:Highlight}}
 .mail-panel{overflow:hidden}
 .mail-panel>header h2{display:flex;align-items:center;gap:8px}
 .mail-panel>header h2 .account-unread{margin:0}

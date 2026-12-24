@@ -60,6 +60,8 @@ html:not(:lang(zh)) .search-band h1{font-size:clamp(22px,2.1vw,34px)}
 html:not(:lang(zh)) :is(.search-band,.search-band>.wrap){height:auto;min-height:0}
 html:not(:lang(zh)) .search-band>.wrap{padding-block:30px 26px}
 html:not(:lang(zh)) [data-slot=button]{height:auto;min-height:32px;white-space:normal;line-height:1.35;padding-block:6px}
+html:not(:lang(zh)) .main-search [data-slot=button]{min-width:max-content;white-space:nowrap}
+html:not(:lang(zh)) .rank-row.list-head>span{hyphens:auto;overflow-wrap:anywhere}
 html:not(:lang(zh)) :is(.test-wrap,.bench-table,.station,.member-panel,.rank-table,.account-layout){overflow-wrap:break-word}
 html[dir=rtl] input:is([name=domain],[type=url],[type=password],[type=email],[type=number]),html[dir=rtl] :is(code,pre,time,.brand,.domain,.timeline,.availability-chart,.channel-axis){direction:ltr;unicode-bidi:isolate}
 html[dir=rtl] :is(.lucide-chevron-right,.lucide-chevron-left,.lucide-arrow-right,.lucide-arrow-left){transform:scaleX(-1)}
@@ -85,10 +87,15 @@ html:not(:lang(zh)) .mast-row nav a[aria-current]:after{bottom:0}
 @media(max-width:1050px){
   .mast-row .demo{display:none}
 }
+@media(min-width:761px) and (max-width:1000px){
+  html:not(:lang(zh)) .rank-row{grid-template-columns:50px minmax(120px,1.35fr) minmax(96px,1fr) 85px .8fr .75fr 94px}
+}
 @media(max-width:710px){
   .search-band .wrap>h1,.search-band .wrap>p{max-width:100%}
 }
 @media(max-width:760px){
+  html:not(:lang(zh)) .board-bar .lab-tabs{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  html:not(:lang(zh)) .board-bar .lab-tabs button{height:auto;min-height:42px;white-space:normal;overflow-wrap:anywhere;line-height:1.4;padding-block:5px}
   .brand>span{max-width:min(30vw,12rem)}
   .mast-row .header-actions{gap:9px}
   .mast-row .user-link span{display:none}

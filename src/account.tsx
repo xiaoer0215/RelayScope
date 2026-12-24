@@ -215,7 +215,7 @@ function MerchantActivation({data}:{data:AccountData}){
   const matched=domain?providers.find(p=>p.domain===domain||p.domain==="www."+domain):undefined
   const suggested=domain?merchantName("",domain,matched?.name):""
   return <MemberBlock title={tr("填写站长资料")} help={tr("填写主域名后即可申请认领。通过域名验证后，即可编辑网站资料、发布福利和授权探测。")}>
-    {target&&<p className="probe-advice">{tr("正在认领")} <b>{target.name}</b>{tr("，开通后可验证")} {target.domain} {tr("的归属。")}</p>}
+    {target&&<p className="probe-advice">{tr("正在认领 {{site}}。保存后即可验证 {{domain}} 的归属。",{site:target.name,domain:target.domain})}</p>}
     <form className="member-form activation-fields" onSubmit={async e=>{
       e.preventDefault()
       if(!domain){fail(tr("请填写有效的主域名或官网地址，例如 example.com。"));return}
@@ -249,8 +249,8 @@ export function AccountPage(){
     if(meta)meta.content=document.title
   },[title,user?.id])
   useAccountFocus(user?.id)
-  if(!account)return <section className="wrap page">{accountError?<SignIn next={next}/>:<div className="account-wait"><h1>{tr("用户中心")}</h1><p>{tr("正在读取账号…")}</p></div>}</section>
-  if(!user)return <section className="wrap page"><SignIn next={next}/></section>
+  if(!account&&!accountError)return <section className="wrap page"><div className="account-wait"><h1>{tr("用户中心")}</h1><p>{tr("正在读取账号…")}</p></div></section>
+  if(!account||!user)return <SignIn next={next}/>
   const profile=account.profile
   const station=current==="merchant"
   const notices=accountVisible("messages")

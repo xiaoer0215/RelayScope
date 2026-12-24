@@ -1,6 +1,6 @@
 import {RankNumber} from "./rank-number"
-import {DirectoryPayments,PaymentIcon} from "./payment-icon"
-import {afterSalesSupport,methodText,supportText,type Commerce} from "./commerce"
+import {DirectoryPayments,PaymentIcon,paymentLabel} from "./payment-icon"
+import {afterSalesSupport,supportText,type Commerce} from "./commerce"
 import {PelicanGallery} from "./pelicans"
 import {tr} from "./i18n"
 import {useMemo,useSyncExternalStore} from "react"
@@ -120,10 +120,11 @@ function Filters(){
 function ActiveFilters(){
   const {r,patch}=useApp()
   if(!r.q&&!r.topic&&!r.protocol&&!r.health)return null
+  const protocol=Object.entries(protocols).find(([k])=>k===r.protocol)?.[1]
   return <div className="active-filters">
     {r.q&&<button onClick={()=>patch({q:""})}>“{r.q}” <X/></button>}
     {r.topic&&<button onClick={()=>patch({topic:""})}>{tr(r.topic)}<X/></button>}
-    {r.protocol&&<button onClick={()=>patch({protocol:""})}>{Object.entries(protocols).find(([k])=>k===r.protocol)?.[1].title}<X/></button>}
+    {protocol&&<button onClick={()=>patch({protocol:""})}>{tr(protocol.title)}<X/></button>}
     {r.health&&<button onClick={()=>patch({health:""})}>{tr(descriptions[r.health])}<X/></button>}
     <Button variant="ghost" size="sm" onClick={()=>patch(reset)}>{tr("清空筛选")}</Button>
   </div>
@@ -159,7 +160,7 @@ function ModelStack({item,path}:{item:SiteMatch,path:string}){
   const all=familiesAt(item.p)
   const count=item.p.models.length
   const label=count?tr("支持 {{n}} 款模型",{n:count}):tr("待补充")
-  return <Link role="cell" className="models-brief" to={path} aria-label={label} title={all.map(m=>m.family).join("、")}>
+  return <Link role="cell" className="models-brief" to={path} aria-label={label} title={all.map(m=>m.family).join(" · ")}>
     <span className="model-total">{label}</span>
     <span className="model-count" aria-hidden="true"><Layers3 size={14}/>{count||"—"}</span>
     {!!all.length&&<span className="model-families">
@@ -191,7 +192,7 @@ function MobileCommerce({item,methods}:{item:SiteMatch,methods:Commerce["methods
     </PopoverTrigger>
     <PopoverContent className="payment-details directory-commerce" align="end" sideOffset={6} collisionPadding={12}>
       <PopoverTitle><bdi>{p.name}</bdi> · {tr("支付与售后")}</PopoverTitle>
-      {methods.length?<ul>{methods.map(m=><li key={m}><PaymentIcon method={m}/><bdi>{methodText[m]}</bdi></li>)}</ul>
+      {methods.length?<ul>{methods.map(m=><li key={m}><PaymentIcon method={m}/><bdi>{paymentLabel(m)}</bdi></li>)}</ul>
         :<p>{tr("支付方式")} · {tr("未提供")}</p>}
       <AfterSales terms={p.commerce} inPopup/>
     </PopoverContent>
@@ -375,7 +376,7 @@ export function Directory(){
       </div>
       <div className="bench-tip">
         {r.target==="web"?<WebsiteLegend/>:<Legend/>}
-        <p>{tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})} · {r.target==="web"?websiteRateNote:tr("结果仅对应当前采样的分组和模型，点击时间格查看详情。")}<Link newTab to="about">{tr("评测方法")}</Link></p>
+        <p>{tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})} · {r.target==="web"?tr(websiteRateNote):tr("结果仅对应当前采样的分组和模型，点击时间格查看详情。")} <Link newTab to="about">{tr("评测方法")}</Link></p>
       </div>
       {home?<div className="directory-limit"><span>{tr("首页仅展示近期 30 条记录")}</span>
         {showProviders&&<Link to={more}>{tr("查看全部")}<ArrowUpRight size={14}/></Link>}

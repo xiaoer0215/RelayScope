@@ -5,6 +5,7 @@ import {newTabProps,brandName,tr} from "./i18n"
 import type {CheckResult} from "./verification"
 import {badgeSvg,certificateConclusion,certificateEvidence,certificateUrl,paintCertificate,paintQR} from "./certificate-art"
 import {timestamp} from "./api"
+import {useTextCopy} from "./ui/text-copy"
 
 export function SealResult({report}:{report:CheckResult}){
   const valid=!!report.certificate?.verified
@@ -25,6 +26,7 @@ export function CertificateButton({report:r}:{report:CheckResult}){
   const dialog=useRef<HTMLDialogElement>(null),canvas=useRef<HTMLCanvasElement>(null),qr=useRef<HTMLCanvasElement>(null)
   const [zoom,setZoom]=useState(false)
   const [dark,setDark]=useState(false),[open,setOpen]=useState(false),[status,flash]=useState("")
+  const {copy,fallback}=useTextCopy(()=>flash(tr("已复制")))
   const c=r.certificate!,url=certificateUrl(r)
   useEffect(()=>{
     if(!open)return
@@ -38,19 +40,20 @@ export function CertificateButton({report:r}:{report:CheckResult}){
   },[status])
   const png=()=>new Promise<Blob>((resolve,reject)=>canvas.current!.toBlob(b=>b?resolve(b):reject(),"image/png"))
   const action=async(kind:"png"|"image"|"md"|"svg"|"json")=>{
+    flash("")
     try{
       if(kind==="png")return download(await png(),c.number+".png")
       if(kind==="json"){
         const data={...r,canUnshare:undefined,verificationUrl:url}
         return download(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),c.number+".json")
       }
-      if(kind==="image")await navigator.clipboard.write([new ClipboardItem({"image/png":png()})])
-      if(kind==="svg")await navigator.clipboard.writeText(badgeSvg(r))
+      if(kind==="svg")return copy(badgeSvg(r))
       if(kind==="md"){
         const lines=["**"+brandName()+" · "+tr("验真报告")+"**","",r.evidence.requested+" · **"+certificateConclusion(r)+"**",
           timestamp(r.testedAt)+" · "+c.number,...certificateEvidence(r).map(row=>"- "+row),"","["+tr("核验报告")+"]("+url+")"]
-        await navigator.clipboard.writeText(lines.join("\n"))
+        return copy(lines.join("\n"))
       }
+      await navigator.clipboard.write([new ClipboardItem({"image/png":png()})])
       flash(tr("已复制"))
     }catch{flash(tr("复制失败，请下载文件或检查剪贴板权限。"))}
   }
@@ -77,5 +80,6 @@ export function CertificateButton({report:r}:{report:CheckResult}){
         <span className="certificate-feedback" role="status">{status}</span>
       </footer>
     </dialog>
+    {fallback}
   </>
 }

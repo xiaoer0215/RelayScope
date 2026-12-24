@@ -15,8 +15,7 @@ import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
 import {Table,TableHead,TableHeader,TableRow,TableCell,TableBody} from "./ui/table"
 
-const labels = {web:tr("官网"),api:"API"}
-export const websiteRateNote=tr("官网在线率为达标次数除以实际采样次数。橙色慢响应计入连通，慢响应和失败均降低在线率，未采样不计入。")
+export const websiteRateNote="官网在线率为达标次数除以实际采样次数。橙色慢响应计入连通，慢响应和失败均降低在线率，未采样不计入。"
 export function StatusDot({status,prefix=""}:{status:Status,prefix?:string}){
   return <span className={"status-text "+status}><i/>{prefix}{tr(descriptions[status])}</span>
 }
@@ -52,7 +51,7 @@ export function websiteBreakdown(s:Pick<Overview,"successful"|"coverage"|"qualif
 export function bucketDetail(b:OverviewBucket,web=false){
   if(!b.expected)return tr("该时段没有安排探测")
   if(!b.coverage)return tr("该时段没有采样记录")
-  const detail=web?websiteBreakdown(b):b.successful+"/"+b.coverage+tr(" 成功")+(b.failed?tr(" · 失败 ")+b.failed+tr(" 次"):"")
+  const detail=web?websiteBreakdown(b):tr("成功 / 采样")+" "+b.successful+"/"+b.coverage+(b.failed?" · "+tr("失败")+" "+b.failed:"")
   return detail+(b.coverage<b.expected?" · "+tr("缺测 {{count}} 次",{count:b.expected-b.coverage}):"")+(b.latencyMs?" · "+(b.coverage>1?tr("最慢")+" ":"")+b.latencyMs+" ms":"")
 }
 function bucketLabel(bucket:OverviewBucket){
@@ -131,7 +130,7 @@ export function Monitor(){
   return <section className="wrap page monitor">
     <div className="simple-head">
       <div><h1>{tr("可用性监测")}</h1><p>{tr("区分官网访问与 API 调用，查看最近一次结果和历史波动。")}</p></div>
-      <div className="monitor-actions"><PeriodPicker/></div>
+      <div className="monitor-actions shrink-0"><PeriodPicker/></div>
     </div>
     <div className="monitor-filters">
       <div className="target-picker">{(["api","web"] as const).map(k=><button key={k} aria-pressed={k===r.target} onClick={()=>patch({target:k,health:""})}>{k==="api"?tr("API 调用"):tr("在线率")}</button>)}</div>
@@ -145,14 +144,14 @@ export function Monitor(){
     </div>
     {isApi?<Legend/>:<WebsiteLegend/>}
     {shown.length?<div className="monitor-table">
-      <div className="monitor-head"><span>{tr("服务商")}</span><span>{isApi?tr("监测分组 / 模型"):tr("官网状态")}</span><span>{tr("最近一次")}</span><span>{tr("近")} {tr(periods[r.period])}{tr("记录")}</span><span>{rateLabel}</span><span>{countLabel}</span></div>
+      <div className="monitor-head"><span>{tr("服务商")}</span><span>{isApi?tr("监测分组 / 模型"):tr("官网状态")}</span><span>{tr("最近一次")}</span><span>{tr("检测记录")} · {tr(periods[r.period])}</span><span>{rateLabel}</span><span>{countLabel}</span></div>
       {visible.map(item=>{
         const {p,group:g,model,h}=item,range=r.fixedPeriod?r.period:undefined,path=monitorPath(p,g,r.target,range,-1,model)
         return <div key={p.id} className="monitor-line">
           <Link to={sitePath(p,g,model)+(g&&!isApi?"&target=web":"")+(range?"&period="+range:"")} className="provider-name"><SiteMark p={p}/>{p.name}</Link>
           <span className="subject">{isApi?g&&model?<>{g.name}<small>{model.name}</small></>:tr("暂无监测分组"):p.simulated?tr("样例官网未配置"):tr("在线率")}</span>
           <Link className="last" to={path}><StatusDot status={h.latest.status}/></Link>
-          <Timeline key={r.period+r.target+model?.id+g?.id} history={h} name={p.name+" "+labels[r.target]} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
+          <Timeline key={r.period+r.target+model?.id+g?.id} history={h} name={p.name+" "+(isApi?"API":tr("官网"))} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
           <span className="rate" title={isApi?undefined:websiteBreakdown(h)}><small>{rateLabel} </small>{percent(h.uptime)}</span>
           <span className="coverage" title={isApi?undefined:websiteBreakdown(h)}><small>{countLabel} </small>{h.qualified} / {h.coverage}</span>
           <Link className="channel-more" to={path} aria-label={tr("打开 ")+p.name+tr(" 监测记录")}><ChevronRight/></Link>
@@ -160,7 +159,11 @@ export function Monitor(){
       })}
     </div>:<NoResults title={tr("没有匹配的监测记录")} reset={()=>patch({q:"",health:""})}/>}
     <Pager info={info}/>
-    <div className="monitor-foot"><Info size={16}/><p>{tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})}{tr("，从左到右依次为较早至最近的记录。")}{isApi?tr("默认显示各站首个分组的首个模型。搜索可切换匹配的模型，其他分组可在服务商页查看。"):websiteRateNote}<Link newTab to="about">{tr("监测说明")}</Link></p></div>
+    <div className="monitor-foot"><Info size={16}/><p>
+      {tr("每格 {{hours}} 小时，从左到右依次为较早至最近的记录。",{hours:hoursPerBucket(r.period)})}{" "}
+      {isApi?tr("默认显示各站首个分组的首个模型。搜索可切换匹配的模型，其他分组可在服务商页查看。"):tr(websiteRateNote)}{" "}
+      <Link newTab to="about">{tr("监测说明")}</Link>
+    </p></div>
   </section>
 }
 function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,model:Model,index:number}){
@@ -195,7 +198,7 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
           web&&failed&&Number(s.code)>=300?tr("官网返回 HTTP {{code}}，未获取到页面内容。",{code:s.code}):
           s.code==="503"?tr("服务暂时不可用，本次请求失败。"):
           s.code==="429"?tr("请求受到限流，本次调用没有返回模型回复。"):
-          failed?(s.code==="200"?tr("没有收到有效内容，计为失败。"):tr("接口返回 HTTP ")+s.code+tr("，计为失败。")):
+          failed?(s.code==="200"?tr("没有收到有效内容，计为失败。"):tr("接口返回 HTTP {{code}}，计为失败。",{code:s.code})):
           web?tr("收到页面内容，官网可以访问。"):tr("收到符合协议的非空回复。")
         return <Fragment key={s.time}>
           <TableRow className="sample-row" data-state={open?"selected":undefined}>
@@ -207,7 +210,7 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
             <TableCell>{/^\d{3}$/.test(s.code)?s.code:"—"}</TableCell>
           </TableRow>
           {open&&<TableRow className="sample-detail"><TableCell colSpan={3}>
-            <strong>{dateTime(s.time)} · {web?(p.simulated?tr("样例官网未配置"):tr("在线率")):protocols[g.protocol].title+" · "+model.alias}</strong>
+            <strong>{dateTime(s.time)} · {web?(p.simulated?tr("样例官网未配置"):tr("在线率")):tr(protocols[g.protocol].title)+" · "+model.alias}</strong>
             {!web&&<Link className="read-link evidence-link" to={"report/"+p.id+"?group="+g.id+"&probe="+model.id+"&period="+r.period+"&hour="+index+"&sample="+id}>{tr("查看检测报告")}<ArrowUpRight size={13}/></Link>}
             {!web&&<code className="probe-endpoint">{requestPath(g,model)}</code>}<p>{result}</p>
           </TableCell></TableRow>}
@@ -262,7 +265,7 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
   }
   return <section id="checks" className="evidence-block" tabIndex={-1}>
     <header className="station-heading">
-      <div><h2>{tr("检测记录")}</h2><span>{web?(p.simulated?tr("样例官网未配置"):tr("在线率")):"routes" in h?tr("全部分组")+" · "+tr("全部模型"):g.name+" · "+model.name} {tr("· 近")} {tr(periods[r.period])}</span></div>
+      <div><h2>{tr("检测记录")}</h2><span>{web?(p.simulated?tr("样例官网未配置"):tr("在线率")):"routes" in h?tr("全部分组")+" · "+tr("全部模型"):g.name+" · "+model.name} · {tr("近")} {tr(periods[r.period])}</span></div>
       <div className="source-switch" role="group" aria-label={tr("检测记录类型")}>
         {!web&&"events" in h&&<button type="button" onClick={()=>patch({group:"",probe:"",section:"checks",bucket:active})}>{tr("全部分组")}</button>}
         {(["api","web"] as const).map(k=><button key={k} aria-pressed={k===r.target} onClick={()=>patch({target:k,section:"checks"})}>{k==="api"?tr("API 调用"):tr("在线率")}</button>)}
@@ -310,7 +313,7 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
             <Button variant="outline" size="icon-sm" aria-label={tr("下一页")} disabled={events.page===events.pages} onClick={()=>move(events.page+1)}><ChevronRight/></Button>
           </div>
         </nav>}
-        <div className="monitor-foot"><Info size={15}/><p>{web?websiteRateNote:tr("有效采样只计算有结果的请求。")+tr("检测限于以上模型和分组，接口回复为空计为失败。")} <Link newTab className="inline-block max-w-full" to="about">{tr("如何统计")}</Link></p></div>
+        <div className="monitor-foot"><Info size={15}/><p>{web?tr(websiteRateNote):<>{tr("有效采样只计算有结果的请求。")} {tr("检测限于以上模型和分组，接口回复为空计为失败。")}</>} <Link newTab className="inline-block max-w-full" to="about">{tr("如何统计")}</Link></p></div>
       </div>
     </div>}
   </section>

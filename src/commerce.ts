@@ -12,7 +12,7 @@ export function afterSalesSupport(value?:Commerce["refunds"]|null){
   return value==="yes"||value==="conditional"?value:"no"
 }
 export const emptyCommerce:Commerce={methods:[],currency:"unknown",refunds:"no",invoices:"no"}
-export const methodText={alipay:"Alipay",wechat:"WeChat Pay",google_pay:"Google Pay",apple_pay:"Apple Pay",stripe:"Stripe",crypto:"Cryptocurrency",card:"Bank card",paypal:"PayPal",transfer:"Bank transfer",usdt:"Tether (USDT)",voucher:"Voucher",other:"Other"}
+export const methodText={alipay:"支付宝",wechat:"微信支付",google_pay:"Google Pay",apple_pay:"Apple Pay",stripe:"Stripe",crypto:"虚拟币",card:"银行卡",paypal:"PayPal",transfer:"银行转账",usdt:"Tether (USDT)",voucher:"兑换码",other:"其他"}
 export const supportText={unknown:"未提供",yes:"支持",conditional:"有条件支持",no:"不支持"}
 export const currencyText=(code:Commerce["currency"])=>code==="unknown"?"未提供":code==="credits"?"站内积分":code
 export type ModelPrice={

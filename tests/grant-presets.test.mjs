@@ -83,6 +83,79 @@ test("仅开放协议和检测器支持的方案，63 次上限包含连通请�
   assert.equal(estimate({...custom,tasks:[...custom.tasks,plan.tasks[0]]},"deep").allowed,false)
 })
 
+test("已认证站长无需额外部署开关，方案与保存均支持本站和 www 别名并拒绝未许可的跨站目标",async t=>{
+  const {app,db}=await instance(t,"live","grant_preview",{PROBE_ORIGINS:"https://EXPLICIT.example:443/",PROBE_MERCHANT_TARGETS:"0",PROBE_LINE:""})
+  const ops=await admin(app),owner=await member(app,"GrantOwner1"),other=await member(app,"OtherOwner1")
+  const ownerId=(await owner("account")).member.id
+  for(const [id,domain,destination,permitted] of [
+    ["same","www.same.example","https://www.same.example",true],
+    ["alias","www.alias.example","https://alias.example",true],
+    ["sub","sub.example","https://api.sub.example/v1",true],
+    ["listed","domain.example","https://explicit.example",true],
+    ["sibling","tenant.group.example","https://other.group.example",false],
+    ["lookalike","scope.example","https://unrelatedscope.example",false]
+  ]){
+    await ops("ops/service",{...site,id,name:id,domain,access:destination})
+    const claim=randomUUID()
+    await db.run("INSERT INTO service_claims(claim_id,member_id,service_id,domain,proof,stage,created_at,verified_at,updated_at,note) VALUES(?,?,?,?,'verified','approved',1,1,1,'')",[claim,ownerId,id,domain])
+    await db.run("INSERT INTO service_owners(service_id,member_id,claim_id,domain,verified_at) VALUES(?,?,?,?,1)",[id,ownerId,claim,domain])
+    const {probeLine}=await owner("account/site-groups?service="+id)
+    assert.equal(probeLine,scope.line)
+    const target={...scope,service:id,line:probeLine}
+    const plans="/grants/plans?"+new URLSearchParams(target)
+    await other("account"+plans,undefined,403)
+    await ops("ops"+plans,undefined,id==="listed"?200:409)
+    const preview=await owner("account"+plans,undefined,permitted?200:409)
+    const result=await owner("account/grants",{...target,token:random(),destination,confirmed:true,suiteEnabled:true,preset:"fast"},permitted?200:409)
+    if(permitted){
+      assert.equal(preview.plans.find(p=>p.preset==="fast").allowed,true)
+      assert.ok(result.id)
+    }else{
+      assert.match(preview.error,/授权范围/)
+      assert.equal(preview.error,result.error)
+    }
+  }
+  assert.equal((await db.rows("SELECT grant_id FROM supplier_consent")).length,4)
+})
+
+test("站长保存后可发起首次探测，手动和定时共用间隔，失去归属后不再执行",async t=>{
+  const {app,db,env}=await instance(t,"live","grant_start",{PROBE_ORIGINS:"",PROBE_OPERATOR_TARGETS:"0"})
+  const ops=await admin(app),owner=await member(app,"StartOwner1"),other=await member(app,"StartOther1")
+  const {request:guest}=await browser(app)
+  const token=random(),calls=provider(t,token,()=>{})
+  await ops("ops/service",site)
+  const input={...scope,token,destination:site.access,confirmed:true,suiteEnabled:true,repeatSuite:true,preset:"quick"}
+  await owner("account/grants",input,403)
+  const ownerId=(await owner("account")).member.id,claim=randomUUID()
+  await db.run("INSERT INTO service_claims(claim_id,member_id,service_id,domain,proof,stage,created_at,verified_at,updated_at,note) VALUES(?,?,?,?,'verified','approved',1,1,1,'')",[claim,ownerId,site.id,site.domain])
+  await db.run("INSERT INTO service_owners(service_id,member_id,claim_id,domain,verified_at) VALUES(?,?,?,?,1)",[site.id,ownerId,claim,site.domain])
+  await owner("account/grants",{...input,preset:"connect"},400)
+  const {id,worker}=await owner("account/grants",input)
+  assert.equal(worker,false)
+  const run="account/grants/run"
+  await guest(run,{id},401)
+  await other(run,{id},403)
+  await owner(run,{id,service:site.id},400)
+  assert.equal(calls.length,0)
+  const result=await owner(run,{id})
+  assert.ok(result.check)
+  assert.equal(calls.length,4)
+  await owner(run,{id},409)
+  await assert.rejects(executeGrant(db,env,id),/最多一次/)
+  const [saved]=await owner("account/grants")
+  assert.equal(saved.reportId,result.check)
+  assert.equal(saved.preset,"quick")
+  const due=saved.nextRun
+  t.mock.method(Date,"now",()=>due)
+  await db.run("UPDATE service_owners SET verified_at=? WHERE service_id=?",[saved.createdAt+1,site.id])
+  await owner(run,{id},403)
+  await assert.rejects(executeGrant(db,env,id),/自己授权/)
+  await db.run("UPDATE service_owners SET verified_at=1 WHERE service_id=?",[site.id])
+  await owner("account/revoke-grant",{id})
+  await owner(run,{id},404)
+  assert.equal(calls.length,4)
+})
+
 test("站长与后台只管理各自的授权，五种定时方案按预算执行，改方案不提前调度或覆盖原报告",async t=>{
   const {app,db,env}=await instance(t,"live","grant_presets")
   const ops=await admin(app),owner=await member(app,"PlanOwner1"),other=await member(app,"OtherUser1")
@@ -107,6 +180,7 @@ test("站长与后台只管理各自的授权，五种定时方案按预算执�
   await ops("ops/grants",{...input,suiteEnabled:false},400)
   const {id}=await ops("ops/grants",input)
   const read=()=>lookupGrant(db,"s.grant_id=?",[id])
+  await owner("account/grants/run",{id},403)
   const change={id,tokenRevision:1,preset:"deep",confirmed:true}
   await owner("account/grants/preset",change,403)
   await ops("ops/grants/preset",{...change,confirmed:false},400)

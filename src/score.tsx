@@ -101,7 +101,7 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
   const ringLabel=e.partial?"部分报告":report.score===null?"未评分"
     :outcome==="quick"?"能力快测":questionable?"型号存疑":report.verdict==="insufficient"?"尚难判断":report.verdict==="review"?"需要复核"
     :report.verdict==="conflict"?"疑似不符":report.score===0?"未通过"
-    :report.score<100||d.skippedSections?.length?"部分通过":d.gptWaiver?"已通过":"完全匹配"
+    :report.score<100||d.skippedSections?.length?"部分通过":"完全匹配"
   const coverage=coverageNote(d)
   const scoringNote=e.kind==="quick"?"本次只评估协议和客观任务，未执行身份对照。"
     :!d.skippedSections?"按适用项目分配 100 分，未完成的计分项得 0 分。"

@@ -7,7 +7,7 @@ import {AppError,measurementInput} from "../validation.ts"
 import {getPolicy,nextTick} from "./schedule.ts"
 import {recordChange,saveCheck,slotOf} from "../repository.ts"
 import {allowedRoute,grantRoute,probeClient,ProbeFailure,type TargetRoute} from "./run.ts"
-import {lookupGrant,matchesTarget,running,unseal} from "./consent.ts"
+import {lookupGrant,matchesTarget,requireMerchantGrant,running,unseal} from "./consent.ts"
 import {resolveTarget,verify,writeSample} from "./service.ts"
 import type {Evidence} from "../../src/verification.ts"
 
@@ -25,7 +25,7 @@ async function connectivity(target:TargetRoute,env:NodeJS.ProcessEnv,token:strin
     throw error
   }
 }
-export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,actor="定时采样"){
+export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,actor="定时采样",member?:string){
   const start=Date.now()
   if(running.has(id))throw new AppError(409,"检测正在进行")
   const controller=new AbortController()
@@ -37,6 +37,7 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
     const {grant,route,encrypted,runSuite,transport,planned}=await db.transaction(async tx=>{
       const {hours}=await getPolicy(tx,true)
       const grant=await lookupGrant(tx,"s.grant_id=? AND s.revoked_at IS NULL AND s.agreed_at IS NOT NULL",[id])
+      if(grant.source==="merchant"||member!==undefined)await requireMerchantGrant(tx,member,grant)
       const route=await resolveTarget(tx,grant,false)
       if(route.provider.simulated&&env.DATA_MODE==="live")throw new AppError(403,"样例授权不能用于实际探测")
       const transport=grantRoute(route,env,grant.source)

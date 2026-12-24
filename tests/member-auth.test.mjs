@@ -73,6 +73,54 @@ test("邮箱注册、密码和验证码登录、找回密码及旧会话失效",
   assert.equal((await reset("account/email")).email,email)
 })
 
+test("只用已验证的邮箱和密码注册，邮箱登录忽略大小写且不会将地址作为展示名",async t=>{
+  const {app,db,inbox}=await instance(t,"live","mail_only")
+  const {request}=await browser(app)
+  const email="long.private+address@qa.example",password=random()
+  const address="  "+email.toUpperCase()+"  "
+  await request("account/email/request",{email:address,purpose:"register"})
+  const code=inbox.get(email)
+  assert.match(code,/^\d{6}$/)
+  const signup={email:address,code,password}
+  await request("account/register",{...signup,policiesAccepted:false},400)
+  await request("account/register",{...signup,handle:"another@qa.example"},400)
+  await request("account/register",{...signup,code:code==="000000"?"000001":"000000"},400)
+  assert.equal((await db.rows("SELECT member_id FROM members")).length,0)
+  await request("account/register",signup)
+  const {member,profile}=await request("account")
+  assert.match(member.handle,/^[A-Za-z0-9]{7,15}$/)
+  assert.ok(!JSON.stringify({member,profile}).toLowerCase().includes("long.private"))
+  assert.deepEqual(await request("account/email"),{email,passwordSet:true})
+  const {request:login}=await browser(app)
+  await login("account/login",{handle:address,password})
+  assert.equal((await login("account")).member.id,member.id)
+  const {request:other}=await browser(app)
+  inbox.clear()
+  await other("account/email/request",{email,purpose:"register"})
+  assert.equal(inbox.size,0)
+  await other("account/register",signup,400)
+  assert.equal((await db.rows("SELECT member_id FROM member_emails")).length,1)
+})
+
+test("使用邮箱作为登录账号时必须验证同一地址，关闭邮箱注册后已有邮箱仍可登录",async t=>{
+  const {app,db,inbox,env}=await instance(t,"live","mail_account")
+  const owner=await admin(app)
+  const {request}=await browser(app)
+  const email="mailbox@qa.example",password=random()
+  await request("account/email/request",{email,purpose:"register"})
+  const signup={handle:email.toUpperCase(),email,code:inbox.get(email),password}
+  await request("account/register",signup)
+  const member=(await request("account")).member
+  assert.match(member.handle,/^[A-Za-z0-9]{7,15}$/)
+  const settings=await authSettings(db,env)
+  await owner("ops/auth",{...settings,emailRegistration:false})
+  const {request:login}=await browser(app)
+  await login("account/register",{email,password,code:signup.code},400)
+  await login("account/register",signup,400)
+  await login("account/login",{handle:email,password})
+  assert.equal((await login("account")).member.id,member.id)
+})
+
 test("验证码只绑定当次操作，过期和连续五次输入错误后失效，未注册邮箱不投递登录邮件",async t=>{
   const {app,inbox,db}=await instance(t,"demo","auth_expiry")
   const {request}=await browser(app)

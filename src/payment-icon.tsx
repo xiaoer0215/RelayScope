@@ -7,6 +7,9 @@ const brands={
   apple_pay:[faApplePay,"#121824"],stripe:[faStripeS,"#635bff"],paypal:[faPaypal,"#1455ac"],crypto:[faBitcoin,"#ed8d14"]
 } as const
 const symbols={card:CreditCard,transfer:Banknote,voucher:Ticket,other:CircleEllipsis}
+export function paymentLabel(method:Commerce["methods"][number]){
+  return Object.hasOwn(methodText,method)?tr(methodText[method]):method
+}
 export function PaymentIcon({method}:{method:Commerce["methods"][number]}){
   if(method==="usdt")return <svg className="pay-icon" viewBox="0 0 32 32" aria-hidden="true">
     <circle cx="16" cy="16" r="16" fill="#26a17b"/>
@@ -25,13 +28,13 @@ export function PaymentIcon({method}:{method:Commerce["methods"][number]}){
 }
 
 export function PaymentMark({method}:{method:Commerce["methods"][number]}){
-  const name=methodText[method]
+  const name=paymentLabel(method)
   return <span className="payment-mark" role="img" tabIndex={0} aria-label={name}>
     <PaymentIcon method={method}/><span aria-hidden="true">{name}</span>
   </span>
 }
 export function DirectoryPayments({methods=[]}:{methods?:Commerce["methods"]}){
-  const more=methods.slice(3).map(method=>methodText[method]).join(" · ")
+  const more=methods.slice(3).map(paymentLabel).join(" · ")
   return <div role="cell" className="pay-col" aria-label={tr("支付方式")}>
     {!methods.length?<span className="pay-none" title={tr("未提供")}>—</span>:methods.slice(0,3).map(method=><PaymentMark method={method} key={method}/>)}
     {more&&<span className="payment-mark" tabIndex={0} role="img" aria-label={more}>+{methods.length-3}

@@ -3,7 +3,7 @@ import {CheckCircle2,ChevronLeft,ChevronRight,Clock3,Inbox,LifeBuoy,MessageSquar
 import {get,messageFor,post,sessionEvents,timestamp} from "./api"
 import {tr} from "./i18n"
 import {stringField,useMemberAction} from "./member-forms"
-import {useAccountQuery} from "./inbox"
+import {UnreadCount,useAccountQuery} from "./inbox"
 import {useCommunity} from "./community-context"
 import type {SupportTicket,TicketEntry,TicketPage,TicketStatus,TicketThread} from "./support-types"
 import {Button} from "./ui/button"
@@ -194,7 +194,7 @@ export function ContactSupport({member}:{member:string}){
         </footer>
       </form>:<>
         <header>
-          <div><h2><LifeBuoy size={17} aria-hidden="true"/>{tr("我的工单")}{unread>0&&<span className="account-unread" aria-label={unread+tr(" 条未读消息")}>{unread}</span>}</h2>
+          <div><h2><LifeBuoy size={17} aria-hidden="true"/>{tr("我的工单")}<UnreadCount count={unread}/></h2>
             <p>{tr("打开工单查看回复，也可以继续补充问题。")}</p></div>
           <Button size="sm" disabled={busy} onClick={()=>move(query.page,status,"",true)}><Plus/>{tr("新建工单")}</Button>
         </header>

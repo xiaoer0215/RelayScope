@@ -30,7 +30,7 @@ test("报告、公开摘要和证书保留 GPT 实测权重与相近型号提示
     const markup=renderToStaticMarkup(React.createElement(ScoreBreakdown,{report:result}))
     const evidence=certificateEvidence(result).join("\n")
     assert.equal(summaryScore(result),"渠道真实度 100")
-    assert.ok(markup.includes(paired?"已通过":"部分通过"))
+    assert.ok(markup.includes(paired?"完全匹配":"部分通过"))
     assert.match(certificateConclusion(result),/渠道真实度 100\/100$/)
     for(const text of [markup,evidence]){
       assert.doesNotMatch(text,/免扣|平台按身份一致处理|仅数值指纹按满分计|所测型号权重超过 90%/)

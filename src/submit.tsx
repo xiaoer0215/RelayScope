@@ -1,5 +1,6 @@
 import {CommerceFields} from "./commerce-ui"
-import {emptyCommerce,methodText} from "./commerce"
+import {emptyCommerce} from "./commerce"
+import {paymentLabel} from "./payment-icon"
 import {tr} from "./i18n"
 import {useEffect,useRef,useState} from "react"
 import {messageFor,post} from "./api"
@@ -117,7 +118,7 @@ export function DetectedProfile({data,catalog=models,supplement}:{data:Detection
     <header>{data.logoId?<img width="32" height="32" src={"/api/v1/logo/"+data.logoId} alt={tr("识别到的站标")}/>:<Globe2 size={25}/>}
       <div><b>{data.name}</b><p>{data.domain}</p></div><span>{tr(data.platform)}</span></header>
     {data.platform==="未识别"&&<p>{tr("未识别到系统，可能为自研平台，请手动填写信息。")}</p>}
-    {!!data.paymentMethods?.length&&<p>{tr("支付方式")} · {data.paymentMethods.map(m=>methodText[m]).join(" / ")}</p>}
+    {!!data.paymentMethods?.length&&<p>{tr("支付方式")} · {data.paymentMethods.map(paymentLabel).join(" / ")}</p>}
     {data.rechargeRatio!==undefined&&<p>{tr("充值比例")} <bdi dir="ltr">1 : {data.rechargeRatio}</bdi> · {tr("官网公开配置")}</p>}
     {data.accountRead&&<p className="account-detect-result"><ShieldCheck size={15}/>{tr("账号分组")} · {tr("共 {{count}} 个分组，{{rates}} 个有倍率。",{count:data.accountRead.groups,rates:data.accountRead.rates})}</p>}
     {sources&&data.accountRead&&<p className="flex flex-wrap gap-x-3 gap-y-1">

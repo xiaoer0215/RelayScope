@@ -7,7 +7,8 @@ import {modelReleaseDate} from "../model-releases"
 import {newTabProps,tr} from "../i18n"
 import {useEffect,useRef,useState} from "react"
 import {ArrowLeft,History,Plus,Trash2,Database,Pencil,Fingerprint} from "lucide-react"
-import type {Model} from "../data"
+import {formatCount,type Model} from "../data"
+import {modelCheckLabel} from "./model-label"
 import type {RepositoryModel} from "../price-source"
 import {get,timestamp,messageFor} from "../api"
 import {Input} from "../ui/input"
@@ -122,16 +123,16 @@ function SuiteEditor({active,close}:{active:Suite,close:()=>void}){
    const result=await save("suites",draft,tr("已发布新的验真方案"))
    if(result)close()
  }}>
-   <Block title={item.name+tr(" · 检测方案")} hint={adapterNames[draft.adapter]+tr(" 检测器 · 当前版本 v")+active.number+tr(" · 新版本最多 ")+counts+tr(" 次调用")}
+   <Block title={item.name+tr(" · 检测方案")} hint={tr("{{adapter}} 检测器 · 当前版本 v{{version}} · 新版本最多 {{count}} 次调用",{adapter:adapterNames[draft.adapter],version:active.number,count:formatCount(counts)})}
      action={<Button variant="outline" type="button" onClick={close}><ArrowLeft/>{tr("返回型号列表")}</Button>}>
     <div className="form-grid">
-      <label>{tr("方案名称")}<Input required maxLength={64} value={draft.label} onChange={e=>update({label:e.target.value})}/></label>
+      <label>{tr("方案名称")}<Input required maxLength={64} value={modelCheckLabel(draft.label,item.name)} onChange={e=>update({label:e.target.value})}/></label>
       <label>{tr("载入历史版本")}<NativeSelect aria-label={tr("载入历史版本")} value="" onChange={e=>{
         const selected=versions.find(v=>v.suite.number===Number(e.target.value))
         if(selected){set({...selected.suite,number:active.number});setAliasText(selected.suite.aliases?.join(", ")??"")}
       }}>
         <option disabled value="">{tr("选择一个版本作为编辑起点")}</option>
-        {versions.map(row=><option key={row.suite.number} value={row.suite.number}>v{row.suite.number} · {row.createdAt?timestamp(row.createdAt):tr("初始方案")} · {row.suite.label}</option>)}
+        {versions.map(row=><option key={row.suite.number} value={row.suite.number}>v{row.suite.number} · {row.createdAt?timestamp(row.createdAt):tr("初始方案")} · {modelCheckLabel(row.suite.label,item.name)}</option>)}
       </NativeSelect></label>
       <label className="full">{tr("允许的完整型号别名（可选，用逗号分隔）")}
         <Input value={aliasText} placeholder={tr("仅填写由厂商确认的版本标识，不接受通配符")}
@@ -148,7 +149,7 @@ function SuiteEditor({active,close}:{active:Suite,close:()=>void}){
      <div className="ops-inline suite-claude">
      <label className="check-label"><input type="checkbox" checked={draft.claudeChecks!==false}
        onChange={event=>update({claudeChecks:event.target.checked})}/>{tr("允许用户选做专属核对")}</label>
-     <p className="ops-help">{tr("参数兼容性与输出上限")} · <bdi>between_tools / tool_choice / temperature · {claude.output.toLocaleString()} Tokens</bdi></p>
+     <p className="ops-help">{tr("参数兼容性与输出上限")} · <bdi>between_tools / tool_choice / temperature · {tr("{{count}} 个 Token",{count:formatCount(claude.output)})}</bdi></p>
      <p className="ops-help">{tr("知识下界参考")} · <bdi>{claude.knowledge}</bdi> · {tr("参考规则")} <bdi>Chanshui {claude.revision.slice(0,8)}</bdi></p>
      <p className="ops-help">{tr("仅供参考，不参与评分。网关可能改写参数，答题结果不能证明训练截止日期。")}</p>
      </div>
@@ -320,7 +321,7 @@ export function ModelPlans(){
      <div className="form-grid">
        {isEditing&&brandField}
        {(["id","name","vendor","family","alias","type"] as const).map((key,i)=><label key={key} className={!isEditing&&key==="alias"?"full":undefined}>{[tr("内部标识"),tr("完整型号"),tr("厂商名称"),tr("模型系列"),tr("请求标识"),tr("适用场景")][i]}
-        <Input name={key} value={current[key]??""} onChange={event=>update({[key]:event.target.value})} required maxLength={[32,48,35,24,80,32][i]} placeholder={[tr("小写字母、数字、短横线或下划线"),tr("展示名称"),tr("例如 Anthropic"),tr("例如 Claude"),tr("调用 API 时使用的型号标识"),tr("例如 编程与推理")][i]} readOnly={isEditing&&key==="id"}/></label>)}
+        <Input name={key} value={(key==="vendor"||key==="type")&&current[key]===brandTemplates[current.brand??"openai"]?.[key]?tr(current[key]??""):current[key]??""} onChange={event=>update({[key]:event.target.value})} required maxLength={[32,48,35,24,80,32][i]} placeholder={[tr("小写字母、数字、短横线或下划线"),tr("展示名称"),tr("例如 Anthropic"),tr("例如 Claude"),tr("调用 API 时使用的型号标识"),tr("例如 编程与推理")][i]} readOnly={isEditing&&key==="id"}/></label>)}
        <label>{tr("型号发布日期")}<Input name="releasedOn" value={current.releasedOn??""} onChange={event=>update({releasedOn:event.target.value})} type="date" max={new Date(Date.now()+28800000).toISOString().slice(0,10)}/></label>
      </div>
    </Block>
@@ -359,7 +360,7 @@ export function ModelPlans(){
      {bank&&Object.entries(mappingLabels).map(([key,label])=><option key={key} value={key}>{label} ({rows.filter(row=>row.key===key).length})</option>)}
    </NativeSelect></>}
    headers={[tr("型号"),tr("官方价格"),tr("厂商")+" / "+tr("检测器"),tr("能力题 / 数值样本"),tr("基价 · 输入 / 输出"),tr("状态"),tr("操作")]}
-   terms={({model,suite})=>[model.name,model.vendor,model.alias,suite.label,...suite.aliases??[]].join(" ")} placeholder={tr("搜索型号、厂商或验真方案")}
+   terms={({model,suite})=>[model.name,model.vendor,tr(model.vendor),model.alias,suite.label,modelCheckLabel(suite.label,model.name),...suite.aliases??[]].join(" ")} placeholder={tr("搜索型号、厂商或验真方案")}
    render={({model,suite,key,samples})=>{
      const date=modelReleaseDate(model)
      return <tr key={suite.model}><td><span className="list-model [&>:first-child]:flex-none"><ModelIcon model={model} size={19}/><b>{model.name}</b></span><small>{model.alias}</small>{date&&<small><time dateTime={date}>{date}</time>{!model.releasedOn&&" · models.dev"}</small>}</td>

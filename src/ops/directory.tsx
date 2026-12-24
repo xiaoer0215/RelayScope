@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from "react"
 import {RefreshCw} from "lucide-react"
 import {get,messageFor,timestamp} from "../api"
-import {tr} from "../i18n"
+import {localizedError,tr} from "../i18n"
+import {formatCount} from "../data"
 import {Button} from "../ui/button"
 import {useOps} from "./context"
 
@@ -71,17 +72,30 @@ export function DirectoryOverview({state,total}:{state:RefreshState,total:number
     {error&&<p role="alert">{error}</p>}
   </section>
 }
+function jobReason(reason?:string){
+  if(!reason)return ""
+  if(reason==="timeout")return tr("请求超时")
+  if(reason==="unavailable")return tr("读取失败")
+  if(reason==="cancelled")return tr("已取消")
+  return localizedError(reason)
+}
+function websiteCode(code:string){
+  if(code==="DNS")return tr("无法解析官网地址")
+  if(code==="NETWORK")return tr("无法连接到官网")
+  if(code==="INTERRUPTED")return tr("官网响应中断")
+  return tr(code)
+}
 export function JobSummary({profile,web}:{profile?:Job,web?:Job}){
   const r=profile?.result
   const reading=web?.result
-  const reason=r?.reason==="timeout"?tr("请求超时"):r?.reason==="unavailable"?tr("读取失败"):tr(r?.reason??"")
+  const reason=jobReason(r?.reason)
   const title=[profile?.completed&&timestamp(profile.completed),reason,
-    r?.groups&&[r.groups+tr(" 个分组"),r.ratios+" "+tr("分组倍率"),r.models+" "+tr("型号")].join(" · "),
-    r?.unmatched?tr("未匹配型号")+" "+r.unmatched:"",reading?.reason&&tr(reading.reason)].filter(Boolean).join("\n")
+    r?.groups&&tr("{{groups}} 个分组 · {{ratios}} 个倍率 · {{models}} 个型号",{groups:formatCount(r.groups),ratios:formatCount(r.ratios??0),models:formatCount(r.models??0)}),
+    r?.unmatched?tr("未匹配型号")+" "+r.unmatched:"",jobReason(reading?.reason)].filter(Boolean).join("\n")
   return <div className="job-result wrap-anywhere" title={title}>
     {profile?.next?<span>{profile.busy?tr("识别中…"):tr("排队中")}</span>:r?.outcome==="failed"?
       <details><summary>{tr("读取失败")}</summary><p>{reason}</p></details>:
       <span>{!r?"—":[r.logo?tr("站标"):"",r.groups?tr("分组倍率"):""].filter(Boolean).join(" · ")||tr("未识别")}</span>}
-    {reading?.code&&<small>{tr("官网")} · {reading.code==="超时"?tr("超时"):reading.code}{reading.latencyMs?" · "+reading.latencyMs+" ms":""}</small>}
+    {reading?.code&&<small>{tr("官网")} · {websiteCode(reading.code)}{reading.latencyMs?" · "+reading.latencyMs+" ms":""}</small>}
   </div>
 }

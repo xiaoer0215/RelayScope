@@ -35,7 +35,7 @@ export function useAccountQuery(){
 }
 
 export function UnreadCount({count}:{count?:number}){
-  return count?<span className="account-unread" aria-label={count+tr(" 条未读消息")} dir="ltr">{count}</span>:null
+  return count?<span className="account-unread" aria-label={tr("{{count}} 条未读消息",{count})} dir="ltr">{count}</span>:null
 }
 
 export function useAccountFocus(member?:string){
@@ -46,21 +46,32 @@ export function useAccountFocus(member?:string){
     const kind=["listing","appeal","review","offer","site"].find(k=>query.has(k))
     if(!kind)return
     const id=kind+"-"+query.get(kind)
+    let release:(()=>void)|undefined
     const focus=()=>{
       const target=document.getElementById(id)
       if(!target)return false
-      target.dataset.recordTarget=kind??""
-      target.tabIndex=-1
+      // A deep link may focus a whole record once. Do not leave a form or row
+      // as a click-to-focus target after the user moves to its controls.
+      const temporary=!target.hasAttribute("tabindex")
+      target.dataset.recordTarget=kind
+      if(temporary)target.tabIndex=-1
+      const reset=()=>{
+        target.removeEventListener("blur",reset)
+        if(temporary)target.removeAttribute("tabindex")
+        delete target.dataset.recordTarget
+      }
+      release=reset
+      target.addEventListener("blur",reset,{once:true})
       target.focus({preventScroll:true})
       target.scrollIntoView({block:"center"})
       return true
     }
-    if(focus())return
+    if(focus())return release
     // Appeal records load separately from the account.
     const observer=new MutationObserver(()=>{if(focus())observer.disconnect()})
     observer.observe(document.querySelector(".member-body")??document.body,{childList:true,subtree:true})
     const timer=window.setTimeout(()=>observer.disconnect(),10000)
-    return ()=>{observer.disconnect();window.clearTimeout(timer)}
+    return ()=>{observer.disconnect();window.clearTimeout(timer);release?.()}
   },[member,route])
 }
 
@@ -74,11 +85,20 @@ function notificationBody(message:Message){
     const rating=/^(.+) 收到一条 ([1-5]) 星评价，可查看详情并回复。$/.exec(message.body)
     if(rating)return tr("{{site}} 收到一条 {{stars}} 星评价，可查看详情并回复。",{site:rating[1],stars:rating[2]})
   }
-  if(["站点域名已变更","站长认证已通过","你的回复收到新回应","你的评价收到新回复","评价计分已更新"].includes(message.title)){
-    const split=message.body.indexOf(" · ")
+  if(message.section==="merchant"&&["热度增长待复核","热度复核结果"].includes(message.title)){
+    const parts=/^(\S+ · )(?:(\d{4}-\d{2}-\d{2}) )?(.+?)(?: 当前热度为 (-?\d+)。如有异议，请通过“联系我们”提交说明。)?$/.exec(message.body)
+    if(parts){
+      const [,site,date,notice,heat]=parts
+      const text=date?tr("{{date}} "+notice,{date}):tr(notice)
+      return site+text+(heat===undefined?"":" "+tr("当前热度为 {{heat}}。如有异议，请通过“联系我们”提交说明。",{heat}))
+    }
+  }
+  if(["站点域名已变更","站长认证已通过","你的回复收到新回应","你的评价收到新回复","评价计分已更新","在线试用已截止","福利活动已下架","评价申诉已关闭"].includes(message.title)){
+    // Offer names may themselves contain the separator.
+    const split=message.body.lastIndexOf(" · ")
     if(split>=0)return message.body.slice(0,split+3)+tr(message.body.slice(split+3))
   }
-  if(message.section==="profile"||message.body===message.title||message.title==="认证资料已过期")return tr(message.body)
+  if(message.section==="profile"||message.section==="security"||message.body===message.title||message.title==="认证资料已过期")return tr(message.body)
   return message.body
 }
 

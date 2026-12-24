@@ -104,13 +104,13 @@ export function OfferPublisher({data}:{data:AccountData}){
       {!data.offers.length?<OwnerEmpty>{tr("未找到发布记录")}</OwnerEmpty>:!visible.length?<OwnerEmpty action={<Button type="button" variant="outline" onClick={()=>navigate({status:""})}>{tr("清空筛选")}</Button>}>{tr("未找到发布记录")}</OwnerEmpty>:<div className="publisher-history-wrap"><Table className="publisher-history"><TableHeader><TableRow>
         {["活动","状态","剩余名额","领取频率","发布时间","操作"].map(label=><TableHead key={label}>{tr(label)}</TableHead>)}
       </TableRow></TableHeader><TableBody>{visible.map(o=><TableRow key={o.id} id={"offer-"+o.id}>
-        <TableCell className="max-w-72 whitespace-normal"><bdi><b>{o.title}</b></bdi><span className="mt-1 block text-xs text-muted-foreground"><bdi>{byId(o.service)?.name??o.service}</bdi> · {tr(offerTypes[o.kind])}{o.amount?" · "+money(o.amount):""}</span>{o.note&&<p className="mt-1 text-xs text-muted-foreground">{o.note}</p>}</TableCell>
+        <TableCell className="max-w-72 whitespace-normal"><bdi><b>{o.title}</b></bdi><span className="mt-1 block text-xs text-muted-foreground"><bdi>{byId(o.service)?.name??o.service}</bdi> · {tr(offerTypes[o.kind])}{o.amount?" · "+money(o.amount):""}</span>{o.note&&<p className="mt-1 text-xs text-muted-foreground">{o.stage==="revoked"?tr(o.note):o.note}</p>}</TableCell>
         <TableCell><span className={"offer-stage "+o.stage}>{tr(stageNames[o.stage])}</span></TableCell>
         <TableCell data-label={tr("剩余名额")}><bdi className="tabular-nums">{formatCount(o.remaining)} / {formatCount(o.total)}</bdi></TableCell>
         <TableCell>{o.claimPolicy==="monthly"?tr("每月一次"):tr("每人一次")}</TableCell>
         <TableCell><time dateTime={new Date(o.createdAt).toISOString()}>{timestamp(o.createdAt)}</time></TableCell>
         <TableCell>{(o.stage==="pending"||o.stage==="approved")&&<Button size="sm" disabled={busy} variant="outline" onClick={async()=>{
-          if(await confirmAction(tr("确认撤回「")+o.title+"」？"))void send("account/withdraw",{id:o.id},tr("已撤回活动"))
+          if(await confirmAction(tr("确认撤回「{{title}}」？",{title:o.title})))void send("account/withdraw",{id:o.id},tr("已撤回活动"))
         }}>{tr("撤回")}</Button>}</TableCell>
       </TableRow>)}</TableBody></Table></div>}
       {pager}
@@ -204,7 +204,7 @@ export function Redemptions({data}:{data:AccountData}){
         <option value="voucher">{tr("额度卡密")}</option>
         <option value="trial">{tr("在线试用")}</option>
       </NativeSelect>
-      <span role="status">{tr("共 {{count}} 条",{count:formatCount(rows.length)})}</span>
+      <span role="status">{tr("共 {{count}} 条记录",{count:formatCount(rows.length)})}</span>
       <Link className="read-link" to="offers">{tr("浏览更多")}<ArrowRight size={14}/></Link>
     </div>
     {!visible.length&&<OwnerEmpty action={kind&&<Button type="button" variant="outline" onClick={()=>navigate({kind:""})}>{tr("清空筛选")}</Button>}>{tr("暂无领取记录")}</OwnerEmpty>}

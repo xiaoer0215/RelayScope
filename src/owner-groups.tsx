@@ -10,7 +10,7 @@ import {useResource} from "./verify"
 import {Button} from "./ui/button"
 import {Input} from "./ui/input"
 
-export type GroupOptions={revision:number,checkedAt?:number,declarations?:DeclaredModels[],groups:{
+export type GroupOptions={revision:number,probeLine?:string,checkedAt?:number,declarations?:DeclaredModels[],groups:{
   id:string,planId?:string,name:string,count:number,modelIds:string[],protocol:Protocol,ratio:number|null,hidden:boolean
 }[]}
 

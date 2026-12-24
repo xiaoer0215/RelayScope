@@ -100,8 +100,8 @@
 .access-models li:last-child{border-bottom:0}
 .access-models a{gap:8px;font-size:13px;font-weight:530;white-space:nowrap}
 .access-models code{margin-left:auto;font-size:12px;color:var(--soft)}
-.copy-control{position:relative}
-.copy-control input{position:absolute;top:calc(100% + 3px);right:0;width:min(220px,70vw);background:white;padding:6px;z-index:5;box-shadow:0 2px 8px #2b34531c}
+html:has(dialog.confirm-popup[open]){overflow:hidden}
+.clipboard-source{position:fixed;inset:0 auto auto 0;width:1px;height:1px;pointer-events:none;opacity:0;font-size:16px}
 .copy-control [data-slot=button]:not(.border-border){color:var(--soft);width:29px;height:30px}
 .copy-control [data-slot=button]:not(.border-border) svg{width:14px;height:14px}
 .attention{margin-top:22px;padding:17px 19px;background:#f7f8fa;border-radius:5px;color:#565e69;gap:10px;font-size:13px}

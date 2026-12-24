@@ -7,7 +7,7 @@ import {Input} from "../ui/input"
 import {FieldHelp} from "../ui/field-help"
 import {Checkbox} from "../ui/checkbox"
 import {accountPageOptions,publicPageOptions} from "../page-visibility"
-import type {Branding} from "../config"
+import {defaultBranding,type Branding} from "../config"
 import type {Target} from "../health"
 import {hasPermission} from "../access"
 
@@ -90,6 +90,8 @@ export function SeoSettings(){
   useEffect(()=>update(data.settings.branding),[data.settings.branding.revision])
   const set=(values:Partial<Branding>)=>update(prev=>({...prev,...values}))
   const publicSite=data.mode==="live"&&draft.indexable
+  // Localize built-in copy for display only. Saving an unrelated setting must preserve the stored source.
+  const display=(key:"subtitle"|"keywords"|"description")=>draft[key]===defaultBranding[key]?tr(draft[key]):draft[key]
   return <form className="ops-form seo-panel grid min-w-0 items-start gap-(--work-gap)" onSubmit={async event=>{
     event.preventDefault()
     const result=await save<Branding>("branding",draft,tr("网站设置已保存"))
@@ -100,9 +102,9 @@ export function SeoSettings(){
     <Block title={tr("网站资料")} help={tr("用于导航、首页和搜索结果。服务商详情会自动加入名称和域名。")}>
       <div className="form-grid">
         <label>{tr("网站名称")}<Input name="name" required maxLength={36} value={draft.name} onChange={e=>set({name:e.target.value})}/></label>
-        <label>{tr("网站副标题")}<Input name="subtitle" required maxLength={96} value={draft.subtitle} onChange={e=>set({subtitle:e.target.value})}/></label>
-        <label className="full">{tr("关键词")}<Input name="keywords" maxLength={250} value={draft.keywords} placeholder={tr("用逗号分隔")} onChange={e=>set({keywords:e.target.value})}/></label>
-        <label className="full">{tr("网站描述")}<textarea required rows={3} name="description" maxLength={320} value={draft.description} onChange={e=>set({description:e.target.value})}/></label>
+        <label>{tr("网站副标题")}<Input name="subtitle" required maxLength={96} value={display("subtitle")} onChange={e=>set({subtitle:e.target.value})}/></label>
+        <label className="full">{tr("关键词")}<Input name="keywords" maxLength={250} value={display("keywords")} placeholder={tr("用逗号分隔")} onChange={e=>set({keywords:e.target.value})}/></label>
+        <label className="full">{tr("网站描述")}<textarea required rows={3} name="description" maxLength={320} value={display("description")} onChange={e=>set({description:e.target.value})}/></label>
         <div className="full grid min-w-0 gap-1.5 text-ops-body font-[550] text-slate-700">
           <div className="flex items-center gap-1.5">
             <label htmlFor="footer-note">{tr("页脚说明")}</label>
@@ -116,8 +118,8 @@ export function SeoSettings(){
       <section className="seo-preview mx-5 mb-5 rounded-md border border-border bg-slate-50 p-4 wrap-anywhere">
         <h3 className="mb-3 flex items-center gap-2"><Search size={15}/>{tr("搜索结果预览")}</h3>
         <small className="flex items-center gap-1.5 text-[#3b655d]"><Globe2 size={14}/>{location.origin}</small>
-        <strong className="mt-1 block text-lg font-medium text-[#2548a7]">{draft.subtitle} · {draft.name}</strong>
-        <p className="my-[3px] text-ops-body leading-[1.65] text-ops-muted">{draft.description}</p>
+        <strong className="mt-1 block text-lg font-medium text-[#2548a7]">{display("subtitle")} · {draft.name}</strong>
+        <p className="my-[3px] text-ops-body leading-[1.65] text-ops-muted">{display("description")}</p>
       </section>
     </Block>
     <Block title={tr("搜索引擎")} action={<Flag on={publicSite}>{publicSite?tr("允许收录"):tr("禁止收录")}</Flag>}>

@@ -7,7 +7,7 @@ import type {BridgeResult} from "./verification"
 import {tokenComparison} from "./report-findings"
 import {formatWeight} from "./identity-samples"
 
-export const detectorStatusNames={waiting:"等待",running:"检测中",passed:"通过",warning:"需留意",failed:"未通过",skipped:"未执行",insufficient:"证据不足"} as const
+export const detectorStatusNames={waiting:"等待",running:"检测中",passed:"通过",warning:"需注意",failed:"未通过",skipped:"未执行",insufficient:"证据不足"} as const
 export const detectorIcons={waiting:Circle,running:LoaderCircle,passed:CheckCircle2,warning:TriangleAlert,failed:XCircle,skipped:Minus,insufficient:CircleHelp}
 const observed=new Set(["access","identity","protocol","stream","usage"])
 export function bridgeExplanation(bridge:BridgeResult){

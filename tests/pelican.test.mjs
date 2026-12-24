@@ -56,7 +56,7 @@ test("四项自评限纯文本，保留静帧和缩放、透明度关键帧，�
 })
 
 test("运营和已认领商家各用自己的授权，单次生成、替换、撤销及站点下架",async t=>{
-  const {app,db}=await instance(t,"live","pelican",{PROBE_OPERATOR_TARGETS:"1",PROBE_MERCHANT_TARGETS:"1",PROBE_ORIGINS:""})
+  const {app,db}=await instance(t,"live","pelican",{PROBE_OPERATOR_TARGETS:"1",PROBE_ORIGINS:""})
   const ops=await admin(app)
   const owner=await member(app,"BirdOwner")
   const other=await member(app,"BirdElse")
@@ -130,7 +130,7 @@ test("运营和已认领商家各用自己的授权，单次生成、替换、�
   const replacement=await call(ops,"ops",op.id)
   assert.notEqual(replacement.version,first.version)
   await guest("pelicans/"+first.version,undefined,404)
-  await owner("account/revoke-grant",merchant)
+  await owner("account/revoke-grant",{id:merchant.id})
   await call(owner,"account",merchant.id,404)
   assert.deepEqual(calls,["ops","account","ops","ops"])
   const publishedId=randomUUID(),privateId=randomUUID(),expiredId=randomUUID(),testedAt=Date.now()

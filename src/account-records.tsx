@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from "react"
 import {ArrowRight,Bookmark,MessageSquareText,Search,SearchX} from "lucide-react"
-import {byId} from "./data"
+import {byId,formatCount} from "./data"
 import {timestamp} from "./api"
 import {Link} from "./state"
 import {useAccountQuery} from "./inbox"
@@ -50,7 +50,7 @@ function RecordFilterBar({records,placeholder,options,children}:{records:RecordC
     {options&&<NativeSelect aria-label={tr("状态")} value={filter.stage} onChange={event=>patch({stage:event.target.value})}>
       {Object.entries(options).map(([key,label])=><option key={key} value={key}>{label}</option>)}
     </NativeSelect>}
-    <span role="status">{tr("共")} {count} {tr("条")}</span>
+    <span role="status">{tr("共 {{count}} 条记录",{count:formatCount(count)})}</span>
   </div>
 }
 function RecordsFooter({records}:{records:RecordControls}){
@@ -144,7 +144,7 @@ export function Balance({data}:{data:AccountData}){
       <MemberBlock title={tr("我的积分")} action={<strong><bdi>{user.points.toLocaleString(document.documentElement.lang)}</bdi></strong>} note={tr("每 1 元可兑换 100 积分，兑换后不可退回。")}>
         <form className="inline-member" onSubmit={async e=>{
           e.preventDefault()
-          if(await confirmAction(tr("使用 ")+units+tr(" 元兑换 ")+Number(units)*100+tr(" 积分？")))await send("account/convert",{units:Number(units)},tr("兑换成功"))
+          if(await confirmAction(tr("确认使用 {{amount}} 元兑换 {{points}} 积分吗？",{amount:units,points:formatCount(Number(units)*100)})))await send("account/convert",{units:Number(units)},tr("兑换成功"))
         }}>
           <label><span>{tr("兑换金额（元）")}</span><Input name="units" aria-label={tr("兑换金额（元）")} type="number" min={1} max={1000} required value={units} onChange={e=>setUnits(e.target.value)}/></label>
           <Button type="submit" disabled={busy||user.credit<Number(units)*100} variant="outline">{tr("兑换积分")}</Button>

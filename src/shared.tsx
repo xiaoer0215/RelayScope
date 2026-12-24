@@ -2,12 +2,13 @@ import {tr} from "./i18n"
 import {settings} from "./config"
 import {isPageHidden} from "./page-visibility"
 import { Check, ChevronRight, Copy, SearchX, Star } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { type Provider } from "./data"
 import { Link, useApp } from "./state"
 import { authPath, useCommunity } from "./community-context"
 import { useMemberAction } from "./member-forms"
 import { Button } from "./ui/button"
+import { useTextCopy } from "./ui/text-copy"
 import { Empty, EmptyTitle, EmptyDescription, EmptyMedia } from "./ui/empty"
 
 export function StarButton({p,label=false,remove=false}:{p:Provider,label?:boolean,remove?:boolean}){
@@ -38,18 +39,18 @@ export function Crumbs({label,models=false}:{label:string,models?:boolean}){
 }
 export function CopyButton({text,label,compact=false}:{text:string,label:string,compact?:boolean}){
   const {notify}=useApp()
-  const [manual,setManual]=useState(false)
   const [copied,setCopied]=useState(false)
+  const timer=useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(()=>()=>clearTimeout(timer.current),[])
+  const {copy,fallback}=useTextCopy(()=>{
+    setCopied(true)
+    notify(tr("已复制"))
+    clearTimeout(timer.current)
+    timer.current=setTimeout(()=>setCopied(false),1600)
+  })
   return <div className="copy-control">
-    <Button variant={compact?"ghost":"outline"} size={compact?"icon":"default"} title={label} aria-label={label}
-      onClick={async()=>{
-        try{
-          await navigator.clipboard.writeText(text)
-          setCopied(true)
-          notify(tr("已复制")+label.replace("复制",""))
-          setTimeout(()=>setCopied(false),1600)
-        }catch{setManual(true);notify(tr("请在下方文本框中手动复制"))}
-      }}>{copied?<Check/>:<Copy/>}{!compact&&(copied?tr("已复制"):label)}</Button>
-    {manual&&<input aria-label={tr("手动复制内容")} readOnly value={text} autoFocus onFocus={e=>e.target.select()} onBlur={()=>setManual(false)}/>}
+    <Button type="button" variant={compact?"ghost":"outline"} size={compact?"icon":"default"} title={label} aria-label={label}
+      onClick={()=>{notify("");setCopied(false);void copy(text)}}>{copied?<Check/>:<Copy/>}{!compact&&(copied?tr("已复制"):label)}</Button>
+    {fallback}
   </div>
 }

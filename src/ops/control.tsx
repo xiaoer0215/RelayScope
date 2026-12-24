@@ -2,6 +2,8 @@ import {useConfirm} from "../ui/confirm"
 import {opsLocation} from "./location"
 import {useOpsLocation} from "./use-location"
 import {tr} from "../i18n"
+import {modelCheckLabel} from "./model-label"
+import {auditDisplay} from "./audit-labels"
 import {useEffect,useRef,useState} from "react"
 import {ArrowRight,Search,ShieldCheck} from "lucide-react"
 import {get,messageFor,post,timestamp} from "../api"
@@ -165,7 +167,7 @@ export function ReviewChecks(){
    {error?<div className="ops-error" role="alert">{error} <Button variant="outline" onClick={()=>refresh(v=>v+1)}>{tr("重试")}</Button></div>:<div role="status" className="ops-empty">{tr("正在加载…")}</div>}
  </Block>
  if(reportId&&report)return <div className="ops-report">
-   <Block title={name(report)+" · "+model(report)} hint={report.suite} action={<Button variant="outline" onClick={()=>lookup()}>{tr("返回记录")}</Button>}>
+   <Block title={name(report)+" · "+model(report)} hint={modelCheckLabel(report.suite,model(report))} action={<Button variant="outline" onClick={()=>lookup()}>{tr("返回记录")}</Button>}>
    <div className="ops-inline">
     {error&&<div className="ops-error" role="alert">{error}</div>}
     {report.custom||report.private||report.origin==="user"?<p className="private-hint"><ShieldCheck size={16}/>{tr("个人检测")} · {tr(report.published&&!report.private?"公开":"私密")}{report.expiresAt&&<> · {tr("到期时间")} {timestamp(report.expiresAt)}</>}</p>:
@@ -232,16 +234,18 @@ export function Configuration(){
 
 export function Audit({compact=false}:{compact?:boolean}){
  const {data}=useOps()
+ const modelNames=new Map(data.models.map(model=>[model.id,model.name]))
+ const entries=(compact?data.audit.slice(0,6):data.audit).map(row=>auditDisplay(row,modelNames))
  return <Block title={compact?tr("近期操作"):tr("操作日志")} help={compact?undefined:tr("展示最近 100 条资料、审核、规则与探测操作。")}
    action={compact?<a href="#audit" className="read-link">{tr("全部记录")}<ArrowRight size={14}/></a>:undefined}>
-   {compact?data.audit.length?<ul className="ops-audit-feed m-0 list-none divide-y divide-ops-divider px-(--work-pad)">{data.audit.slice(0,6).map((row,i)=>
+   {compact?entries.length?<ul className="ops-audit-feed m-0 list-none divide-y divide-ops-divider px-(--work-pad)">{entries.map((row,i)=>
      <li className="grid grid-cols-1 items-baseline gap-x-4 gap-y-1 py-3 text-ops-body @min-[496px]/admin:grid-cols-[minmax(0,1fr)_auto]" key={row.time+"-"+i}>
-       <span className="flex min-w-0 flex-wrap items-center gap-2.5"><b className="font-[550]">{tr(row.operation)}</b><bdi className="text-[12px] text-ops-muted">{row.actor}</bdi></span>
+       <span className="flex min-w-0 flex-wrap items-center gap-2.5"><b className="font-[550]">{row.operation}</b><bdi className="text-[12px] text-ops-muted">{row.actor}</bdi></span>
        <time className="text-[12px] text-ops-muted tabular-nums @max-[496px]/admin:row-start-3">{timestamp(row.time)}</time>
        <p className="col-span-full text-[12px] leading-[1.55] wrap-anywhere text-ops-muted" dir="auto">{row.summary||row.resource}</p>
      </li>)}</ul>:<div className="ops-empty">{tr("暂无记录")}</div>:
-    <Grid items={data.audit} headers={[tr("操作时间"),tr("操作人"),tr("操作"),tr("对象"),tr("摘要")]}
-     terms={row=>[row.actor,row.operation,tr(row.operation),row.resource,row.summary].join(" ")}
-     render={row=><tr key={row.time+row.operation+row.resource+row.summary}><td>{timestamp(row.time)}</td><td>{row.actor}</td><td>{tr(row.operation)}</td><td className="ops-wrap">{row.resource}</td><td className="ops-wrap">{row.summary}</td></tr>}/>}
+    <Grid items={entries} headers={[tr("操作时间"),tr("操作人"),tr("操作"),tr("对象"),tr("摘要")]}
+     terms={row=>[row.source,row.actor,row.operation,row.resource,row.summary].join(" ")}
+     render={row=><tr key={row.time+row.source}><td>{timestamp(row.time)}</td><td><bdi>{row.actor}</bdi></td><td>{row.operation}</td><td className="ops-wrap" dir="auto">{row.resource}</td><td className="ops-wrap" dir="auto">{row.summary}</td></tr>}/>}
  </Block>
 }

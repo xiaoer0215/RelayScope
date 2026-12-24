@@ -1,10 +1,11 @@
 import {useConfirm} from "../ui/confirm"
 import {newTabProps,href,tr} from "../i18n"
+import {formatBalance as money} from "./currency"
 import {siteRoute} from "../public-paths"
 import {useState} from "react"
 import {ArrowUpRight} from "lucide-react"
 import {timestamp} from "../api"
-import {money,offerTypes,stageNames,type Offer,type Claim} from "../community"
+import {offerTypes,stageNames,type Offer,type Claim} from "../community"
 export {Members} from "./members"
 import {Button} from "../ui/button"
 import {Input} from "../ui/input"
@@ -20,11 +21,11 @@ export function Orders(){
   return <Block title={tr("充值订单")} hint={tr("以支付通知完成入账，演示订单只在演示库可用。金额单位为元。")}>
     <Grid items={orders.filter(row=>!status||row.stage===status)} terms={o=>o.id+" "+o.handle} placeholder={tr("查找订单号或账号")}
       filters={<NativeSelect aria-label={tr("状态")} value={status} onChange={e=>setStatus(e.target.value)}>
-        <option value="">{tr("全部状态")}</option>{[...new Set(orders.map(o=>o.stage))].map(stage=><option key={stage} value={stage}>{stage==="pending"?tr("待支付"):stageNames[stage]}</option>)}
+        <option value="">{tr("全部状态")}</option>{[...new Set(orders.map(o=>o.stage))].map(stage=><option key={stage} value={stage}>{stage==="pending"?tr("待支付"):tr(stageNames[stage])}</option>)}
       </NativeSelect>}
       headers={[tr("用户 / 订单号"),tr("金额"),tr("渠道"),tr("状态"),tr("创建时间"),tr("到账时间")]} render={o=><tr key={o.id}>
         <td><b>{o.handle}</b><small>{o.id}</small></td><td>{money(o.cents)}</td><td>{o.channel==="demo"?tr("模拟支付"):tr("在线支付")}</td>
-        <td><Flag on={o.stage==="paid"}>{o.stage==="pending"?tr("待支付"):stageNames[o.stage]}</Flag></td><td>{timestamp(o.createdAt)}</td><td>{o.paidAt?timestamp(o.paidAt):"—"}</td>
+        <td><Flag on={o.stage==="paid"}>{o.stage==="pending"?tr("待支付"):tr(stageNames[o.stage])}</Flag></td><td>{timestamp(o.createdAt)}</td><td>{o.paidAt?timestamp(o.paidAt):"—"}</td>
       </tr>}/>
   </Block>
 }
@@ -64,9 +65,9 @@ export function Claims(){
       {!claim?<p className="ops-inline" role="status">{tr("暂无记录")}</p>:<div className="govern-form">
         <dl className="case-fields">
           <div><dt>{tr("申请人")}</dt><dd>{claim.applicant}</dd></div>
-          <div><dt>{tr("归属验证")}</dt><dd>{claim.verifiedAt?tr("已于 ")+timestamp(claim.verifiedAt)+tr(" 通过域名验证"):tr("尚未验证")}</dd></div>
+          <div><dt>{tr("归属验证")}</dt><dd>{claim.verifiedAt?tr("已于 {{time}} 通过域名验证",{time:timestamp(claim.verifiedAt)}):tr("尚未验证")}</dd></div>
           <div><dt>{tr("状态")}</dt><dd><Flag on={claim.stage==="approved"}>{tr(stageNames[claim.stage])}</Flag></dd></div>
-          {claim.note&&<div><dt>{tr("处置记录")}</dt><dd>{claim.note}</dd></div>}
+          {claim.note&&<div><dt>{tr("处置记录")}</dt><dd>{["已过期","域名已变更，需重新验证","域名验证通过，已自动认证"].includes(claim.note)?tr(claim.note):claim.note}</dd></div>}
         </dl>
         {["pending","approved"].includes(claim.stage)&&<Decision key={claim.id} row={claim} dismiss={()=>open("")}/>}
       </div>}
@@ -75,7 +76,7 @@ export function Claims(){
       <Grid items={data.community.claims.filter(c=>!stage||c.stage===stage)} terms={c=>c.domain+" "+c.applicant} filters={<StatusFilter value={stage} change={select} claim/>}
         headers={[tr("网站"),tr("申请人"),tr("申请时间"),tr("归属验证"),tr("状态"),tr("操作")]} render={c=><tr key={c.id}>
           <td>{c.domain}</td><td>{c.applicant}</td><td>{timestamp(c.createdAt)}</td><td>{c.verifiedAt?timestamp(c.verifiedAt):tr("待验证")}</td>
-          <td><Flag on={c.stage==="approved"}>{stageNames[c.stage]}</Flag></td>
+          <td><Flag on={c.stage==="approved"}>{tr(stageNames[c.stage])}</Flag></td>
           <td><button onClick={()=>open(c.id)}>{c.stage==="pending"?tr("复核"):tr("查看")}</button></td>
         </tr>}/>
     </Block>
@@ -104,7 +105,7 @@ export function OfferReview(){
       {offer.calls&&<p>{tr("每个令牌可调用次数")} {offer.calls}{offer.expiresAt&&<> · {tr("到期时间")} {timestamp(offer.expiresAt)}</>}</p>}
       {offer.amount&&<p>{offer.delivery==="voucher"?tr("每张卡密额度（元）"):tr("每份")} {money(offer.amount)}
         {!offer.delivery&&<> {tr("· 剩余预留")} {money(offer.amount*offer.remaining)}</>}</p>}
-      {offer.note&&<p>{offer.note}</p>}</div>
+      {offer.note&&<p>{["商家主动撤回","站长账号已停用","站长绑定已撤销","服务资料或授权目标已变更"].includes(offer.note)?tr(offer.note):offer.note}</p>}</div>
       {["pending","approved"].includes(offer.stage)&&<Decision key={offer.id} row={offer} dismiss={()=>open("")}/>}</div>}
     </OpsDialog>
     <Block title={tr("商家福利")} hint={tr("审核通过后用户才可参与。平台不展示托管令牌或卡密原文。")}>

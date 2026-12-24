@@ -34,6 +34,13 @@
 }
 .commerce-selects .recharge-input>span{color:var(--field-hint)}
 :root [data-slot=native-select-icon]{color:var(--select-muted)}
+:root [data-slot=native-select-wrapper]:dir(rtl) [data-slot=native-select-icon]{right:auto;left:8px}
+:root select[data-slot=native-select]:dir(rtl){padding-inline:10px 27px}
+:root .pick-service:dir(rtl)>:is(svg,img){left:auto;right:10px}
+:root .pick-service select[data-slot=native-select]:dir(rtl){padding-inline-start:32px}
+@media(max-width:370px){
+  :root .pick-service select[data-slot=native-select]:dir(rtl){padding-inline-start:8px}
+}
 :root select[data-slot=native-select]{
   border:1px solid var(--select-edge);background:var(--select-paper);color:var(--select-ink);box-shadow:none;
   &:hover:where(:enabled){border-color:var(--select-hover)}
@@ -41,6 +48,28 @@
   &:is([aria-invalid=true],:user-invalid){border-color:var(--field-error)}
   & :is(option,optgroup){background:var(--select-paper);color:var(--select-ink)}
   & option:disabled{color:var(--select-muted)}
+  &::selection,& option::selection{background:var(--option-selected);color:var(--select-ink)}
+}
+/* Browsers without ::picker(select) use the same palette in a positioned list. */
+.select-picker{
+  width:max-content;min-width:min(var(--anchor-width),100vw - 20px);
+  max-width:min(max(var(--anchor-width),16rem),100vw - 20px);
+  max-height:min(22rem,46dvh,var(--available-height));overflow:auto;overscroll-behavior:contain;
+  scroll-padding-block:5px;padding:5px;border:1px solid var(--picker-line);border-radius:.35rem;
+  background:var(--select-paper);color:var(--select-ink);box-shadow:0 8px 24px #17181a1a;
+  user-select:none;overflow-wrap:anywhere;
+  & .select-group-label{padding:7px 10px;font-size:12px;font-weight:600;color:var(--select-muted)}
+  & .select-group-label:not(:first-child){margin-top:4px;border-top:1px solid var(--picker-line)}
+  & [role=option]{
+    display:flex;align-items:center;min-height:35px;padding:7px 10px;gap:10px;border-radius:.25rem;
+    font-size:13px;line-height:1.5;font-weight:400;cursor:pointer;
+    @media(pointer:coarse){min-height:44px}
+  }
+  & [role=option] svg{flex:none;margin-inline-start:auto;color:var(--select-focus)}
+  & [aria-disabled=true]{cursor:not-allowed;color:var(--select-muted)}
+  & [aria-disabled=false]:hover{background:var(--option-hover)}
+  & [aria-selected=true]{background:var(--option-selected);font-weight:600}
+  & [data-active=true]:not([aria-selected=true]){background:var(--option-hover);outline:1px solid var(--select-focus);outline-offset:-1px}
 }
 /* Keep the browser's form, optgroup and keyboard semantics, and the existing chevron. */
 @supports (appearance:base-select) and selector(::picker(select)){

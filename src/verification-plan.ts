@@ -8,7 +8,7 @@ export const scheduledLimit=63
 export const scheduledPresets=["model","fast","standard","deep","quick"] as const
 export type ScheduledPreset=typeof scheduledPresets[number]
 export const scheduledPresetLabels:Record<ScheduledPreset,string>={
-  model:"按后台型号方案",fast:"快速验真",standard:"完整体检",deep:"深度取证",quick:"能力快测"
+  model:"型号方案",fast:"快速验真",standard:"完整体检",deep:"深度取证",quick:"能力快测"
 }
 
 // A plan can match many routed variants, but a request must use exactly one

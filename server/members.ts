@@ -39,7 +39,7 @@ export async function requireMember(tx:Executor,req:FastifyRequest,expectedMembe
   return user
 }
 export async function requireOwner(tx:Executor,id:string,service:string){
-  const [confirmed]=await tx.rows("SELECT 1 AS confirmed FROM service_owners o JOIN service_claims c ON c.claim_id=o.claim_id AND c.stage='approved' AND c.proof<>'demo-only' JOIN services s ON s.service_id=o.service_id AND s.domain=o.domain JOIN members m ON m.member_id=o.member_id WHERE o.service_id=? AND o.member_id=? AND s.active=1 AND m.enabled=1",[service,id])
+  const [confirmed]=await tx.rows("SELECT 1 AS confirmed FROM service_owners o JOIN service_claims c ON c.claim_id=o.claim_id AND c.domain=o.domain AND c.member_id=o.member_id AND c.service_id=o.service_id AND c.stage='approved' AND c.proof<>'demo-only' JOIN services s ON s.service_id=o.service_id AND s.domain=o.domain JOIN members m ON m.member_id=o.member_id WHERE o.service_id=? AND o.member_id=? AND s.active=1 AND m.enabled=1",[service,id])
   if(!confirmed)throw new AppError(403,"需要通过该站点的归属审核")
 }
 export async function claimsFor(tx:Executor,id?:string){

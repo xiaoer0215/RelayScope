@@ -52,10 +52,12 @@ export async function lookupGrant(tx:Executor,where:string,args:string[]){
   if(!row)throw new AppError(404,"未找到有效授权")
   return asGrant(row)
 }
-export async function requireMerchantGrant(tx:Executor,member:string,grant:Grant){
-  await requireOwner(tx,member,grant.service)
-  const [current]=await tx.rows("SELECT o.verified_at FROM service_owners o JOIN service_claims c ON o.claim_id=c.claim_id AND c.domain=o.domain AND c.member_id=o.member_id AND c.service_id=o.service_id AND c.stage='approved' AND c.proof<>'demo-only' WHERE o.service_id=? AND o.member_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[grant.service,member])
-  if(grant.source!=="merchant"||!current||grant.createdAt<Number(current.verified_at))throw new AppError(403,"请使用自己授权的专用令牌")
+// Scheduled runs have no signed-in member. They still require a live, matching
+// claim which predates the grant. New owners cannot inherit an old token.
+export async function requireMerchantGrant(tx:Executor,member:string|undefined,grant:Grant){
+  const [current]=await tx.rows("SELECT o.member_id,o.verified_at FROM service_owners o JOIN service_claims c ON o.claim_id=c.claim_id AND c.domain=o.domain AND c.member_id=o.member_id AND c.service_id=o.service_id AND c.stage='approved' AND c.proof<>'demo-only' JOIN services s ON s.service_id=o.service_id AND s.domain=o.domain JOIN members m ON m.member_id=o.member_id WHERE o.service_id=? AND m.enabled=1 AND s.active=1"+(tx.driver==="mysql"?" FOR UPDATE":""),[grant.service])
+  if(grant.source!=="merchant"||!current||member!==undefined&&current.member_id!==member||grant.createdAt<Number(current.verified_at))
+    throw new AppError(403,"请使用自己授权的专用令牌")
 }
 export const matchesTarget=(grant:Grant,target:TargetRoute)=>target.provider.access===grant.baseUrl&&target.model.alias===grant.alias&&target.group.protocol===grant.protocol&&(!grant.website||grant.website===target.provider.domain)
 function vaultKey(env:NodeJS.ProcessEnv){
@@ -117,7 +119,8 @@ export async function revokeChangedTargets(tx:Executor,item?:ServiceRecord,enabl
 
 function authorizeTarget(target:TargetRoute,env:NodeJS.ProcessEnv){
   if(!vaultEnabled(env))throw new AppError(409,"托管未配置，暂时无法授权")
-  if(!allowedRoute(target,env))throw new AppError(409,"该接入地址尚未获部署方授权")
+  if(target.line!==(env.PROBE_LINE||"main"))throw new AppError(409,"当前监测点与平台配置不一致，请联系管理员核对监测点。")
+  if(!allowedRoute(target,env))throw new AppError(409,"平台尚未允许探测此 API 地址，请联系管理员核对授权范围。")
 }
 const presetInput=z.enum(scheduledPresets)
 const operatorGrant=checkScope.extend({confirmed:z.literal(true),suiteEnabled:z.boolean(),preset:presetInput.optional(),destination:z.string().min(1).max(280),token:ephemeralToken}).strict()
@@ -212,6 +215,9 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
         if(source==="merchant")await requireOwner(tx,(await requireMember(tx,req)).member_id,input.service)
         else operator(req)
         const target=await resolveTarget(tx,input,false)
+        if(target.provider.simulated&&(source==="operator"||env.DATA_MODE==="live")||!baseAddress(target.provider.access,target.group.protocol))
+          throw new AppError(409,"授权目标已变化或采样未开放")
+        authorizeTarget(target,grantRoute(target,env,source))
         const plans=scheduledPresets.map(preset=>{
           const {total,allowed,reason}=scheduledPlan(target.suite,target.model.alias,target.group.protocol,true,preset)
           return {preset,total,allowed,reason}
@@ -270,9 +276,14 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
         await addSchedule(tx,id,"merchant",!!grant.repeatSuite,input.website,preset)
         await approveWebsite(tx,id,grant.service,target.provider.domain,input.website,env)
         await recordChange(tx,owner.handle,"商家授权主动检测",id,grant.service+" · "+(grant.suiteEnabled?"连通性与模型验真 · "+scheduledPresetLabels[preset]:"连通性")+(input.website?" · 官网":""))
-        return {id}
+        return {id,worker:env.PROBE_WORKER==="1"&&env.PROBE_OPERATOR_ONLY!=="1"}
       })
     }finally{input.token=""}
+  })
+  app.post("/api/v1/account/grants/run",protect,async req=>{
+    const member=await requireMember(db,req)
+    const {id}=grantId.parse(req.body)
+    return executeGrant(db,env,id,member.handle,member.member_id)
   })
   app.post("/api/v1/account/rotate-grant",{...protect,bodyLimit:8192},async req=>{
     const input=takeCredentials(req,checkScope.extend({

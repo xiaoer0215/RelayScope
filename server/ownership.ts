@@ -96,7 +96,7 @@ export function registerOwnership(app:FastifyInstance,db:Database,env:NodeJS.Pro
       const domain=await ownedDomain(tx,service,member.member_id)
       const [site]=await getServices(tx,false,service)
       if(!site||site.domain!==domain)throw new AppError(409,"官网已变更，请刷新页面")
-      return ownerModelLists(tx,site)
+      return {...await ownerModelLists(tx,site),probeLine:env.PROBE_LINE||"main"}
     })
   })
   app.post("/api/v1/account/site-groups",{...guard,bodyLimit:4096},async req=>{

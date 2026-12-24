@@ -9,7 +9,7 @@ import {NativeSelect} from "../ui/native-select"
 import {Block,useOps} from "./context"
 import {isPageHidden} from "../page-visibility"
 
-const actionLabels:Record<ChallengeAction,string>={register:"注册",login:"用户登录",reset:"找回密码",verify:"模型验真",pelican:"鹈鹕测试"}
+export const challengeLabels:Record<ChallengeAction,string>={register:"注册",login:"用户登录",reset:"找回密码",verify:"模型验真",pelican:"鹈鹕测试"}
 const actionPaths:Record<ChallengeAction,string>={register:"register",login:"login",reset:"login?next=account&method=reset",verify:"verify",pelican:"verify?tab=pelican"}
 function Toggle({name,checked,label=tr("启用"),change}:{name:string,checked:boolean,label?:string,change?:(value:boolean)=>void}){
   return <label className="inline-flex min-w-0 cursor-pointer items-center gap-2 text-sm font-medium wrap-anywhere">
@@ -74,7 +74,7 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
     </Block>
     <Block title="Cloudflare Turnstile" hint={tr("仅勾选的操作需要人机验证。开启前，请在 Cloudflare 中添加本站域名。")} action={<Toggle name="turnstile" checked={protection} change={changeProtection}/>}>
       <div className="form-grid">
-        <label>{tr("站点密钥")}<Input value={siteKey} onChange={e=>changeSiteKey(e.target.value)} name="siteKey" dir="ltr" maxLength={128} placeholder="Site Key"/></label>
+        <label>{tr("站点密钥")}<Input value={siteKey} onChange={e=>changeSiteKey(e.target.value)} name="siteKey" dir="ltr" maxLength={128} placeholder={tr("站点密钥")}/></label>
         <SecretField label={tr("私钥")} name="privateKey" saved={turnstile.hasSecret}/>
         <fieldset className="full grid min-w-0 gap-2 protected-actions">
           <legend className="mb-2 text-sm font-medium">{tr("保护范围")}</legend>
@@ -86,12 +86,12 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
               const needsMail=k==="reset"&&enabled&&!mailOn
               const status=needsMail?tr("需开启邮箱验证码"):pending?tr("待保存"):enabled?tr("已启用"):tr("未启用")
               return <div key={k} className="flex min-w-0 flex-wrap items-center justify-between gap-1 px-3 py-2">
-                <Toggle name={"challenge-"+k} checked={actions.includes(k)} label={tr(actionLabels[k])}
+                <Toggle name={"challenge-"+k} checked={actions.includes(k)} label={tr(challengeLabels[k])}
                   change={checked=>changeActions(current=>checked?[...current,k]:current.filter(item=>item!==k))}/>
                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs wrap-anywhere">
                   <span className={pending||needsMail?"text-amber-700":enabled?"text-emerald-700":"text-slate-500"}>{status}</span>
                   {!isPageHidden(actionPaths[k],data.settings.branding.hiddenPages)&&<a href={href(actionPaths[k])} {...newTabProps()} className="inline-flex min-h-7 items-center gap-1 text-slate-600 hover:underline"
-                    aria-label={tr("查看前台")+" · "+tr(actionLabels[k])}>{tr("查看前台")}<ExternalLink size={13}/></a>}
+                    aria-label={tr("查看前台")+" · "+tr(challengeLabels[k])}>{tr("查看前台")}<ExternalLink size={13}/></a>}
                 </div>
               </div>
             })}
@@ -108,7 +108,7 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
             <Toggle name={id} checked={providers[id].enabled} label={tr("启用 {{name}}",{name:providerNames[id]})}/>
           </header>
           <div className="form-grid">
-            <label>{tr("客户端 ID")}<Input name={id+"Id"} defaultValue={providers[id].clientId} maxLength={256} dir="ltr" placeholder="Client ID"/></label>
+            <label>{tr("客户端 ID")}<Input name={id+"Id"} defaultValue={providers[id].clientId} maxLength={256} dir="ltr" placeholder={tr("客户端 ID")}/></label>
             <SecretField label={tr("客户端密钥")} name={id+"Secret"} saved={providers[id].hasSecret}/>
             <p className="full flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">{tr("回调地址")}
               <bdi className="max-w-full cursor-text rounded-sm bg-slate-50 px-2 py-1 font-mono break-all select-all" dir="ltr">{value.origin?value.origin+callbackPath(id):tr("请先配置 PUBLIC_ORIGIN。")}</bdi>

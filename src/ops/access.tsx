@@ -102,7 +102,7 @@ function CompanyDecision({item,close,finish}:{item:EnterpriseCase,close:()=>void
         <div><dt>{tr("认证类型")}</dt><dd>{item.kind==="merchant"?tr("商家认证"):tr("企业认证")}</dd></div>
         <div><dt>{tr("登记编号")}</dt><dd><bdi>{item.registration}</bdi></dd></div>
         {item.stage==="pending"&&item.expiresAt&&<div><dt>{tr("资料到期")}</dt><dd>{timestamp(item.expiresAt)}</dd></div>}
-        {item.note&&<div><dt>{tr("处置记录")}</dt><dd>{item.note}</dd></div>}
+        {item.note&&<div><dt>{tr("处置记录")}</dt><dd>{item.note==="核验资料已过期并清除，请重新提交。"||item.note==="申请人已撤回，核验资料已清除。"?tr(item.note):item.note}</dd></div>}
       </dl>
       {item.stage==="pending"&&(item.expiresAt&&item.expiresAt>Date.now()?<>
         <Button type="button" className="h-auto! min-h-9 max-w-full py-2 whitespace-normal wrap-anywhere" variant={materials?"outline":"default"} disabled={busy||reading} onClick={inspect} aria-expanded={!!materials}><LockKeyhole size={14}/>{reading?tr("正在加载…"):tr(materials?"收起核验资料":"查看证件图片与核验资料（记录访问）")}</Button>

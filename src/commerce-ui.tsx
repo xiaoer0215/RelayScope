@@ -1,10 +1,10 @@
 import {ContactSummary} from "./contact-ui"
 import {RechargeValue,usePrices} from "./price-view"
-import {PaymentIcon,PaymentMark} from "./payment-icon"
+import {PaymentIcon,PaymentMark,paymentLabel} from "./payment-icon"
 import {Banknote,CreditCard,Info,ReceiptText,HandCoins,Layers3,Wallet,Check,ChevronDown,X} from "lucide-react"
 import {Select} from "@base-ui/react/select"
 import {tr,language} from "./i18n"
-import {afterSalesSupport,emptyCommerce,currencies,paymentMethods,supportLevels,methodText,supportText,currencyText,displayFactor,groupPrice,priceAmounts,priceComparison,rechargeMin,rechargeMax,validRechargeRatio,type Commerce,type ModelPrice} from "./commerce"
+import {afterSalesSupport,emptyCommerce,currencies,paymentMethods,supportLevels,supportText,currencyText,displayFactor,groupPrice,priceAmounts,priceComparison,rechargeMin,rechargeMax,validRechargeRatio,type Commerce,type ModelPrice} from "./commerce"
 import {models,ratioText,type Group,type Model,type DeclaredPlan,type Provider} from "./data"
 import {NativeSelect} from "./ui/native-select"
 import {Input} from "./ui/input"
@@ -14,13 +14,13 @@ import {ModelIcon} from "./visuals"
 export function CommerceSummary({value=emptyCommerce,site}:{value?:Commerce,site?:Provider}){
   const methods=value.methods.length?value.methods:site?.publicPaymentMethods??[]
   return <dl className="commerce-summary">
-    <div data-commerce-item="payments"><dt><CreditCard/>{tr("支付方式")}</dt><dd>{methods.length?<span className="payment-icons" aria-label={methods.map(method=>methodText[method]).join(" · ")}>
+    <div data-commerce-item="payments"><dt><CreditCard/>{tr("支付方式")}</dt><dd>{methods.length?<span className="payment-icons" aria-label={methods.map(paymentLabel).join(" · ")}>
       {methods.slice(0,3).map(m=><PaymentMark key={m} method={m}/>)}
       {methods.length>3&&<Popover>
         <PopoverTrigger type="button" className="payment-more" aria-label={tr("支付方式")+" +"+(methods.length-3)}>+{methods.length-3}</PopoverTrigger>
         <PopoverContent className="payment-details" align="end" sideOffset={8} collisionPadding={12}>
           <strong>{tr("支付方式")}</strong>
-          <ul>{methods.map(m=><li key={m}><PaymentIcon method={m}/><bdi>{methodText[m]}</bdi></li>)}</ul>
+          <ul>{methods.map(m=><li key={m}><PaymentIcon method={m}/><bdi>{paymentLabel(m)}</bdi></li>)}</ul>
         </PopoverContent>
       </Popover>}
     </span>:tr("未提供")}</dd></div>
@@ -45,7 +45,7 @@ export function CommerceFields({value,change,lockCurrency=false,detected}:{value
       <div>{paymentMethods.map(m=>{
         const selected=value.methods.includes(m)
         return <button type="button" key={m} aria-pressed={selected} onClick={()=>change({...value,methods:selected?
-          value.methods.filter(item=>item!==m):[...value.methods,m]})}><PaymentIcon method={m}/>{methodText[m]}{selected&&<Check size={14}/>}</button>
+          value.methods.filter(item=>item!==m):[...value.methods,m]})}><PaymentIcon method={m}/>{paymentLabel(m)}{selected&&<Check size={14}/>}</button>
       })}</div>
     </div>
     <div className="commerce-selects">
@@ -98,7 +98,7 @@ export function RecordedRates({plan}:{plan:DeclaredPlan}){
   const {view}=usePrices()
   const {currency}=view
   if(!plan.models.length)return <>—</>
-  if(plan.ratio===null)return <>{plan.models.join("、")}</>
+  if(plan.ratio===null)return <>{new Intl.ListFormat(language,{type:"unit"}).format(plan.models)}</>
   return <span className="recorded-rates">{plan.models.map(name=>{
     const key=name.trim().toLowerCase()
     const matches=models.filter(m=>m.alias.toLowerCase()===key||m.name.toLowerCase()===key)

@@ -127,7 +127,7 @@ export async function getServices(tx:Executor,all=false,id?:string){
   const filter=id?" WHERE service_id=?"+(all?"":" AND active=1"):all?"":" WHERE active=1"
   const {mode}=await configuration(tx)
   const fixtureOwner=mode==="live"?" AND c.proof<>'demo-only'":""
-  const services=await tx.rows<{profile:string,active:number,revision:number,owner:number}>("SELECT profile,active,revision,EXISTS (SELECT 1 FROM service_owners o JOIN service_claims c ON c.claim_id=o.claim_id JOIN members m ON m.member_id=o.member_id WHERE o.service_id=services.service_id AND o.domain=services.domain AND m.enabled=1"+fixtureOwner+") AS owner FROM services"+filter+" ORDER BY ordinal_num",args)
+  const services=await tx.rows<{profile:string,active:number,revision:number,owner:number}>("SELECT profile,active,revision,EXISTS (SELECT 1 FROM service_owners o JOIN service_claims c ON c.claim_id=o.claim_id AND c.domain=o.domain AND c.service_id=o.service_id AND c.member_id=o.member_id AND c.stage='approved' JOIN members m ON m.member_id=o.member_id WHERE o.service_id=services.service_id AND o.domain=services.domain AND m.enabled=1"+fixtureOwner+") AS owner FROM services"+filter+" ORDER BY ordinal_num",args)
   const groups=await tx.rows<{service_id:string,profile:string}>("SELECT service_id,profile FROM service_groups"+(id?" WHERE service_id=?":"")+" ORDER BY position_num",args)
   const lists=new Map<string,GroupRecord[]>()
   for(const item of groups){

@@ -9,7 +9,7 @@ import {SiteMark} from "./visuals"
 import {Card} from "./ui/card"
 
 export function RelatedProviders({p,model}:{p:Provider,model?:Model}){
-  const items=useMemo(()=>relatedProviders(p,model),[p,model])
+  const items=useMemo(()=>relatedProviders(p,model).map(item=>item.model?item:{...item,reason:tr(item.reason)}),[p,model])
   if(!items.length)return null
   const topic=p.topics.find(t=>t!=="综合接入")
   const all=model?"providers?family="+model.brand+"&variant="+model.id:topic?"providers?topic="+encodeURIComponent(topic):"providers"

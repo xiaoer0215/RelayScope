@@ -1,5 +1,6 @@
 import {useConfirm} from "../ui/confirm"
 import {tr} from "../i18n"
+import {grantSummary} from "../grant-summary"
 import {LockKeyhole} from "lucide-react"
 import {GrantResult,ProbeFrequency} from "./probing"
 import {GrantPlanEditor,grantPlanLabel} from "../grant-plan"
@@ -14,7 +15,7 @@ export function Grants(){
   <ProbeFrequency key={data.policy.revision}/>
   <Block title={tr("授权与探测")} hint={tr("按服务商、分组与型号管理。调整全局频率后，原授权范围继续生效。")}
     action={<Flag on={data.vaultEnabled}>{data.vaultEnabled?tr("托管已配置"):tr("托管未配置")}</Flag>}>
-   <Grid items={data.grants} terms={row=>[name(row.service),modelName(row.model),row.summary].join(" ")} placeholder={tr("搜索授权记录")}
+   <Grid items={data.grants} terms={row=>[name(row.service),modelName(row.model),row.summary,grantSummary(row.summary)].join(" ")} placeholder={tr("搜索授权记录")}
     headers={[tr("服务商 / 分组"),tr("检测型号"),tr("授权范围"),tr("状态"),tr("最近结果"),tr("操作")]} render={row=>{
       const expired=!row.consentedAt&&Date.now()>=row.expiresAt
       const valid=!!row.consentedAt&&!row.revokedAt

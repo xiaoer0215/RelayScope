@@ -99,7 +99,7 @@ function ChannelCard({h,subject,onOpen,status,compact}:ChannelProps&{
   return <article className={"channel-card "+h.target}>
     <header className="flex-wrap">
       <div className="channel-label">
-        <h3 title={api?undefined:websiteRateNote}><Icon size={17}/>{title}</h3>
+        <h3 title={api?undefined:tr(websiteRateNote)}><Icon size={17}/>{title}</h3>
         <StatusDot status={status}/>
         {compact&&missed>0&&<span className="channel-missed">{tr("缺测 {{count}} 次",{count:missed})}</span>}
       </div>
@@ -142,7 +142,7 @@ export function Performance({p,api,web,open}:{p:Provider,api:SiteApiOverview,web
             <PopoverContent align="end" collisionPadding={12} className="channel-help max-h-[var(--available-height)] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto p-4 text-xs leading-relaxed">
               <PopoverTitle className="text-sm">{tr("采样说明")}</PopoverTitle>
               <p>{tr("API 可用率为成功次数除以有效采样次数。缺测只影响覆盖率，API 返回 HTTP 200 但回复为空也计为失败。")}</p>
-              <p>{websiteRateNote}</p><WebsiteLegend/>
+              <p>{tr(websiteRateNote)}</p><WebsiteLegend/>
               <p>{tr("采样覆盖是实际采样次数占计划次数的比例。浅蓝柱表示未采样，点选可区分缺测和未安排探测。")}</p>
             </PopoverContent>
           </Popover>

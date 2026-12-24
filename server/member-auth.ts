@@ -21,7 +21,9 @@ const password=z.string().min(10).max(160)
 const environment=z.string().regex(/^[a-f0-9]{64}$/).optional()
 const policies={policiesAccepted:z.boolean().optional()}
 const registration=z.object({handle:registrationHandle,password,nickname:nickname.optional(),environment,...policies}).strict()
-const verifiedRegistration=registration.extend(emailProof.shape)
+const verifiedRegistration=registration.extend({
+  ...emailProof.shape,handle:z.union([registrationHandle,addressInput]).optional()
+}).refine(input=>!input.handle?.includes("@")||input.handle===input.email)
 const login=z.object({handle:z.union([handle,addressInput]),password,environment,...policies}).strict()
 const reserved=/管理|客服|官方|平台|运营|站长|admin|staff|relay.?scope|official|operator|moderator|support|system|root/i
 type MemberSession={member_id:string,enabled:number,epoch:number,viewer_id:string,password_hash:string}
@@ -94,15 +96,18 @@ export function registerMemberAuth(app:FastifyInstance,db:Database,env:NodeJS.Pr
     const verified=emailRegistration?verifiedRegistration.parse(req.body):undefined
     const input=verified??registration.parse(req.body)
     requirePolicyAcceptance(input.policiesAccepted)
-    const key=input.handle.toLowerCase()
+    // Keep email addresses in the verified address table only. Internal handles
+    // can appear in administration and audit records and must not reveal them.
+    const accountName=input.handle&&!input.handle.includes("@")?input.handle:"u"+freshId().slice(0,14)
+    const key=accountName.toLowerCase()
     if(reserved.test(key.replace(/[_-]+/g,"")))throw new AppError(400,"请使用个人昵称，勿使用官方身份标识")
-    validateNickname(input.nickname??"",input.handle)
+    validateNickname(input.nickname??"",accountName)
     const hash=await passwordHash(input.password)
     const id=randomUUID()
     const viewerId=!req.session.memberId&&req.session.viewerId?req.session.viewerId:freshId()
     async function createAccount(tx:Executor){
       const now=Date.now()
-      await tx.run("INSERT INTO members(member_id,handle,handle_key,password_hash,viewer_id,joined_at,enabled,epoch,points,credit) VALUES(?,?,?,?,?,?,1,1,0,0)",[id,input.handle,key,hash,viewerId,now])
+      await tx.run("INSERT INTO members(member_id,handle,handle_key,password_hash,viewer_id,joined_at,enabled,epoch,points,credit) VALUES(?,?,?,?,?,?,1,1,0,0)",[id,accountName,key,hash,viewerId,now])
       if(verified)await tx.run("INSERT INTO member_emails(member_id,email,verified_at) VALUES(?,?,?)",[id,verified.email,now])
       await createCard(tx,id,key,input.nickname)
       await welcomeMember(tx,id)

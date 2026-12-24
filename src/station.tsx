@@ -133,7 +133,7 @@ function GroupLine({p,routes,group,model,active,paused,choose,inspect}:{p:Provid
         <ChevronRight size={14}/><span className="min-w-0 [overflow-wrap:anywhere]"><b>{name}</b>{group.use!==name&&<small>{group.use}</small>}</span>
       </button>
       <b className={"plan-ratio"+(group.ratio===null?" unpublished":"")}><small>{tr("倍率")}</small>{tr(ratioText(group.ratio))}</b>
-      <button className="plan-models" onClick={toggle} aria-expanded={expanded} aria-label={tr("查看 ")+name+tr(" 支持的型号")} title={models.map(m=>m.name).join("、")}>
+      <button className="plan-models" onClick={toggle} aria-expanded={expanded} aria-label={tr("查看 ")+name+tr(" 支持的型号")} title={models.map(m=>m.name).join(" · ")}>
         {families.slice(0,3).map(m=><ModelIcon key={m.brand} model={m} size={15}/>)}<span>{tr("{{count}} 个型号",{count:models.length})}</span>
       </button>
       <span className="plan-protocol" title={tr(protocols[group.protocol].title)}>{protocols[group.protocol].name}</span>
@@ -187,7 +187,7 @@ function Plans({p,g,model,choose}:{choose:SelectGroup}&FocusedService){
     <div className="plan-table" ref={table} tabIndex={-1}>
       <div className="plan-row plan-header">
         <span>{tr("分组 / 用途")}</span><span>{tr("分组倍率")}</span><span>{tr("支持模型")}</span><span>{tr("接口协议")}</span>
-        <span>{tr("对比官方价")}</span><span>{tr("近")} {tr(periods[r.fixedPeriod?r.period:defaultPeriod.api])}{tr("可用率")}</span><span/>
+        <span>{tr("对比官方价")}</span><span>{tr("近")} {tr(periods[r.fixedPeriod?r.period:defaultPeriod.api])} {tr("可用率")}</span><span/>
       </div>
       {info.rows.map(routes=>{
         const group=routes===selected?g:routes.find(route=>route.models.includes(model))??routes[0]
@@ -224,9 +224,9 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
     </header>
     {paused?<p className="plan-hint"><Info size={14}/>{tr("官网已连续至少 24 小时未通过在线检测，暂时无法接入或发起验真。检测恢复后将自动开放。")}</p>:<div className="setup-box">
       <div className="connection-info">
-        <h3><ModelIcon model={model} size={19}/>{model.name}<span>{protocol.title}</span></h3>
-        <p>{tr("在客户端选择")} {protocol.title} {tr("协议，使用「")}{planName}{tr("」对应的密钥。客户端自动拼接路径时只填写 Base URL。")}</p>
-        <dl>{fields.map(([label,value])=><div key={label}><dt>{label}</dt><dd><code>{value}</code><CopyButton label={tr("复制")+label} compact text={value}/></dd></div>)}</dl>
+        <h3><ModelIcon model={model} size={19}/>{model.name}<span>{tr(protocol.title)}</span></h3>
+        <p>{tr("在客户端选择 {{protocol}} 协议，使用「{{group}}」对应的密钥。客户端自动拼接路径时只填写 Base URL。",{protocol:tr(protocol.title),group:planName})}</p>
+        <dl>{fields.map(([label,value])=><div key={label}><dt>{label}</dt><dd><code>{value}</code><CopyButton label={tr("复制")+" "+label} compact text={value}/></dd></div>)}</dl>
         <small>{mode==="demo"?tr("演示地址仅供配置参考，请勿填写真实密钥。"):tr("使用前请向服务商核对接口域名和分组权限。")}</small>
       </div>
       <div className="connection-models"><h3>{tr("分组内可选型号")} <small>{offers.length}</small></h3>

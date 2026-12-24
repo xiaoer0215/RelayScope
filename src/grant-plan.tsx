@@ -10,7 +10,6 @@ import {Button} from "./ui/button"
 
 type Area="account"|"ops"
 type Target=Pick<GrantInfo,"service"|"group"|"model"|"line">
-type Choice=ScheduledPreset|"connect"
 type PlanState={path:string,plans?:GrantPlans["plans"],error?:string}
 export function grantPlanLabel(row:GrantInfo){
   return tr(row.suiteEnabled?scheduledPresetLabels[row.preset??"model"]:"仅 API 连通")
@@ -18,12 +17,12 @@ export function grantPlanLabel(row:GrantInfo){
 
 // The server computes costs and compatibility against the saved group and suite.
 // A late response for a previous group must not authorize the current target.
-export function useGrantPlan(area:Area,target:Target|undefined,initial:Choice){
+export function useGrantPlan(area:Area,target:Target|undefined,initial:ScheduledPreset="model"){
   const path=target?area+"/grants/plans?"+new URLSearchParams({
     service:target.service,group:target.group,model:target.model,line:target.line
   }):""
   const [result,update]=useState<PlanState>()
-  const [selection,select]=useState<{path:string,value:Choice}>()
+  const [selection,select]=useState<{path:string,value:ScheduledPreset}>()
   const [revision,refresh]=useState(0)
   useEffect(()=>{
     if(!path){select(undefined);update(undefined);return}
@@ -40,21 +39,23 @@ export function useGrantPlan(area:Area,target:Target|undefined,initial:Choice){
   const value=selection?.path===path?selection.value:initial
   const {plans,error}=result?.path===path?result:{}
   const plan=plans?.find(item=>item.preset===value)
-  return {value,plans,error,plan,ready:value==="connect"||!!plan?.allowed,
-    choose:(value:Choice)=>select({path,value}),retry:()=>refresh(n=>n+1),
-    scope:value==="connect"?{suiteEnabled:false}:{suiteEnabled:true,preset:value}}
+  return {value,plans,error,plan,ready:!!plan?.allowed,
+    choose:(value:ScheduledPreset)=>select({path,value}),retry:()=>refresh(n=>n+1),
+    scope:{suiteEnabled:true,preset:value}}
 }
 
-export function GrantPlanField({state,disabled,onChange}:{state:ReturnType<typeof useGrantPlan>,disabled?:boolean,onChange?:()=>void}){
+type PlanFieldState=Pick<ReturnType<typeof useGrantPlan>,"value"|"plans"|"plan"|"choose">&(
+  {error?:undefined,retry?:never}|{error?:string,retry:()=>void}
+)
+export function GrantPlanField({state,disabled,onChange}:{state:PlanFieldState,disabled?:boolean,onChange?:()=>void}){
   const {value,plans,plan,error}=state
   const note=useId()
   const unavailable=plans?.filter(item=>item!==plan&&!item.allowed&&item.reason)??[]
   return <div className="grid min-w-0 gap-1.5">
     <label className="grid min-w-0 gap-1.5 text-[13px] font-medium">
       {tr("探测方案")}
-      <NativeSelect className="w-full min-w-0" aria-describedby={note} value={value} disabled={disabled}
-        onChange={e=>{state.choose(e.target.value as Choice);onChange?.()}}>
-        <option value="connect">{tr("仅 API 连通")}</option>
+      <NativeSelect className="w-full min-w-0" aria-describedby={note} value={value} disabled={disabled||!plans}
+        onChange={e=>{state.choose(e.target.value as ScheduledPreset);onChange?.()}}>
         {scheduledPresets.map(key=>{
           const item=plans?.find(row=>row.preset===key)
           return <option key={key} value={key} disabled={!item?.allowed}>{tr(scheduledPresetLabels[key])}{item&&!item.allowed?" · "+tr("不可用"):""}</option>
@@ -62,7 +63,7 @@ export function GrantPlanField({state,disabled,onChange}:{state:ReturnType<typeo
       </NativeSelect>
     </label>
     <div id={note} className="grid gap-1 text-xs leading-5 text-slate-600" aria-live="polite">
-      {value==="connect"?<span>{tr("仅检查接口能否调用，每轮 1 次 API 请求。")}</span>:
+      {!plans?(error?null:<span>{tr("正在读取…")}</span>):
         plan?.allowed?<span>{tr("每轮最多 {{total}} 次 API 请求，含 1 次连通探测。",{total:plan.total})}
           {value==="quick"&&" "+tr("仅测试任务能力，不判断型号。")}</span>:
         plan?.reason?<span className="text-amber-800">{localizedError(plan.reason)}</span>:!error&&<span>{tr("正在读取…")}</span>}
@@ -83,7 +84,7 @@ export function GrantPlanEditor({row,area,title,busy,save}:EditorProps){
   const open=editing!==undefined&&editing===row.tokenRevision
   const [confirmed,confirm]=useState(false)
   const [failed,fail]=useState(false)
-  const current=row.suiteEnabled?row.preset??"model":"connect"
+  const current=row.suiteEnabled?row.preset??"model":undefined
   const state=useGrantPlan(area,open?row:undefined,current)
   if(!row.consentedAt||row.revokedAt||row.source!==(area==="ops"?"operator":"merchant"))return null
   const enabled=state.ready&&state.value!==current&&!busy
@@ -92,7 +93,7 @@ export function GrantPlanEditor({row,area,title,busy,save}:EditorProps){
     if(!confirmed||!enabled)return
     reset()
     const saved=await save({id:row.id,tokenRevision:row.tokenRevision,...state.scope,confirmed:true,
-      ...(!row.suiteEnabled&&state.scope.suiteEnabled?{repeatSuite:true}:{})})
+      ...(!row.suiteEnabled?{repeatSuite:true}:{})})
     if(saved)edit(undefined)
     else fail(true)
   }
@@ -112,7 +113,7 @@ export function GrantPlanEditor({row,area,title,busy,save}:EditorProps){
           {tr("从下次探测起生效，保留原定时间和历史报告。")}
         </Dialog.Description>
         <GrantPlanField state={state} disabled={busy} onChange={reset}/>
-        {row.suiteEnabled&&!row.repeatSuite&&state.value!=="connect"&&<p className="text-xs text-slate-600">{tr("每日最多验真一次")}</p>}
+        {row.suiteEnabled&&!row.repeatSuite&&<p className="text-xs text-slate-600">{tr("每日最多验真一次")}</p>}
         <label className="flex items-start gap-2 text-[13px] leading-5 text-slate-700">
           <input type="checkbox" className="mt-1 shrink-0" checked={confirmed} disabled={!enabled} onChange={e=>confirm(e.target.checked)}/>
           {tr("我已获授权，同意按所选方案持续探测并公开结果，调用可能消耗额度。")}
