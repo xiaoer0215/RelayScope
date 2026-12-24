@@ -202,6 +202,7 @@ function VerificationRules(){
     <p>{tr("按本次接口地址、型号、协议和可见分组选择检测范围。报告中的“用户自选”只表示用户指定了分组，不能单独证明令牌实际所属分组。")}</p>
     <p>{tr("报告反映指定型号、分组和时段内的检测证据。网关、协议、题库、样本和上游行为会影响结果。结果不证明厂商身份、后续可用性或交易安全，个人检测不参与综合排名。")}</p>
     <p>{tr("公开检测报告按分组和型号展示近 30 天最近一次实际 API 检测。没有实际检测记录的配置组合不会生成报告条目。历史报告只代表对应时间的观测结果，不证明服务当前可用。")}</p>
+    <Link newTab to="about?section=identity" className="read-link">{tr("查看评分规则和证据限制")}<ChevronRight size={15}/></Link>
     <NumberedHeading number={4} title={tr("第4条 报告公开")}/>
     <p>{tr("个人验真完成后报告默认公开并长期保存。未完成的检测仅自己可见。公开报告可能显示检测结论、用量和安全转换后的图形结果。可在“我的检测”撤回公开；撤回不会自动删除平台记录，也不能保证第三方副本同步消失。")}</p>
     <NumberedHeading number={5} title={tr("第5条 持续探测")} id="probe"/>
@@ -321,7 +322,9 @@ export function Footer(){
   return <footer className="bottom site-footer"><div className="wrap footer-inner">
     <section className="footer-id">
       <Link to=""><Brand name={settings.branding.name}/></Link><strong>{subtitle()}</strong>
-      <p>{tr(mode==="demo"?"当前展示的是样例服务商与历史数据。个人验真会真实请求你填写并授权的 HTTPS 接口，令牌不持久保存。":"评测结果仅代表指定型号、分组与时段。")}</p>
+      {settings.branding.footerNote?<p dir="auto">{settings.branding.footerNote}</p>:
+        mode==="live"&&<p>{tr("评测结果仅代表指定型号、分组与时段。")}</p>}
+      {mode==="demo"&&<p>{tr("当前展示的是样例服务商与历史数据。个人验真会真实请求你填写并授权的 HTTPS 接口，令牌不持久保存。")}</p>}
     </section>
     {groups.filter(([,links])=>links.some(([path])=>!isPageHidden(path,settings.branding.hiddenPages))).map(([title,links])=><nav key={title} aria-label={tr(title)}>
       <h2>{tr(title)}</h2>{links.map(([path,label])=><Link key={path} to={path}>{tr(label)}</Link>)}

@@ -4,6 +4,7 @@ import {ArrowUpRight,Globe2,PanelLeft,Search} from "lucide-react"
 import {cn} from "../ui/utils"
 import {Block,EditActions,Flag,useOps} from "./context"
 import {Input} from "../ui/input"
+import {FieldHelp} from "../ui/field-help"
 import {Checkbox} from "../ui/checkbox"
 import {accountPageOptions,publicPageOptions} from "../page-visibility"
 import type {Branding} from "../config"
@@ -102,6 +103,15 @@ export function SeoSettings(){
         <label>{tr("网站副标题")}<Input name="subtitle" required maxLength={96} value={draft.subtitle} onChange={e=>set({subtitle:e.target.value})}/></label>
         <label className="full">{tr("关键词")}<Input name="keywords" maxLength={250} value={draft.keywords} placeholder={tr("用逗号分隔")} onChange={e=>set({keywords:e.target.value})}/></label>
         <label className="full">{tr("网站描述")}<textarea required rows={3} name="description" maxLength={320} value={draft.description} onChange={e=>set({description:e.target.value})}/></label>
+        <div className="full grid min-w-0 gap-1.5 text-ops-body font-[550] text-slate-700">
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="footer-note">{tr("页脚说明")}</label>
+            <FieldHelp label={tr("页脚说明")} text={tr("显示在全站页脚的网站副标题下方。留空并保存可恢复各语言的默认说明。")}/>
+            <small className="ms-auto text-xs font-normal text-ops-muted tabular-nums" dir="ltr">{draft.footerNote.length} / 160</small>
+          </div>
+          <textarea id="footer-note" rows={2} name="footerNote" maxLength={160} dir="auto" placeholder={tr("评测结果仅代表指定型号、分组与时段。")}
+            value={draft.footerNote} onChange={e=>set({footerNote:e.target.value})}/>
+        </div>
       </div>
       <section className="seo-preview mx-5 mb-5 rounded-md border border-border bg-slate-50 p-4 wrap-anywhere">
         <h3 className="mb-3 flex items-center gap-2"><Search size={15}/>{tr("搜索结果预览")}</h3>

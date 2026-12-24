@@ -10,6 +10,7 @@ import {recordChange} from "../repository.ts"
 import {fingerprintFileSchema} from "./schema.ts"
 import {activateBank,activeBank,activeVersion,bankById,bankSummary,fingerprintIndex,saveBank} from "./repository.ts"
 import {buildDubiasBank,downloadDubias,supplementRevision} from "./dubias.ts"
+import {registerGptRules} from "./gpt-rules.ts"
 import {registerCapture} from "./capture.ts"
 import {portableBank,withCaptures} from "./capture-bank.ts"
 import {captureMessages} from "../../src/capture-types.ts"
@@ -17,6 +18,7 @@ import {captureMessages} from "../../src/capture-types.ts"
 const bankId=z.string().regex(/^numeric-[a-f0-9]{8}-[a-f0-9]{12}$/)
 export function registerFingerprints(app:FastifyInstance,db:Database){
   registerCapture(app,db)
+  registerGptRules(app,db)
   // Only the active aggregate numeric data is public. Never expose task
   // answers, tokenizer probes, inactive uploads or raw user replies here.
   let snapshot:{id:string,data:Buffer,gzip:Buffer,hash:string}|undefined

@@ -3,7 +3,7 @@ import {reportDisclaimer,reportIdentity,reportTitle} from "./report-provider"
 import {useEffect,useState} from "react"
 import {ArrowDown,ArrowRight,ChevronLeft,ChevronRight,Globe,Search,SearchX,FileCheck2} from "lucide-react"
 import {get,messageFor,post,timestamp} from "./api"
-import {byId,formatCount,models,protocols,publishedGroup,sitePath} from "./data"
+import {byId,formatCount,models,protocols,publishedGroup,sitePath,type Provider} from "./data"
 import {SampleLibrary} from "./reference-library"
 import type {ReferenceLibrary} from "./fingerprint-types"
 import type {PublicPlan} from "./endpoint"
@@ -11,9 +11,10 @@ import {ManualIdentity} from "./manual-identity"
 import {CertificateButton,SealResult} from "./certificate"
 import {TestLab} from "./test-lab"
 import {pageSteps} from "./catalog"
-import {checkFor,verdicts,type CheckResult} from "./verification"
-import {Rating,scoreText,ScoreBreakdown,summaryScore,VerdictTag} from "./score"
-import {Link,reportSizes,useApp,verificationTabs,type Route} from "./state"
+import {reportOutcome} from "./report-rating"
+import {displayVerdicts as verdicts,type CheckResult} from "./verification"
+import {scoreText,ScoreBreakdown,summaryScore,VerdictTag} from "./score"
+import {Link,reportSizes,urlFor,useApp,verificationTabs,type Route} from "./state"
 import {useAccountQuery} from "./inbox"
 import {settings} from "./config"
 import {isPageHidden} from "./page-visibility"
@@ -23,7 +24,6 @@ import {Input} from "./ui/input"
 import {Button} from "./ui/button"
 import {CopyButton,NoResults} from "./shared"
 import {SearchBox} from "./pages"
-import type {FocusedService} from "./performance"
 import {useWebsitePaused} from "./web-status"
 
 type Personal=Omit<ShareRow,"group">&{published?:boolean,group?:string,groupId?:string}
@@ -45,28 +45,42 @@ export function useResource<T,>(path:string,revision:string|number=""):{item?:T,
   return result.path===path?result:{}
 }
 
-export function IdentityPanel({p,g,model}:FocusedService){
-  const {r}=useApp()
+export function IdentityPanel({p}:{p:Provider}){
   const paused=useWebsitePaused(p)
-  const report=checkFor(p.id,g.id,model.id,r.line)
-  return <section id="identity" tabIndex={-1} className="identity-block">
+  if(isPageHidden("verify",settings.branding.hiddenPages))return null
+  return <section id="identity" tabIndex={-1} className="identity-block public-report-browser">
     <header className="station-heading">
-      <div><h2>{tr("模型验真")}</h2><span>{g.name} · {model.name}</span></div>
-      {!isPageHidden("verify",settings.branding.hiddenPages)&&(paused?
+      <div><h2>{tr("模型验真")}</h2><span>{tr("服务商授权探测")}</span></div>
+      {paused?
         <button type="button" className="cursor-not-allowed text-sm text-[var(--soft)]" disabled title={tr("官网连续异常，暂不可验真")}>{tr("暂停验真")}</button>:
-        <Link className="read-link" to={verifyLink(p.id,g.id,model.id)}>{tr("发起验真")}<ArrowRight size={15}/></Link>)}
+        <Link className="read-link" to={"verify?service="+encodeURIComponent(p.id)}>{tr("发起验真")}<ArrowRight size={15}/></Link>}
     </header>
-    <div className="identity-review">
-      <span className="identity-model"><ModelIcon model={model} size={22}/><b>{model.name}</b></span>
-      {report?<><div><small>{tr("模型验真")}</small><Rating report={report}/></div>
-        <div><small>{tr("任务能力")}</small><b>{scoreText(report.ability)} {tr("分")}</b></div>
-        <div><small>{tr("最近检测")}</small>{timestamp(report.testedAt)}</div>
-        <Link className="read-link" to={"check/"+report.id}>{tr("查看证据")}<ChevronRight size={15}/></Link></>:
-        <p>{tr("这个分组还没有该型号的公开验真报告。")}</p>}
-    </div>
+    {p.groups.length&&!p.simulated?<SupplierReports service={p.id}/>:<p className="listing-empty">{tr("该服务商暂无公开的授权验真报告。")}</p>}
   </section>
 }
-type ShareRow=Pick<CheckResult,"group"|"kind"|"id"|"model"|"service"|"score"|"scoreKind"|"ability"|"verdict"|"testedAt"|"expiresAt"|"providerName"|"domain"|"modelAlias"|"custom">
+function SupplierReports({service}:{service:string}){
+  const {r,go,patch}=useApp()
+  const [revision,refresh]=useState(0)
+  const path="verification/public-reports?"+new URLSearchParams({source:"supplier",service,page:String(r.reportsPage),size:"10"})
+  const {item,error}=useResource<PublicPage>(path,revision)
+  useEffect(()=>{
+    const sync=()=>{if(!document.hidden)refresh(value=>value+1)}
+    const timer=window.setInterval(sync,60000)
+    document.addEventListener("visibilitychange",sync)
+    return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",sync)}
+  },[])
+  useEffect(()=>{
+    if(item&&r.reportsPage!==item.page)patch({reportsPage:item.page,num:r.num})
+  },[item,r.reportsPage])
+  if(error)return <div className="report-status" role="alert">{error}<button className="read-link" type="button" onClick={()=>refresh(value=>value+1)}>{tr("重试")}</button></div>
+  if(!item)return <p className="listing-empty" role="status">{tr("正在读取历史报告…")}</p>
+  if(!item.total)return <p className="listing-empty" role="status">{tr("该服务商暂无公开的授权验真报告。")}</p>
+  return <>
+    <SharedRows embedded service={service} records={item.rows}/>
+    {item.pages>1&&<ReportPager fixedSize info={item} onChange={reportsPage=>go(urlFor({...r,reportsPage,section:"identity"}))}/>}
+  </>
+}
+type ShareRow=Pick<CheckResult,"group"|"kind"|"outcome"|"id"|"model"|"service"|"score"|"scoreKind"|"ability"|"verdict"|"testedAt"|"expiresAt"|"providerName"|"domain"|"modelAlias"|"custom">
 function useSharedReports(service?:string){
   const {item,error}=useResource<ShareRow[]>("verification/shared"+(service?"?service="+encodeURIComponent(service):""))
   const [now,tick]=useState(Date.now)
@@ -101,7 +115,7 @@ function ReportSummary({row,service}:{row:ShareRow,service?:string}){
       <span><bdi>{name}</bdi>{group?<small data-group>{group.name}{row.custom&&" · "+tr("用户自选")}</small>:model?.alias&&model.alias!==name&&<small dir="ltr">{model.alias}</small>}</span>
     </span>
     <span className="report-outcome">
-      {row.kind==="quick"?<span className="report-quick">{tr("快测")}</span>:<VerdictTag verdict={row.verdict}/>}
+      <VerdictTag verdict={reportOutcome(row)}/>
       <small>{summaryScore(row)}{row.ability!=null&&row.scoreKind!=="ability"&&row.kind!=="quick"&&" · "+tr("能力")+" "+scoreText(row.ability)}</small>
     </span>
     <time dateTime={new Date(row.testedAt).toISOString()}>{timestamp(row.testedAt)}</time>
@@ -118,15 +132,15 @@ function SharedRows({service,records,embedded=false}:{service?:string,records?:S
     {records.map(row=><ReportSummary key={row.id} row={row} service={service}/>)}
   </section>
 }
-function ReportPager({info,onChange}:{info:PublicPage,onChange:(page:number,size:number)=>void}){
+function ReportPager({info,onChange,fixedSize=false}:{info:PublicPage,onChange:(page:number,size:number)=>void,fixedSize?:boolean}){
   const {page,pages,size,total}=info
   const step=(next:number)=>onChange(next,size)
   return <nav className="public-report-pages" aria-label={tr("结果分页")}>
     <div>
       <span>{tr("{{from}}–{{to}} 条，共 {{total}} 条",{from:formatCount((page-1)*size+1),to:formatCount(Math.min(total,page*size)),total:formatCount(total)})}</span>
-      <NativeSelect aria-label={tr("每页条数")} value={size} onChange={e=>onChange(1,Number(e.target.value))}>
+      {!fixedSize&&<NativeSelect aria-label={tr("每页条数")} value={size} onChange={e=>onChange(1,Number(e.target.value))}>
         {reportSizes.map(n=><option key={n} value={n}>{n} {tr("条 / 页")}</option>)}
-      </NativeSelect>
+      </NativeSelect>}
     </div>
     {pages>1&&<div className="report-page-buttons">
       <button type="button" disabled={page<=1} aria-label={tr("上一页")} onClick={()=>step(page-1)}><ChevronLeft size={16}/></button>
@@ -285,14 +299,14 @@ export function Verification(){
 }
 function ReportHistory({id}:{id:string}){
   const [page,change]=useState(1)
-  const {item,error}=useResource<{entries:{id:string,testedAt:number,score:number|null,verdict:CheckResult["verdict"]}[],more:boolean}>("verification/"+encodeURIComponent(id)+"/history?page="+page)
+  const {item,error}=useResource<{entries:{id:string,testedAt:number,score:number|null,verdict:CheckResult["verdict"],outcome?:CheckResult["outcome"],kind?:CheckResult["kind"]}[],more:boolean}>("verification/"+encodeURIComponent(id)+"/history?page="+page)
   return <section className="history-list">
     <header><h2>{tr("历史检测报告")}</h2><span>{tr("同一分组和型号")}</span></header>
     {!item?<p>{error||tr("正在读取历史报告…")}</p>:<>
       {!item.entries.length?<p>{tr("本次之前暂无公开检测报告。")}</p>:
         item.entries.map((row,i)=><Link key={row.id} to={"check/"+row.id}>
           <time>{timestamp(row.testedAt)}{!i&&page===1&&<em>{tr("上一次")}</em>}</time>
-          <strong>{tr(verdicts[row.verdict])}</strong>
+          <strong>{tr(verdicts[reportOutcome(row)])}</strong>
           <span>{tr("查看报告")}<ChevronRight size={14}/></span>
         </Link>)}
       {(page>1||item.more)&&<nav><button disabled={page===1} onClick={()=>change(page-1)}>{tr("上一页")}</button><span>{page}</span><button disabled={!item.more} onClick={()=>change(page+1)}>{tr("下一页")}</button></nav>}

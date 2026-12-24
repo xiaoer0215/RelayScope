@@ -133,7 +133,7 @@ test("免令牌自测只向缺少专属参考的版本开放系列核对，出�
   assert.deepEqual(familyOnlyModels(catalog,[]),[])
 })
 
-test("自动识别按首选权重展示，核对系列合并该家族权重，未确认错标不扣指纹分",()=>{
+test("自动识别显示首选权重，指定系列和具体型号分别按对应目标折算指纹分",()=>{
   const rank={decision:"ranked",version:"fixture",used:3,winner:"gpt-6.2-sol",individual:["gpt-6.2-astra","gpt-6-luna","gpt-6.2-sol"],
     candidates:[["gpt-6.2-sol",.612],["gpt-6.3-astra",.153],["gpt-6.2-astra",.109],["gpt-6-astra",.096],["gpt-4o",.017],["claude-opus-5.5",.013]].map(([id,weight])=>({id,weight}))}
   const labels=new Map(rank.candidates.map(({id})=>[id,id.startsWith("gpt")?"gpt":"claude"]))
@@ -143,7 +143,12 @@ test("自动识别按首选权重展示，核对系列合并该家族权重，�
   assert.equal(classifyIdentity(grouped,"gpt",keys).decision,"aligned")
   assert.equal(classifyIdentity(grouped,"claude",keys).decision,"suspicious")
   assert.equal(classifyIdentity(rank,"gpt-6.3-astra",labels).decision,"suspicious")
-  assert.equal(classifyIdentity(rank,"gpt-6.3-astra",labels).score,100)
+  assert.equal(classifyIdentity(rank,"gpt-6.3-astra",labels).score,15)
+  assert.equal(classifyIdentity(grouped,"gpt",keys).score,99)
+  assert.equal(classifyIdentity(grouped,"claude",keys).score,1)
+  const low={...rank,candidates:[{id:"gpt-6.2-sol",weight:.8},{id:"gpt-6.3-astra",weight:.2}]}
+  assert.equal(classifyIdentity(low,"gpt-6.3-astra",labels).score,20)
+  assert.equal(classifyIdentity(low,"",labels).score,80)
   assert.equal(classifyIdentity(familyRanking(analyze(samples.slice(0,2)),families),"claude",keys).decision,"partial")
 })
 

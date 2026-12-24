@@ -1,21 +1,28 @@
+import {waiverExplanation,waiverTitle} from "./gpt-waiver-note"
 import {rideVerdicts} from "./pelican-review"
 import qrcode from "qrcode-generator"
 import {brandName,tr} from "./i18n"
 import {byId,protocols} from "./data"
-import {verdicts,type CheckResult,type DetectorStatus} from "./verification"
+import {reportOutcome,outcomeTone} from "./report-rating"
+import {scheduledPresetLabels} from "./verification-plan"
+import {displayVerdicts as verdicts,type CheckResult,type DetectorStatus} from "./verification"
 import {auditFindings,coverageNote,injectionNote,prefixMessage,scoreLabel,tokenizerNote,toolConclusion} from "./report-findings"
 import {formatWeight} from "./identity-samples"
 import {timestamp} from "./api"
 import {measuredTokens,missingTokenizerUsage} from "./usage"
 
 export function certificateConclusion(r:CheckResult){
-  return tr(verdicts[r.verdict])+" · "+scoreLabel(r)+" "+(r.score??"—")+"/100"
+  return tr(verdicts[reportOutcome(r)])+" · "+scoreLabel(r)+" "+(r.score??"—")+"/100"+(r.details.gptWaiver?" · "+tr("指纹免扣"):"")
 }
 export function certificateEvidence(r:CheckResult){
   const n=r.evidence.numeric
   const rows=[tr(r.details.reason)]
+  if(r.details.gptWaiver&&n?.candidates[0]){
+    rows.push(waiverTitle(r.details.gptWaiver)+" · "+tr("指纹免扣"),
+      waiverExplanation(r.details.gptWaiver,n.candidates[0].id,n.candidates[1]?.id,n.targetWeight))
+  }
   if(r.details.skippedSections?.length)rows.push(coverageNote(r.details)+" "+r.details.skippedSections.map(name=>tr(name)).join(" · "))
-  if(r.evidence.preset)rows.unshift(tr(r.evidence.preset==="fast"?"快速验真":"标准验真"))
+  if(r.evidence.preset)rows.unshift(tr(scheduledPresetLabels[r.evidence.preset]))
   if(n?.usedSamples&&n.candidates[0]){
     const stats=[tr("有效样本")+" "+n.usedSamples+" / "+n.samples.length]
     if(n.claimedReferences.length)stats.push(tr("目标参考权重")+" "+formatWeight(n.targetWeight))
@@ -31,7 +38,8 @@ function escapeXml(text:string){
   return text.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
 }
 export function badgeSvg(r:CheckResult){
-  const tone=r.verdict==="consistent"?"#087b55":r.verdict==="conflict"?"#bd362f":"#a05b0b"
+  const outcome=outcomeTone(reportOutcome(r))
+  const tone=outcome==="consistent"?"#087b55":outcome==="conflict"?"#bd362f":"#a05b0b"
   const name=brandName(),model=r.evidence.requested,score=certificateConclusion(r)
   const measure=document.createElement("canvas").getContext("2d")!
   measure.font="600 12px Arial, sans-serif"
@@ -106,7 +114,8 @@ export function paintCertificate(canvas:HTMLCanvasElement,qr:HTMLCanvasElement,r
   const base=dark?"#121e2d":"#fcfaf6",panel=dark?"#1a2a3b":"#ffffff",ink=dark?"#f2f5fa":"#192331"
   const faint=dark?"#abb9cb":"#566478",border=dark?"#405164":"#d5d7d9",copper=dark?"#e5bb79":"#9a6831"
   const green=dark?"#63d8a5":"#08794d",orange=dark?"#f4bd6c":"#9b5608",red=dark?"#ff8e89":"#b93130"
-  const tone=r.verdict==="consistent"?green:r.verdict==="conflict"?red:orange
+  const outcome=outcomeTone(reportOutcome(r))
+  const tone=outcome==="consistent"?green:outcome==="conflict"?red:orange
   const draw=(s:string,x:number,y:number,size:number,color=ink,weight=500,width=1050,align:CanvasTextAlign="left")=>{
     ctx.fillStyle=color;ctx.textAlign=align
     ctx.font=weight+" "+size+'px "Public Sans","Microsoft YaHei",sans-serif'
@@ -143,7 +152,7 @@ export function paintCertificate(canvas:HTMLCanvasElement,qr:HTMLCanvasElement,r
   draw(String(r.score??"—"),183,186+summaryH/2,52,tone,740,145,"center")
   draw("/ 100",183,218+summaryH/2,18,faint,550,130,"center")
   draw(scoreLabel(r),183,262+summaryH/2,17,faint,600,190,"center")
-  draw(tr(verdicts[r.verdict])+(issues.length?"   ·   "+tr("{{count}} 处疑点",{count:issues.length}):""),303,234,26,tone,700,615)
+  draw(tr(verdicts[reportOutcome(r)])+(issues.length?"   ·   "+tr("{{count}} 处疑点",{count:issues.length}):""),303,234,26,tone,700,615)
   lines.forEach((line,i)=>draw(line,303,274+i*31,17,ink,500,610))
   const fmt=(num?:number)=>num===undefined?"—":num.toLocaleString()
   draw(tr(incomplete?"已知用量":"累计回传用量")+"  "+fmt(u?.totalTokens)+" Token    ·    "+tr("输入 Tokens")+"  "+fmt(measuredTokens(e.protocol,u))+"    ·    "+tr("输出 Tokens")+"  "+fmt(u?.outputTokens),303,186+summaryH-50,16,faint,500,625)

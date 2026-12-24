@@ -59,20 +59,17 @@
 .manual-output h2{font-size:18px;letter-spacing:0}
 .manual-summary{display:grid;grid-template-columns:auto 1fr auto;gap:24px;padding:21px 24px;align-items:center;background:#f8fafc}
 .manual-figure{padding-inline-end:28px;border-inline-end:1px solid #dfe6ef;display:grid;justify-items:center;font-size:13px;gap:4px;color:#526279}
-.manual-score-ring{width:132px;aspect-ratio:1;display:grid;place-items:center;position:relative;color:#11ad7d;direction:ltr}
+.manual-score-ring{width:132px;aspect-ratio:1;display:grid;place-items:center;position:relative;color:var(--score-color);direction:ltr}
 .manual-score-ring svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-width:7;stroke-linecap:round}
 .manual-ring-track{stroke:#e6edf0}
 .manual-ring-fill{stroke:currentColor;transform-origin:64px 64px;transform:rotate(-90deg);transition:stroke-dasharray .25s ease}
-.manual-output[data-decision=aligned] .manual-ring-fill,.manual-output[data-decision=identified] .manual-ring-fill{color:#11ad7d}
-.manual-output[data-decision=unclear] .manual-ring-fill{color:#c38a2f}
-.manual-output:is([data-decision=substituted],[data-decision=replay],[data-decision=suspicious]) .manual-ring-fill{color:#c45249}
-.manual-score-ring strong{position:relative;color:#111a2b;font-size:34px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+.manual-score-ring[data-zero=true] .manual-ring-track{stroke:currentColor}
+.manual-score-ring strong{position:relative;color:#111a2b;font-size:29px;line-height:1;font-weight:680;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .manual-score-ring strong small{font-size:15px;font-weight:600;color:#5d6d81;margin-inline-start:2px}
-.manual-figure>span{font-size:13px;font-weight:600;color:#394d61}
-.manual-figure>em{font-size:11px;font-style:normal;color:#74839c}
+.manual-figure>span{font-size:12px;font-weight:500;color:#526279;overflow-wrap:anywhere;text-align:center}
 .manual-answer h2{color:#8b581e}
 .manual-output:is([data-decision=aligned],[data-decision=identified]) h2{color:#147158}
-.manual-output:is([data-decision=substituted],[data-decision=replay]) h2{color:#b13a37}
+.manual-output:is([data-decision=substituted],[data-decision=replay],[data-questionable=true]) h2{color:#b13a37}
 .manual-answer p{color:#637187;gap:3px 18px;font-size:12px;margin:5px 0 0;overflow-wrap:anywhere}
 .manual-answer bdi,.manual-brief bdi,.score-comparison bdi,.cross-evidence bdi{font-weight:600;color:#253852;margin-inline-start:4px;overflow-wrap:anywhere}
 .manual-brief span{font-size:12px;color:#5c6e84;gap:25px;margin-block:5px}
@@ -81,10 +78,10 @@
 .model-likelihood{display:grid;grid-template-columns:minmax(140px,1.3fr) minmax(70px,1fr) 56px;align-items:center;gap:11px;font-size:12px;color:#44546a;padding-block:7px}
 .model-likelihood small{color:#828fa0}
 .model-likelihood>span,.individual-vote bdi{min-width:0;overflow-wrap:anywhere}
-.model-likelihood[data-target=true]{font-weight:600;color:#b6401d}
+.model-likelihood[data-target=true]{font-weight:600;color:var(--score-ink,#44546a)}
 .model-likelihood>div{height:6px;border-radius:2px;background:#ebeff4;overflow:hidden}
 .model-likelihood i{display:block;height:100%;background:#7e98ba}
-.model-likelihood[data-target=true] i{background:var(--accent)}
+.model-likelihood[data-target=true] i{background:var(--score-color,#7e98ba)}
 .model-likelihood>bdi{text-align:end}
 .individual-vote{font-size:12px;color:#52637b;padding:7px 0;border-bottom:1px solid #eff2f6}
 .result-body p{align-items:flex-start;font-size:12px;line-height:1.7;color:#627189;margin:13px 0 6px}
@@ -112,7 +109,6 @@
  .manual-brief span{gap:8px;margin:0}
  .result-body{grid-template-columns:minmax(0,1fr);gap:20px;padding:16px}
  .manual-figure{padding-inline-end:16px}
- .manual-figure strong{font-size:29px}
 }
 @media(max-width:640px){
  .manual-toolbar label{flex-wrap:wrap;width:100%}
@@ -126,11 +122,12 @@
  .identity-controls .manual-check[data-slot=button]{min-width:118px}
  .identity-controls{margin-top:14px}
  .sample-ready small{font-size:11px}
- .manual-summary{grid-template-columns:minmax(0,1fr);gap:8px}
- .manual-figure{border:0;display:flex;align-items:center;gap:12px;padding:0;justify-content:flex-start}
- .manual-score-ring{width:104px;flex:none}
- .manual-score-ring strong{font-size:29px}
- .manual-answer h2{font-size:16px}
+ .manual-summary{grid-template-columns:104px minmax(0,1fr);gap:12px}
+ .manual-figure{border:0;gap:2px;padding:0}
+ .manual-score-ring{width:104px}
+ .manual-score-ring strong{font-size:22px}
+ .manual-score-ring strong small{font-size:12px}
+ .manual-answer h2{font-size:16px;overflow-wrap:anywhere}
  .model-likelihood{grid-template-columns:minmax(0,1fr) minmax(34px,20%) 47px;gap:6px;font-size:11px}
  .cross-evidence{margin:12px}
  .bank-switch{flex-wrap:wrap;max-width:100%}

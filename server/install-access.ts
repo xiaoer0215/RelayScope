@@ -29,9 +29,12 @@ export function wizardPolicy(env:NodeJS.ProcessEnv){
       .some(name=>req.headers[name]!==undefined)
     const localHost=/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host??"")
     if(transport.localContainer&&!forwarded&&req.host===publicHost)return
-    if(localPeer&&!forwarded&&localHost)return
+    if(localPeer&&!forwarded&&localHost&&!transport.secure&&(!publicHost||req.host===publicHost))return
     if(transport.secure&&allowed&&req.ip.replace(/^::ffff:/,"")===allowed&&
       req.protocol==="https"&&req.host===publicHost)return
+    if(!transport.secure)throw new AppError(403,"请使用配置的本机地址安装，或先配置 HTTPS 和管理员 IP 再远程安装。")
+    if(req.protocol!=="https"||req.host!==publicHost)
+      throw new AppError(403,"请使用部署配置的 HTTPS 地址打开安装向导，并确认反向代理正确传递原始主机和协议。")
     throw new AppError(403,"请从部署主机或指定的管理员 IP 完成首次安装。")
   }
   return {...transport,authorize}

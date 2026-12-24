@@ -1,9 +1,12 @@
+import {priorWaivers,projectGptReport} from "../fingerprint/waiver.ts"
 import {certificateIssuer} from "./certificate.ts"
 import {currentReport,refreshSummaryScores} from "../historical-scores.ts"
 import {correctedUsage} from "../../src/usage.ts"
-import {scheduledPlan} from "../../src/verification-plan.ts"
+import {scheduledPlan,type ScheduledPreset} from "../../src/verification-plan.ts"
+import type {Verdict} from "../../src/verification.ts"
 import type {VerificationProgress} from "../../src/endpoint.ts"
 import {runChannel} from "./channel.ts"
+import {personalSuite} from "./challenges.ts"
 import {referenceLibrary,reportWithStats} from "../fingerprint/library.ts"
 import {activeBank} from "../fingerprint/repository.ts"
 import {putSlot} from "../sample-days.ts"
@@ -19,6 +22,7 @@ import {suiteFor,attachSuite,getSuites,suiteUsageReference} from "../suites.ts"
 import {allowedRoute,probeClient,runSuite,type TargetRoute} from "./run.ts"
 import type {Database,Executor} from "../database.ts"
 import {personalReport,personalSummaries,publicEvidence,registerPersonal} from "./personal.ts"
+import {registerRelatedReport,type ProbeRun} from "./related-report.ts"
 
 export function takeCredentials<T>(req:FastifyRequest,validator:z.ZodType<T>):T{
   try{return validator.parse(req.body)}
@@ -39,7 +43,7 @@ export async function findCheck(tx:Executor,id:string,req:FastifyRequest,ops=fal
   if(custom){
     custom.evidence.usage=correctedUsage(custom.evidence.protocol,custom.evidence.usage)
     const report=await reportWithStats(tx,custom)
-    return ops?currentReport(report):report
+    return ops?projectGptReport(currentReport(report),(await configuration(tx)).settings.gptFingerprint):report
   }
   const [privateRow]=await tx.rows("SELECT viewer_hash FROM user_checks WHERE run_id=?",[id])
   const own=!!(req.session.viewerId&&privateRow?.viewer_hash===digest(req.session.viewerId))
@@ -54,14 +58,17 @@ export async function findCheck(tx:Executor,id:string,req:FastifyRequest,ops=fal
   if(!check||!ops&&!own&&!services[0]?.active)throw new AppError(404,"报告已撤下或不存在")
   const evidence=publicEvidence(check.evidence)
   evidence.usage=correctedUsage(evidence.protocol,evidence.usage)
-  const report=await reportWithStats(tx,{...check,evidence})
-  return ops?currentReport(report):report
+  const report=await reportWithStats(tx,{...check,evidence,
+    ...(evidence.kind?{kind:evidence.kind,scoreKind:evidence.kind==="quick"?"ability":"channel"}:{})})
+  return ops?projectGptReport(currentReport(report),settings.gptFingerprint):report
 }
-export async function verify(target:TargetRoute,env:NodeJS.ProcessEnv,token:string|undefined,signal:AbortSignal,bank?:Awaited<ReturnType<typeof activeBank>>){
+export async function verify(target:TargetRoute,env:NodeJS.ProcessEnv,token:string|undefined,signal:AbortSignal,bank?:Awaited<ReturnType<typeof activeBank>>,preset:ScheduledPreset="model"){
   if(!token)throw new AppError(400,"本次检测需要临时令牌")
-  const {suite,group,model}=target
-  const {policy,maximum,allowed,recovery,extension}=scheduledPlan(suite,model.alias,group.protocol,!!bank)
-  if(!allowed)throw new AppError(409,"该方案超过现有授权的每轮请求上限，请调整执行预算")
+  const {group,model}=target
+  const {policy,maximum,reason,recovery,extension}=scheduledPlan(target.suite,model.alias,group.protocol,!!bank,preset)
+  if(reason)throw new AppError(409,reason)
+  const quick=preset==="quick"
+  const suite=preset==="model"?target.suite:personalSuite(target.suite,!quick,preset!=="fast",model.brand,quick?undefined:preset)
   const upstream=await probeClient(target,token,env,signal)
   let remaining=maximum
   const ask:typeof upstream=(prompt,options)=>{
@@ -69,8 +76,14 @@ export async function verify(target:TargetRoute,env:NodeJS.ProcessEnv,token:stri
     return upstream(prompt,options)
   }
   let latest:VerificationProgress|undefined
-  const evidence=await runSuite(suite,model,group.protocol,ask,step=>{latest=step},true,{bank,signal,native:policy.native,extension,recovery})
-  if(latest)await runChannel(policy,ask,model.alias,signal,evidence,latest,undefined,false,false,suiteUsageReference(suite,model.alias))
+  const evidence=await runSuite(suite,model,group.protocol,ask,step=>{latest=step},!quick&&preset!=="fast",
+    {quick,bank:quick?undefined:bank,signal,native:policy.native,extension,recovery})
+  if(preset!=="model"){
+    evidence.kind=quick?"quick":"full"
+    if(!quick)evidence.preset=preset
+    if(evidence.profile)evidence.profile.channel=policy
+  }
+  if(latest&&!quick)await runChannel(policy,ask,model.alias,signal,evidence,latest,undefined,false,preset==="deep",suiteUsageReference(suite,model.alias))
   return evidence
 }
 const runInput=checkScope.extend({
@@ -79,18 +92,21 @@ const runInput=checkScope.extend({
 }).strict()
 
 // Public homepage checks retain their exact start alongside the 5-minute history slot.
-type MeasurementWrite=Omit<z.infer<typeof measurementInput>,"code">&{code:import("../../src/sample-series.ts").SampleCode,checkedAt?:number}
+type MeasurementWrite=Omit<z.infer<typeof measurementInput>,"code">&{code:import("../../src/sample-series.ts").SampleCode,checkedAt?:number,probe?:ProbeRun}
 export function samplePayload(input:MeasurementWrite){
   const {status,code,note,latencyMs}=decodeOutcome(outcome(input.code,input.nonempty,input.target==="web"?input.latencyMs:undefined),input.target==="web",0)
-  return JSON.stringify({status,code,note,latencyMs,checkedAt:input.target==="web"?input.checkedAt:undefined})
+  return JSON.stringify({status,code,note,latencyMs,checkedAt:input.target==="web"?input.checkedAt:undefined,probe:input.target==="api"?input.probe:undefined})
 }
 export async function writeSample(tx:Executor,input:MeasurementWrite,replace=false){
   const keys:[string,number,string,string,string]=[input.line,slotOf(input.time),input.service,input.group??"",input.model??""]
   const payload=samplePayload(input)
   const args="line_id=? AND measured_at=? AND service_id=? AND group_id=? AND model_id=?"
-  const [found]=await tx.rows("SELECT payload FROM measurements WHERE "+args,keys)
+  const [found]=await tx.rows<{payload:string}>("SELECT payload FROM measurements WHERE "+args,keys)
   if(found){
-    if(found.payload===payload){
+    // Repeated observations with the same outcome keep the original sample
+    // and its provenance, even when the next run produced another report.
+    if(found.payload===payload||input.target==="api"&&
+      JSON.stringify({...JSON.parse(found.payload),probe:undefined})===samplePayload({...input,probe:undefined})){
       if(replace)await putSlot(tx,keys,outcome(input.code,input.nonempty,input.target==="web"?input.latencyMs:undefined))
       return false
     }
@@ -107,6 +123,7 @@ export async function writeSample(tx:Executor,input:MeasurementWrite,replace=fal
 export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const demo=env.DATA_MODE==="demo"
   registerPersonal(app,db)
+  registerRelatedReport(app,db)
   app.get("/api/v1/verification/library",async()=>referenceLibrary(db))
   const issue=certificateIssuer(env)
   app.get("/api/v1/verification/:id",async(req,reply)=>{
@@ -114,13 +131,19 @@ export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.P
     const original=await findCheck(db,id,req)
     const {verify}=z.object({verify:z.string().max(128).optional()}).parse(req.query)
     reply.header("Cache-Control","private, no-store")
-    const report=currentReport(original)
-    // A valid old seal must display exactly the score and evidence that it binds.
-    if(verify&&report!==original){
-      const certificate=issue(original,verify)
-      if(certificate?.verified)return {...original,certificate}
+    const base=currentReport(original)
+    const report=projectGptReport(base,(await configuration(db)).settings.gptFingerprint)
+    const certificate=issue(report,verify)
+    if(verify&&certificate&&!certificate.verified&&/^[0-9a-f]{64}$/.test(verify)){
+      // Return a previous projection only when its own signature verifies.
+      const versions=new Set([original,currentReport(original,"3.5"),base,...priorWaivers(base)])
+      for(const previous of versions){
+        if(previous===report)continue
+        const priorSeal=issue(previous,verify)
+        if(priorSeal?.verified)return {...previous,certificate:priorSeal}
+      }
     }
-    return {...report,certificate:issue(report,verify)}
+    return {...report,certificate}
   })
   app.get("/api/v1/verification/:id/history",async req=>{
     const {id}=z.object({id:z.string().min(1).max(70)}).parse(req.params)
@@ -128,7 +151,7 @@ export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.P
     const current=await findCheck(db,id,req)
     if(current.private||current.custom||!current.published)return {entries:[],more:false}
     const mode=(await configuration(db)).mode
-    const rows=await db.rows<{id:string,score:number|null,suite:string,testedAt:number,verdict:string}>("SELECT c.run_id AS id,c.tested_at AS testedAt,s.score,s.verdict,s.version_label AS suite FROM model_checks c JOIN report_scores s ON c.run_id=s.run_id LEFT JOIN user_checks u ON u.run_id=c.run_id LEFT JOIN target_history h ON h.service_id=c.service_id AND h.group_id=c.group_id AND h.model_id=c.model_id WHERE c.service_id=? AND c.group_id=? AND c.model_id=? AND c.line_id=? AND c.is_published=1 AND u.run_id IS NULL AND c.origin<>'user'"+(mode==="live"?" AND c.origin<>'demo'":"")+" AND (h.valid_from IS NULL OR c.tested_at>=h.valid_from) AND (c.tested_at<? OR (c.tested_at=? AND c.run_id<?)) ORDER BY c.tested_at DESC,c.run_id DESC LIMIT 11 OFFSET "+(page-1)*10,[current.service,current.group,current.model,current.line,current.testedAt,current.testedAt,current.id])
+    const rows=await db.rows<{id:string,score:number|null,suite:string,testedAt:number,verdict:Verdict}>("SELECT c.run_id AS id,c.tested_at AS testedAt,s.score,s.verdict,s.version_label AS suite FROM model_checks c JOIN report_scores s ON c.run_id=s.run_id LEFT JOIN user_checks u ON u.run_id=c.run_id LEFT JOIN target_history h ON h.service_id=c.service_id AND h.group_id=c.group_id AND h.model_id=c.model_id WHERE c.service_id=? AND c.group_id=? AND c.model_id=? AND c.line_id=? AND c.is_published=1 AND u.run_id IS NULL AND c.origin<>'user'"+(mode==="live"?" AND c.origin<>'demo'":"")+" AND (h.valid_from IS NULL OR c.tested_at>=h.valid_from) AND (c.tested_at<? OR (c.tested_at=? AND c.run_id<?)) ORDER BY c.tested_at DESC,c.run_id DESC LIMIT 11 OFFSET "+(page-1)*10,[current.service,current.group,current.model,current.line,current.testedAt,current.testedAt,current.id])
     await refreshSummaryScores(db,rows,"platform")
     return {entries:rows.slice(0,10).map(({suite,...entry})=>entry),more:rows.length>10}
   })
@@ -227,7 +250,7 @@ export function registerProbeRoutes(app:FastifyInstance,db:Database,env:NodeJS.P
         const p=docs.get(input.service)
         if(!p||!settings.settings.lines.some(l=>l.enabled&&l.id===input.line)||input.target==="api"&&!p.groups.some(g=>g.id===input.group&&g.modelIds.includes(input.model!)))throw new AppError(400,"采样对象未登记")
         if(input.time>Date.now()+30000||input.time<Date.now()-horizon)throw new AppError(400,"采样时间不在有效窗口")
-        if(await writeSample(tx,input))inserted++
+        if(await writeSample(tx,input.target==="api"?{...input,probe:{source:"collector"}}:input))inserted++
       }
       return {inserted}
     })

@@ -5,6 +5,11 @@ import type {Protocol} from "./data.ts"
 import type {PublicPlan} from "./endpoint.ts"
 
 export const scheduledLimit=63
+export const scheduledPresets=["model","fast","standard","deep","quick"] as const
+export type ScheduledPreset=typeof scheduledPresets[number]
+export const scheduledPresetLabels:Record<ScheduledPreset,string>={
+  model:"按后台型号方案",fast:"快速验真",standard:"完整体检",deep:"深度取证",quick:"能力快测"
+}
 
 // A plan can match many routed variants, but a request must use exactly one
 // gateway ID. Preserve route and reasoning flags when choosing it.
@@ -59,14 +64,29 @@ export function channelMaximum(selected:ChannelPlan,alias:string,protocol:Protoc
   const maximum=(p:Protocol)=>channelBudget(channelOptions(alias,p,selected),alias,p)+(p==="anthropic"?messagesExtras:0)
   return fallback?Math.max(maximum(protocol),1+maximum(fallback)):maximum(protocol)
 }
-export function scheduledPlan(suite:Suite,alias:string,protocol:Protocol,withBank=true){
-  const counts=requestCounts(suite,{numeric:withBank})
-  const policy=channelOptions(alias,protocol,suite.channel)
+export function scheduledPlan(suite:Suite,alias:string,protocol:Protocol,withBank=true,preset:ScheduledPreset="model"){
+  const quick=preset==="quick",fast=preset==="fast",extended=preset==="standard"||preset==="deep"
+  // personalSuite adds four generated questions only for extended custom plans.
+  const counts=requestCounts(suite,{quick,numeric:withBank&&!quick,dynamicTasks:extended?4:0})
+  const supported=channelOptions(alias,protocol,suite.channel)
+  const policy:ChannelPlan=preset==="model"?supported:{
+    injection:!quick&&supported.injection,tools:!quick&&supported.tools,native:!quick&&supported.native,
+    vision:extended&&supported.vision,web:extended&&supported.web,cache:preset==="deep"&&supported.cache
+  }
   const numeric={...defaultNumericPlan,...suite.numeric}
   const extension=extensionLimit(numeric,counts.numeric)
   const recovery=recoveryLimit(numeric,counts.numeric)
   const extra=sampleExtras(counts.numeric,extension,recovery)
-  const maximum=counts.total+extra+channelBudget(policy,alias,protocol)
+  // Fast runs start with an access check instead of a question. Quick runs
+  // select up to three questions with no comparisons, repeats or fingerprint.
+  const base=fast?1+counts.numeric:quick?Math.max(1,Math.min(3,counts.tasks)):counts.total
+  const maximum=base+extra+channelBudget(policy,alias,protocol)
   // The connectivity call in worker.ts consumes one of the 63 granted calls.
-  return {policy,extension,recovery,maximum,allowed:maximum+1<=scheduledLimit}
+  const total=maximum+1
+  const reason=!suite.enabled?"该型号的验真方案已暂停":
+    preset==="deep"&&!policy.cache?"当前协议或型号未启用缓存检测，无法执行深度取证。":
+    (quick||extended)&&!counts.tasks?"该型号未启用任务能力检测。":
+    (fast||extended)&&!counts.numeric?"该型号未启用数值指纹检测。":
+    total>scheduledLimit?"每轮最多需要 "+total+" 次请求（含 1 次连通探测），超过授权上限 "+scheduledLimit+" 次，请选择其他方案。":undefined
+  return {policy,extension,recovery,maximum,total,allowed:!reason,reason}
 }

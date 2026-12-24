@@ -108,7 +108,12 @@ function GroupEditor(props:GroupEditorProps){
 
 function Editor({item,finish}:{item:Editable,finish:()=>void}){
  const confirmAction=useConfirm()
- const [draft,update]=useState(item)
+ // Saving an authorization refreshes the dashboard, including unchanged service
+ // objects. Compare edits to the form's original groups, not the refreshed array.
+ const [original]=useState(item)
+ const [draft,update]=useState(original)
+ const stale=draft.revision!==item.revision
+ const targetChanged=stale||draft.domain!==item.domain||draft.active!==item.active||draft.access!==item.access||draft.groups!==original.groups
  const [preview,setPreview]=useState<Detection>()
  const [loading,pending]=useState(false)
  const {data,save,fail}=useOps()
@@ -172,7 +177,7 @@ function Editor({item,finish}:{item:Editable,finish:()=>void}){
        <ContactFields value={draft.contacts} domain={draft.domain} change={contacts=>amend({contacts})}/>
        <CommerceFields value={draft.commerce??emptyCommerce} change={commerce=>amend({commerce})}/>
    </div>
-   {hasPermission(data.access,"grants")&&<ServiceProbes site={item} dirty={draft!==item} onConnected={finish} changed={draft.domain!==item.domain||draft.active!==item.active||draft.access!==item.access||draft.groups!==item.groups}
+   {hasPermission(data.access,"grants")&&<ServiceProbes site={item} dirty={stale||draft!==original} onConnected={finish} changed={targetChanged}
      preview={profile=>{setPreview(profile);fail("");requestAnimationFrame(()=>document.querySelector(".ops-detect")?.scrollIntoView({block:"center"}))}}/>}
    <Block title={tr("接入分组")} action={<span className="catalog-count text-[13px] text-(--catalog-muted) tabular-nums">{draft.groups.length} / 40</span>} hint={tr("第一组及其首个型号用于默认展示。倍率留空表示未公布。")}>
      <div id="service-groups"><GroupEditor value={draft.groups} update={groups=>amend({groups})} locked={item.revision?item.groups:undefined}/></div>

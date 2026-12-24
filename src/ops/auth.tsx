@@ -96,7 +96,7 @@ function SignInSettings({value,update}:{value:AuthPanel,update:(next:AuthPanel)=
               </div>
             })}
           </div>
-          <p className="text-xs leading-5 text-slate-600">{tr("保存后，对应表单会显示人机验证。注册或登录任一项开启时，快捷登录也需验证。")}</p>
+          <p className="text-xs leading-5 text-slate-600">{tr("保存后，仅在提交受保护的操作时弹出人机验证。注册或登录任一项开启时，快捷登录也需验证。")}</p>
         </fieldset>
       </div>
     </Block>

@@ -81,6 +81,12 @@ test("收录令牌经审核后仅系统主可读取、匹配和移交至指定�
   assert.equal(consent.source,"operator")
   assert.ok(consent.nextRun)
   assert.equal(consent.suiteEnabled,false)
+  const change={id:grant.id,confirmed:true,preset:"quick",tokenRevision:consent.tokenRevision}
+  await owner("ops/grants/preset",change,409)
+  await owner("ops/grants/preset",{...change,suiteEnabled:true,repeatSuite:true})
+  const active=(await owner("ops/probe-results")).find(g=>g.id===grant.id)
+  assert.deepEqual(active,{...consent,tokenRevision:consent.tokenRevision+1,suiteEnabled:true,repeatSuite:true,nextSuite:consent.nextRun,preset:"quick"})
+  assert.equal(transport.mock.callCount(),1)
   assert.deepEqual(dashboard.services.find(s=>s.id===consent.service).groups[0].modelIds,["gpt","mini"])
   assert.equal(dashboard.applications.find(a=>a.id===id).hasDedicatedToken,false)
   assert.deepEqual(await db.rows("SELECT * FROM application_tokens"),[])

@@ -1,7 +1,7 @@
 import {ContactSummary} from "./contact-ui"
 import {RechargeValue,usePrices} from "./price-view"
 import {PaymentIcon,PaymentMark} from "./payment-icon"
-import {Banknote,CreditCard,Info,ReceiptText,HandCoins,Wallet,Check,ChevronDown,X} from "lucide-react"
+import {Banknote,CreditCard,Info,ReceiptText,HandCoins,Layers3,Wallet,Check,ChevronDown,X} from "lucide-react"
 import {Select} from "@base-ui/react/select"
 import {tr,language} from "./i18n"
 import {afterSalesSupport,emptyCommerce,currencies,paymentMethods,supportLevels,methodText,supportText,currencyText,displayFactor,groupPrice,priceAmounts,priceComparison,rechargeMin,rechargeMax,validRechargeRatio,type Commerce,type ModelPrice} from "./commerce"
@@ -125,13 +125,15 @@ export function RecordedRates({plan}:{plan:DeclaredPlan}){
 }
 
 export function PriceBasis(){
-  const {view}=usePrices()
+  const {view,terms}=usePrices()
   return <>
     <p>{tr("标准价 = 模型基价 × 分组倍率")}</p>
     <p>{tr("充值后人民币成本 = 美元标准价 × 充值比例。再除以参考汇率得到美元成本。")}</p>
-    <p>{tr("例如，基价 $5、倍率 0.2×，标准价为 $1。充值比例 1:1 时，支付 ¥1，折合约 {{usd}}。",{usd:formatRate(1/view.exchange.cnyPerUsd)})}</p>
+    {view.rechargeRatio!==undefined&&<p>{tr("例如，基价 $5、倍率 0.2×，标准价为 $1。按 1:{{ratio}} 充值，支付 {{cny}}，折合约 {{usd}}。",{
+      ratio:displayFactor(view.rechargeRatio),cny:formatRate(view.rechargeRatio,"CNY"),usd:formatRate(view.rechargeRatio/view.exchange.cnyPerUsd)
+    })}</p>}
     <p>{tr("折扣 =（1 − 现价 ÷ 对比价）× 100%。先计算再四舍五入，金额最多显示两位小数。")}</p>
-    <span>ECB · {view.exchange.date} · <bdi dir="ltr">1 USD ≈ {displayFactor(view.exchange.cnyPerUsd)} CNY</bdi></span>
+    <span>{tr(terms.exchangeFallback?"汇率快照":"参考汇率")} · ECB · {view.exchange.date} · <bdi dir="ltr">1 USD ≈ {displayFactor(view.exchange.cnyPerUsd)} CNY</bdi></span>
   </>
 }
 
@@ -146,8 +148,8 @@ export function GroupQuote({group,model,choose}:{group:Group,model:Model,choose:
         const next=group.models.find(item=>item.id===id)
         if(next&&next.id!==model.id)choose(next)
       }}>
-        <Select.Trigger className="quote-trigger" aria-label={tr("查看模型价格")+" · "+model.name}>
-          <ModelIcon model={model} size={19}/>
+        <Select.Trigger className="quote-trigger" aria-label={tr("查看模型价格")+" · "+model.name} title={model.name}>
+          <ModelIcon model={model} size={20}/>
           <Select.Value className="quote-model" dir="auto"/>
           <Select.Icon><ChevronDown size={16} aria-hidden="true"/></Select.Icon>
         </Select.Trigger>
@@ -156,7 +158,7 @@ export function GroupQuote({group,model,choose}:{group:Group,model:Model,choose:
             <Select.Popup className="quote-menu">
               <Select.List aria-label={tr("查看模型价格")}>
                 {group.models.map(item=><Select.Item key={item.id} value={item.id} label={item.name} className="quote-option">
-                  <ModelIcon model={item} size={17}/>
+                  <ModelIcon model={item} size={20}/>
                   <Select.ItemText dir="auto">{item.name}</Select.ItemText>
                   <Select.ItemIndicator><Check size={16} aria-hidden="true"/></Select.ItemIndicator>
                 </Select.Item>)}
@@ -165,7 +167,11 @@ export function GroupQuote({group,model,choose}:{group:Group,model:Model,choose:
           </Select.Positioner>
         </Select.Portal>
       </Select.Root>
-      <span><bdi className="quote-group">{group.name}</bdi><bdi>{tr(ratioText(group.ratio))}</bdi></span>
+      <div className="quote-details">
+        <Layers3 size={14} aria-hidden="true"/>
+        <bdi className="quote-group">{group.name}</bdi>
+        <bdi className="quote-ratio"><span className="sr-only">{tr("分组倍率")} </span>{tr(ratioText(group.ratio))}</bdi>
+      </div>
     </div>
     <div className="quote-prices" aria-live="polite">
       {(["input","output"] as const).map(k=><div key={k}>

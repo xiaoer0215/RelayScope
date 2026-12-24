@@ -3,6 +3,7 @@ import type {Model,Provider,Group} from "./data.ts"
 import type {PlatformConfig} from "./config.ts"
 import type {Sample} from "./health.ts"
 import type {CheckBrief,Suite} from "./verification.ts"
+import type {ScheduledPreset} from "./verification-plan.ts"
 
 export type GroupRecord=Omit<Group,"models">&{modelIds:string[],autoAddModels?:boolean}
 export type SuggestedGroup=Pick<GroupRecord,"name"|"protocol"|"ratio"|"modelIds"|"autoAddModels">
@@ -23,7 +24,8 @@ export type Submission={
 }
 export type ActivityRecord={time:number,actor:string,operation:string,resource:string,summary:string}
 export type ProbePolicy={hours:number,revision:number}
-export type GrantInfo={id:string,source?:"operator"|"merchant"|"supplier"|"legacy"|null,firstRun?:number|null,lastRun?:number|null,reportId?:string|null,reportPublished?:number|null,reportScore?:number|null,repeatSuite?:boolean,website?:string|null,service:string,group:string,model:string,line:string,createdAt:number,expiresAt:number,consentedAt:number|null,revokedAt:number|null,summary:string,nextRun:number|null,suiteEnabled:boolean,nextSuite:number|null}
+export type GrantPlans={plans:{preset:ScheduledPreset,total:number,allowed:boolean,reason?:string}[]}
+export type GrantInfo={id:string,source?:"operator"|"merchant"|"supplier"|"legacy"|null,firstRun?:number|null,lastRun?:number|null,reportId?:string|null,reportPublished?:number|null,reportScore?:number|null,repeatSuite?:boolean,website?:string|null,service:string,group:string,model:string,line:string,createdAt:number,expiresAt:number,consentedAt:number|null,revokedAt:number|null,summary:string,nextRun:number|null,suiteEnabled:boolean,nextSuite:number|null,preset:ScheduledPreset,tokenRevision:number}
 export type SessionStatus={loggedIn:boolean,login:string,memberId:string|null,initialized:boolean,needsCode:boolean,csrf:string,access?:import("./access.ts").Access}
 export type ManagementIndex={
   actor?:string

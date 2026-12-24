@@ -71,7 +71,7 @@ function frontend(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
 }
 
 function catalogRoutes(app:FastifyInstance,db:Database){
-  const version="catalog-v15"
+  const version="catalog-v19"
   let cached:{key:string,respond:ReturnType<typeof content>}|undefined
   const pending=new Map<string,Promise<NonNullable<typeof cached>>>()
   app.get("/api/v1/catalog",async(req,reply)=>{
@@ -91,9 +91,10 @@ function catalogRoutes(app:FastifyInstance,db:Database){
     return cached.respond(req,reply)
   })
 }
-export function security(app:FastifyInstance,env:NodeJS.ProcessEnv){
+export function security(app:FastifyInstance,env:NodeJS.ProcessEnv,scope:"site"|"installer"="site"){
   app.addHook("onRequest",async(req,reply)=>{
-    if(req.routeOptions.url!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
+    // Setup has no device analytics. Leave its signed session as the only cookie.
+    if(scope==="site"&&req.routeOptions.url!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
     reply.header("X-Frame-Options","DENY").header("X-Content-Type-Options","nosniff")
       .header("Referrer-Policy","no-referrer").header("Cache-Control","no-store")
       .header("Permissions-Policy","camera=(), microphone=(), geolocation=()")
@@ -103,6 +104,8 @@ export function security(app:FastifyInstance,env:NodeJS.ProcessEnv){
   app.setNotFoundHandler(async(_,reply)=>reply.code(404).send({error:"找不到该页面或接口"}))
   app.setErrorHandler((err:Error&{statusCode?:number,code?:string},_req,reply)=>{
     if(err instanceof AppError)return reply.code(err.statusCode).send({error:err.message})
+    if(scope==="installer"&&(err.code==="FST_CSRF_MISSING_SECRET"||err.code==="FST_CSRF_INVALID_TOKEN"))
+      return reply.code(403).send({code:"INSTALL_SESSION_INVALID",error:"安装会话校验失败。请允许本站使用 Cookie，并确认代理转发 Cookie 和 CSRF 请求头。"})
     if(err instanceof ZodError){
       const first=err.issues[0]
       const field=first.path.slice(0,4).join(".")

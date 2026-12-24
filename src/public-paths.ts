@@ -74,6 +74,11 @@ export function writeReviewLocation(params:URLSearchParams,location:ReviewLocati
   }else if(location.reviewsPage>0)params.set("reviewsPage",String(location.reviewsPage))
 }
 
+export function supplierReportPage(query:URLSearchParams){
+  const value=query.get("reportsPage")??""
+  return /^[1-9]\d{0,4}$/.test(value)?Number(value):1
+}
+
 export function redirectParams(query:URLSearchParams,detail:boolean){
   const next=new URLSearchParams()
   const fields=detail?["group","groupsPage","probe","period","target","section","hour","sample"]:["q","page","topic","family","variant","protocol","order","sort","target","size"]
@@ -84,6 +89,8 @@ export function redirectParams(query:URLSearchParams,detail:boolean){
   if(detail){
     const section=new Map([["pricing","groups"],["history","groups"],["about","performance"],["feedback","reviews"]]).get(query.get("tab")??"")
     if(section&&!next.has("section"))next.set("section",section)
+    const reportsPage=supplierReportPage(query)
+    if(reportsPage>1)next.set("reportsPage",String(reportsPage))
     writeReviewLocation(next,reviewLocation(query,next.get("section")==="reviews"))
   }else{
     if(query.get("sort")==="latest"||query.get("view")==="latest"){next.delete("sort");next.set("order","newest")}

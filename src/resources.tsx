@@ -1,9 +1,11 @@
 import {tr} from "./i18n"
 import {NumberedHeading} from "./rule-heading"
+import {fingerprintScoringNote} from "./report-rating"
 import {brandName} from "./i18n"
 import { ArrowRight, Info } from "lucide-react"
 import { formatCount,providers,protocols,type Protocol } from "./data"
-import {mode} from "./config"
+import {mode,settings} from "./config"
+import {gptModelLabel} from "./gpt-waiver-note"
 import {snapshot} from "./health"
 import {RankingMethod} from "./leaderboard"
 import {websiteRateNote} from "./monitor"
@@ -63,6 +65,7 @@ export function Guide(){
   </article>
 }
 export function About(){
+  const gpt=settings.gptFingerprint
   return <>
     <h2>{tr("这里可以查到什么？")}</h2><p>{brandName()} {tr("帮助开发者选择 AI API 服务商。先确认工具所需的模型与协议，再看对应分组的倍率、调用表现和历史故障。")}</p>
     <NumberedHeading number={1} title={tr("资料范围")}/><p>{tr("当前收录")} {formatCount(providers.length)} {tr("家服务商。")}{mode==="demo"?tr("当前目录和历史指标为样例数据，.example 域名无法真实访问。个人验真仍会真实请求你填写并授权的 HTTPS 接口，令牌不会持久保存。"):tr("服务商资料与报价主要来自公开网络，也包括站方和用户提交的信息。检测数据来自获准的采样。资料可能滞后，交易前请向服务商核实。")}{tr("模型与工具名称用于说明兼容范围。")}</p>
@@ -84,6 +87,15 @@ export function About(){
     <p>{tr("默认每批采样 3 次，最多 10 次。目标型号权重达到 90% 或其他型号达到 99.9% 时提前停止。")}</p>
     <p>{tr("至少需要 3 组有效回复。首选权重低于 60% 时证据不足。达到 60% 时，目标型号领先则吻合，其他型号领先需复核，达到 99.9% 才提示疑似替换。")}</p>
     <p>{tr("渠道真实度满分 100，反映本次接口检查结果。候选百分比是样本库内的相对权重。免令牌自测与 API 验真使用同一套数值样本。")}</p>
+    <p>{tr(fingerprintScoringNote)} {tr("先按权重分配 100 分，余下分数依小数余数从大到小补齐。各项按原始得分比例折算，取整数后相加。")}</p>
+    <section className="gpt-rule-details" aria-label={tr("GPT 指纹规则")}>
+      <strong>{tr("GPT 指纹规则")}</strong>
+      <p>{tr("两条规则独立生效，仅适用于已通过身份核对的完整 GPT 具体型号检测。所测型号须排名第一且权重至少为 60%，样本达标，证据无冲突。")}</p>
+      <p>{tr("所测型号自身权重高于 90% 时免扣指纹分")} · <b>{tr(gpt?.waiveAbove90?"已启用":"未启用")}</b></p>
+      <p>{tr("相近型号配对")} · <b>{tr(gpt?.pairs.length?"已启用":"未启用")}</b>{" "}{tr("前两名须与一组配对完全一致，包含所测型号，且合计权重至少为 90%，才可免扣指纹分。")}</p>
+      {!!gpt?.pairs.length&&<ul>{gpt.pairs.map(([a,b])=><li key={a+"|"+b}><bdi dir="ltr">{gptModelLabel(a)} / {gptModelLabel(b)}</bdi></li>)}</ul>}
+      <p>{tr("配对反映回答特征相近，不能证明任务理解能力相同或确认上游来源。")} {tr("仅数值指纹按满分计，实测权重和其他检测项保持不变。")}</p>
+    </section>
     <p>{tr("核对系列时会合并同系列的候选权重和逐条结果，不能据此确认具体版本。")}</p>
     <NumberedHeading number={10} title={tr("鹈鹕降智测试")}/>
     <p>{tr("平台独立检查车轮、脚踏、翻转和喙囊，判断本次绘图是否有降智迹象。")} {tr("根据 SVG 几何和动作抽样，无法核实的项目不算失败。模型自评不参与判断。")}</p>

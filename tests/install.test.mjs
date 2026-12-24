@@ -7,6 +7,7 @@ import {createRuntime} from "../server/install.ts"
 import {createApp} from "../server/app.ts"
 import {installationFile,installedEnvironment,saveInstallation} from "../server/install-config.ts"
 import {browser} from "./support.mjs"
+import {setupBrowser} from "./install-browser.mjs"
 
 const random=()=>randomBytes(32).toString("hex")
 function fixture(t){
@@ -49,6 +50,76 @@ async function installationSession(url){
 async function installer(app){
   return installationSession(await app.listen({host:"127.0.0.1",port:0}))
 }
+
+test("首次安装隔离同一主机的不同端口，刷新、丢失会话后只重试一次数据库检查",async t=>{
+  const env=fixture(t)
+  const first=await start(env),second=await start(fixture(t))
+  try{
+    const address=await first.listen({host:"127.0.0.1",port:0})
+    const {client,cookies,calls}=setupBrowser(address)
+    let current=await client.status()
+    assert.equal(current.requiresHttps,false)
+    assert.equal(cookies.size,1)
+    const secondary=setupBrowser(await second.listen({host:"127.0.0.1",port:0}),{cookies})
+    await secondary.client.status()
+    assert.equal(cookies.size,2)
+    const refresh=session=>{current=session}
+    await client.check(current,"sqlite",refresh)
+    assert.deepEqual(calls,[["install",200],["database",200]])
+    current=await client.status()
+    const original=current.csrf
+    cookies.clear()
+    const checked=await client.check(current,"sqlite",refresh)
+    assert.notEqual(current.csrf,original)
+    assert.deepEqual(calls.slice(-4),[["install",200],["database",403],["install",200],["database",200]])
+    const owner={login:"QaRoot",password:random(),mode:"live"}
+    cookies.clear()
+    await assert.rejects(client.finish(current,{...owner,ticket:checked.ticket}),{status:403,code:"INSTALL_SESSION_INVALID",recheck:true})
+    assert.equal(calls.filter(([name])=>name==="finish").length,1)
+    assert.equal(existsSync(installationFile(env)),false)
+    const renewed=await client.check(current,"sqlite",refresh)
+    await assert.rejects(client.finish(current,{...owner,ticket:checked.ticket}),{status:403,code:"INSTALL_CHECK_EXPIRED",recheck:true})
+    assert.deepEqual(await client.finish(current,{...owner,ticket:renewed.ticket}),{ok:true})
+    assert.equal(cookies.size,0)
+    assert.deepEqual((await (await fetch(address+"/api/v1/session")).json()).initialized,true)
+  }finally{await Promise.all([first.close(),second.close()])}
+})
+
+test("可信 HTTPS 反向代理可恢复安装会话，错误协议、被禁 Cookie 和不匹配管理员不会被反复提交",async t=>{
+  const origin="https://setup.example",ip="198.51.100.11"
+  const env={...fixture(t),HOST:"0.0.0.0",PUBLIC_ORIGIN:origin,TRUST_PROXY:"1",SETUP_ADMIN_IP:ip}
+  const app=await start(env)
+  try{
+    const address=await app.listen({host:"127.0.0.1",port:0})
+    const forwarded={"x-forwarded-for":ip,"x-forwarded-host":"setup.example","x-forwarded-proto":"https"}
+    const insecure=setupBrowser(address,{origin:"http://setup.example",forwarded})
+    await assert.rejects(insecure.client.status(),/HTTPS/)
+    assert.equal(insecure.cookies.size,0)
+    assert.deepEqual(insecure.calls,[["install",200]])
+    const rejected=setupBrowser(address,{origin,forwarded:{...forwarded,"x-forwarded-proto":"http"}})
+    await assert.rejects(rejected.client.status(),/HTTPS/)
+    assert.equal(rejected.cookies.size,0)
+    const blocked=setupBrowser(address,{origin,forwarded,block:true})
+    await assert.rejects(blocked.client.check(await blocked.client.status(),"sqlite",()=>{}),{status:403,code:"INSTALL_SESSION_INVALID"})
+    assert.deepEqual(blocked.calls,[["install",200],["database",403],["install",200],["database",403]])
+    assert.equal(existsSync(env.SQLITE_PATH),false)
+    const {client,calls,cookies}=setupBrowser(address,{origin,forwarded})
+    const session=await client.status()
+    forwarded["x-forwarded-for"]="198.51.100.12"
+    await assert.rejects(client.check(session,"sqlite",()=>assert.fail("must not refresh on access denial")),{status:403,recheck:false})
+    assert.deepEqual(calls,[["install",200],["database",403]])
+    forwarded["x-forwarded-for"]=ip
+    let current=session
+    const salt=[...cookies.keys()][0]
+    cookies.set(salt,"invalid-signature")
+    const {ticket}=await client.check(session,"sqlite",next=>{current=next})
+    assert.deepEqual(calls.slice(-3),[["database",403],["install",200],["database",200]])
+    const owner={login:"QaProxy",password:random(),mode:"live",ticket}
+    assert.deepEqual(await client.finish(current,owner),{ok:true})
+    assert.equal(cookies.size,0)
+    assert.equal((await fetch(address+"/api/v1/install")).status,404)
+  }finally{await app.close()}
+})
 
 test("first run checks SQLite, keeps the four-step ticket and creates one persistent owner",async t=>{
   const env=fixture(t)
@@ -243,7 +314,12 @@ test("remote first run uses the configured administrator IP and does not ask for
     const res=await app.inject({url:"/api/v1/install",headers:{"x-forwarded-for":"198.51.100.10","x-forwarded-proto":"https","host":"setup.example"}})
     assert.equal(res.statusCode,200)
     assert.equal(res.json().needsCode,undefined)
-    assert.equal(res.headers["set-cookie"].some(c=>c.includes("rs_install")&&c.includes("Secure")&&c.includes("HttpOnly")&&c.includes("SameSite=Strict")),true)
+    assert.equal(res.cookies.length,1)
+    assert.match(res.cookies[0].name,/^rs_install_/)
+    assert.equal(res.cookies[0].secure,true)
+    assert.equal(res.cookies[0].httpOnly,true)
+    assert.equal(res.cookies[0].sameSite,"Strict")
+    assert.equal(res.cookies[0].path,"/api/v1/install")
     const headers={origin:env.PUBLIC_ORIGIN,"csrf-token":res.json().csrf,cookie:res.cookies.map(c=>c.name+"="+c.value).join("; "),"x-forwarded-for":"198.51.100.10","x-forwarded-proto":"https","host":"setup.example"}
     const selected=await app.inject({method:"POST",url:"/api/v1/install/database",headers,payload:{driver:"sqlite"}})
     assert.equal(selected.statusCode,200)

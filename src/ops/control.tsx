@@ -5,7 +5,7 @@ import {tr} from "../i18n"
 import {useEffect,useRef,useState} from "react"
 import {ArrowRight,Search,ShieldCheck} from "lucide-react"
 import {get,messageFor,post,timestamp} from "../api"
-import {verdicts,type CheckResult,type CheckBrief} from "../verification"
+import {displayVerdicts as verdicts,type CheckResult,type CheckBrief} from "../verification"
 import {Rating,ScoreBreakdown,VerificationEligibility,originLabel,scoreText} from "../score"
 import {Block,Grid,EditActions,Flag,useOps,type RemotePage} from "./context"
 import {Button} from "../ui/button"
@@ -199,7 +199,7 @@ export function ReviewChecks(){
     }}}
     headers={[tr("服务商 / 分组"),tr("检测型号"),tr("验真得分"),tr("能力"),tr("来源"),tr("检测时间"),tr("操作")]} render={c=><tr key={c.id}>
       <td><b>{name(c)}</b><small>{data.services.find(s=>s.id===c.service)?.groups.find(g=>g.id===c.group)?.name}</small></td>
-      <td>{model(c)}{c.kind==="quick"&&<small>{tr("能力快测")}</small>}</td><td><Rating report={c}/></td><td>{scoreText(c.ability)}</td>
+      <td>{model(c)}</td><td><Rating report={c}/></td><td>{scoreText(c.ability)}</td>
       <td>{originLabel(c)}<small>{c.private?tr("私有"):c.published?tr("公开"):tr("已撤下")}</small></td>
       <td>{timestamp(c.testedAt)}</td><td><button onClick={()=>lookup(c.id)}>{tr("查看证据")}</button></td></tr>}/>}
  </Block>

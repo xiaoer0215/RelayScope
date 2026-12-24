@@ -336,6 +336,8 @@ test("旧站按导入映射永久跳转，canonical、结构化数据和多语�
    ["/site/34.html?tab=pricing",detail+"?section=groups"],
    ["/en/site/34.html?tab=history&group=g1","/en"+detail+"?group=g1&section=groups"],
    ["/site/directory-12?target=web",detail+"?target=web"],["/site/directory-12/old.example",detail],
+   ["/site/directory-12/old.example?section=identity&reportsPage=2",detail+"?section=identity&reportsPage=2"],
+   ["/site/directory-12?section=identity&reportsPage=-1",detail+"?section=identity"],
    ["/claim.php?id=34","/account/merchant?group=directory-12"],["/go.php?id=34",detail],
    ["/sites.php?sort=latest","/providers?order=newest"],["/sites.html","/providers"],["/submit.php","/submit"],
    ["/progress.php","/account/listings"],["/index.html?v=prev","/"]

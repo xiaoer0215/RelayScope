@@ -5,8 +5,8 @@ import {byId,defaults,families,models,orders,protocols,topics,type Query,type Pr
 
 import {activeLine,settings,mode} from "./config"
 import {isPageHidden} from "./page-visibility"
-import {verdicts,type Verdict} from "./verification"
-import {languages,pathParts,publicPath,providerPageName,siteRoute,rulePages,ruleRedirect,ruleSection,type RuleSection,reviewLocation,writeReviewLocation,type ReviewLocation,type Language} from "./public-paths"
+import {displayVerdicts as verdicts,type DisplayVerdict as Verdict} from "./verification"
+import {languages,pathParts,publicPath,providerPageName,siteRoute,rulePages,ruleRedirect,ruleSection,type RuleSection,supplierReportPage,reviewLocation,writeReviewLocation,type ReviewLocation,type Language} from "./public-paths"
 import {href,newTabProps,subtitle,tr} from "./i18n"
 import {boards,normalizeRankingPeriod,type Board} from "./ranking"
 import {pageSizes,type MetricOrder} from "./catalog"
@@ -21,7 +21,7 @@ const missingPath=typeof document!=="undefined"&&document.querySelector(".not-fo
 export const siteSections={performance:tr("运行概览"),groups:tr("分组与倍率"),identity:tr("模型验真"),checks:tr("检测记录"),access:tr("接入说明"),reviews:tr("用户评价")}
 export type SiteSection=keyof typeof siteSections
 export const reportSizes=[10,20,50,100]
-export type Route=Query&ReviewLocation&{page:Page,announcement?:string,reportSource:"personal"|"platform",verdict:Verdict|"all",toolCategory:ToolCategory|"",account:AccountSection,next:string,line:string,board:Board,excluded:boolean,check:string,tab:"run"|"pelican"|"reports"|"mine"|"manual"|"library",bank:""|"manual",site?:ReturnType<typeof byId>,model?:typeof models[number],group:string,groupPage:number,probe:string,num:number,size:number,metric:MetricOrder,reverse:boolean,guide:Protocol|"basics"|"ratio",section:SiteSection|RuleSection|"",period:Period,fixedPeriod:boolean,target:Target,health:Status|"",bucket:number,sample:number}
+export type Route=Query&ReviewLocation&{page:Page,announcement?:string,reportSource:"personal"|"platform",verdict:Verdict|"all",toolCategory:ToolCategory|"",account:AccountSection,next:string,line:string,board:Board,excluded:boolean,check:string,tab:"run"|"pelican"|"reports"|"mine"|"manual"|"library",bank:""|"manual",site?:ReturnType<typeof byId>,model?:typeof models[number],group:string,groupPage:number,reportsPage:number,probe:string,num:number,size:number,metric:MetricOrder,reverse:boolean,guide:Protocol|"basics"|"ratio",section:SiteSection|RuleSection|"",period:Period,fixedPeriod:boolean,target:Target,health:Status|"",bucket:number,sample:number}
 export const currentRoute=()=>location.hash.startsWith("#/")?location.hash.slice(2):pathParts(location.pathname).path+location.search
 export function pageUrl(to:string){
   const raw=to.replace(/^#?\//,"")
@@ -67,7 +67,8 @@ function readLocation():Route {
   const account=Object.hasOwn(accountSections,slug)?slug as AccountSection:"overview"
   const next=/^(?:account|site|submit|offers|verify)(?:[\/?][a-zA-Z0-9_.=&?/-]*)?$/.test(read("next"))?read("next"):"account"
   const toolCategory=page==="tools"&&Object.hasOwn(toolCategories,read("category"))?read("category") as ToolCategory:""
-  return {page,reportSource,verdict,toolCategory,account,next,line,board,tab,announcement:page==="announcements"?slug:undefined,bank:page==="verify"&&tab==="library"&&read("bank")==="manual"?"manual":"",check:page==="check"&&/^[a-z0-9_-]{1,70}$/.test(slug)?slug:"",excluded:read("excluded")==="1",site,model,guide,sample,num,size,metric,reverse:read("reverse")==="1",section,group:read("group"),groupPage:page==="site"&&/^[1-9]\d{0,4}$/.test(read("groupsPage"))?Number(read("groupsPage")):0,probe:models.find(m=>m.id===read("probe"))?.id??"",q:read("q").slice(0,70),topic:topics.includes(read("topic"))?read("topic"):"",period,health,target,bucket,
+  return {page,reportSource,verdict,toolCategory,account,next,line,board,tab,announcement:page==="announcements"?slug:undefined,bank:page==="verify"&&tab==="library"&&read("bank")==="manual"?"manual":"",check:page==="check"&&/^[a-z0-9_-]{1,70}$/.test(slug)?slug:"",excluded:read("excluded")==="1",site,model,guide,sample,num,size,metric,reverse:read("reverse")==="1",section,group:read("group"),groupPage:page==="site"&&/^[1-9]\d{0,4}$/.test(read("groupsPage"))?Number(read("groupsPage")):0,
+    reportsPage:page==="site"?supplierReportPage(params):1,probe:models.find(m=>m.id===read("probe"))?.id??"",q:read("q").slice(0,70),topic:topics.includes(read("topic"))?read("topic"):"",period,health,target,bucket,
     fixedPeriod,...reviewLocation(params,section==="reviews"),
     family,variant:models.find(m=>m.id===read("variant")&&m.brand===family)?.id??"",
     protocol:Object.hasOwn(protocols,read("protocol"))?read("protocol"):"",
@@ -93,6 +94,7 @@ export function urlFor(r:Route) {
   if(r.sample>=0)params.set("sample",String(r.sample))
   if(r.group)params.set("group",r.group)
   if(r.page==="site"&&r.groupPage>0)params.set("groupsPage",String(r.groupPage))
+  if(r.page==="site"&&r.reportsPage>1)params.set("reportsPage",String(r.reportsPage))
   if(r.section&&(r.page==="site"||r.page==="about"&&r.section==="heat"||ruleSection(r.page,r.section)))params.set("section",r.section)
   if(r.page==="site"&&r.section==="reviews")writeReviewLocation(params,r)
   if(r.probe)params.set("probe",r.probe)

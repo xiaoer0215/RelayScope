@@ -6,7 +6,7 @@ import {newestModels} from "../market-prices"
 import {modelReleaseDate} from "../model-releases"
 import {newTabProps,tr} from "../i18n"
 import {useEffect,useRef,useState} from "react"
-import {ArrowLeft,History,Plus,Trash2,Database,Pencil} from "lucide-react"
+import {ArrowLeft,History,Plus,Trash2,Database,Pencil,Fingerprint} from "lucide-react"
 import type {Model} from "../data"
 import type {RepositoryModel} from "../price-source"
 import {get,timestamp,messageFor} from "../api"
@@ -18,6 +18,7 @@ import {defaultChannel,sectionWeights,sectionNames,type ChannelPlan} from "../ch
 import type {Suite} from "../verification"
 import {Block,EditActions,Flag,Grid,useOps} from "./context"
 import {FingerprintLibrary,NumericSettings} from "./fingerprints"
+import {GptRules} from "./gpt-rules"
 import {DetectorSettings,numericFor} from "./detectors"
 import {channelMaximum,sampleExtras} from "../verification-plan"
 import {claudeBudget,claudeRules} from "../chanshui-claude"
@@ -258,6 +259,7 @@ export function ModelPlans(){
    navigate("new")
  }}/>
  if(repository)return <PriceRepository close={()=>navigate()}/>
+ if(route.view==="gpt-rules")return <GptRules/>
  if(pricing)return <div className="catalog-workspace @container/catalog min-w-0 price-editor"><PriceEditor key={route.hash} item={pricing.item} official={pricing.official} close={()=>navigate()}/></div>
  if(plan)return <SuiteEditor key={plan.model} active={plan} close={()=>select()}/>
  if(["edit","plan","price","official-price"].includes(route.view)&&!pricedModel)return <Block title={tr("未收录该型号")}><div className="ops-inline"><Button type="button" variant="outline" onClick={()=>navigate()}>{tr("返回列表")}</Button></div></Block>
@@ -340,7 +342,12 @@ export function ModelPlans(){
    return {model,suite,key,samples:counts.numeric}
  })
  return <div className="catalog-workspace @container/catalog min-w-0 catalog-models"><Block title={tr("型号与验真方案")} help={tr("每个具体型号单独管理检测器、规则版本、能力题库和行为基线。")}
-   action={<div className="bank-toolbar min-w-0"><Button type="button" variant="outline" onClick={()=>navigate("repository")}>{tr("在线报价与仓库")}</Button><Button type="button" variant="outline" onClick={()=>navigate("library")}><Database/>{tr("数值参考库")}</Button><Button type="button" onClick={()=>navigate("new")}><Plus/>{tr("新增型号")}</Button></div>}>
+   action={<div className="bank-toolbar min-w-0">
+     <Button type="button" variant="outline" onClick={()=>navigate("repository")}>{tr("在线报价与仓库")}</Button>
+     <Button type="button" variant="outline" onClick={()=>navigate("library")}><Database/>{tr("数值参考库")}</Button>
+     <Button type="button" variant="outline" onClick={()=>navigate("gpt-rules")}><Fingerprint/>{tr("GPT 指纹规则")}</Button>
+     <Button type="button" className="col-span-1!" onClick={()=>navigate("new")}><Plus/>{tr("新增型号")}</Button>
+   </div>}>
   <div className="model-plan-list">
   <Grid items={newestModels(rows.filter(row=>!mapping||mapping===row.key),row=>row.model)}
    filters={<><NativeSelect aria-label={tr("厂商")} value={brand} onChange={event=>setBrand(event.target.value)}>

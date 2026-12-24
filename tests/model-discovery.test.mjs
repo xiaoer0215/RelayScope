@@ -28,7 +28,8 @@ function stubCatalog(t,token,pages){
       const body=pages[options.path]
       assert.ok(body,"unexpected model-list path "+options.path)
       const response=new EventEmitter()
-      response.statusCode=200
+      if(body instanceof Error){queueMicrotask(()=>request.emit("error",body));return}
+      response.statusCode=body.httpStatus??200
       response.destroy=()=>{}
       response.resume=()=>{}
       queueMicrotask(()=>{
@@ -111,8 +112,27 @@ test("令牌模型按原协议读取，支持游标、网关字符串列表和�
   assert.deepEqual((await list("vendor","responses")).models,["custom/a","custom/b"])
   assert.deepEqual((await list("empty","openai")).models,[])
   const problem=await list("bad","openai",502)
+  assert.equal(problem.upstreamStatus,200)
   assert.equal(JSON.stringify(problem).includes(token),false)
   assert.deepEqual(calls,["/relay/v1/models","/relay/v1/models?after_id=claude-new","/vendor/v1/models","/empty/v1/models","/bad/v1/models"])
+})
+
+test("读取型号只公开上游状态码，不混淆本站错误或回显上游正文",async t=>{
+  const {app}=await instance(t,"live","catalog_status")
+  const {request}=await browser(app)
+  const token=random()
+  const statuses=[401,403,404,429,503]
+  const pages=Object.fromEntries(statuses.map(httpStatus=>["/"+httpStatus+"/v1/models",{httpStatus,error:{message:token}}]))
+  pages["/network/v1/models"]=new Error("connection closed")
+  stubCatalog(t,token,pages)
+  for(const status of [...statuses,null]){
+    const problem=await request("verification/models",{address:"https://api.vendor.example/"+(status??"network"),protocol:"openai",token},502)
+    assert.equal(problem.upstreamStatus,status)
+    assert.deepEqual(Object.keys(problem).sort(),["error","upstreamStatus"])
+    assert.equal(JSON.stringify(problem).includes(token),false)
+  }
+  const local=await request("verification/models",{address:"https://127.0.0.1/v1",protocol:"openai",token},400)
+  assert.equal(Object.hasOwn(local,"upstreamStatus"),false)
 })
 
 test("型号读取只接受公开 HTTPS 域名并限制到支持的字段",async t=>{

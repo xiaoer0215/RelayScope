@@ -10,6 +10,7 @@ import {openDatabase} from "../server/database.ts"
 import {installationFile} from "../server/install-config.ts"
 import {openRateStore} from "../server/rate-store.ts"
 import {browser} from "./support.mjs"
+import {setupBrowser} from "./install-browser.mjs"
 
 const enabled=process.env.RS_INSTALL_MANAGED_TEST==="1"
 const random=()=>randomBytes(32).toString("hex")
@@ -51,25 +52,30 @@ test("managed MySQL installation checks read/write access, creates one owner and
   const connection=await openDatabase(env)
   assert.deepEqual(await connection.rows("SHOW TABLES"),[],"The integration database must be new and empty")
   await connection.close()
-  const app=await createRuntime({env,worker:false,staticFiles:false})
+  const origin="https://setup.example",ip="198.51.100.8"
+  const app=await createRuntime({env:{...env,HOST:"0.0.0.0",PUBLIC_ORIGIN:origin,TRUST_PROXY:"1",SETUP_ADMIN_IP:ip},worker:false,staticFiles:false})
   const owner={login:"QaManagedRoot",password:random(),mode:"live"}
   try{
-    const {url,state,post}=await session(app)
+    const url=await app.listen({host:"127.0.0.1",port:0})
+    const {client,cookies,calls}=setupBrowser(url,{origin,forwarded:{"x-forwarded-host":"setup.example","x-forwarded-proto":"https","x-forwarded-for":ip}})
+    let state=await client.status()
     assert.equal(state.driver,"mysql")
     assert.deepEqual(state.available,["sqlite","mysql"])
     assert.equal(state.redis,true)
     assert.equal(state.needsCode,undefined)
-    const checked=await post("database",{driver:"mysql"})
-    assert.equal(checked.status,200)
-    const {ticket,driver,redis}=await checked.json()
+    assert.equal(state.requiresHttps,true)
+    cookies.clear()
+    const {ticket,driver,redis}=await client.check(state,"mysql",next=>{state=next})
+    assert.deepEqual(calls,[["install",200],["database",403],["install",200],["database",200]])
     assert.equal(driver,"mysql")
     assert.equal(redis,true)
     assert.match(ticket,/^[a-f0-9]{48}$/)
     const checkedDb=await openDatabase(env)
     assert.deepEqual(await checkedDb.rows("SHOW TABLES"),[],"The connection check must not create the application schema")
     await checkedDb.close()
-    const completed=await post("finish",{...owner,ticket})
-    assert.equal(completed.status,200,JSON.stringify(await completed.json()))
+    assert.deepEqual(await client.finish(state,{...owner,ticket}),{ok:true})
+    assert.equal(cookies.size,0)
+    assert.deepEqual(calls.at(-1),["finish",200])
     assert.equal((await fetch(url+"/api/v1/install")).status,404)
     assert.equal((await fetch(url+"/api/v1/catalog")).status,200)
     assert.deepEqual(JSON.parse(readFileSync(installationFile(env),"utf8")),{driver:"mysql",mode:"live"})

@@ -6,7 +6,8 @@ import type {ServiceRecord} from "../src/contracts.ts"
 import {defaultBranding} from "../src/config.ts"
 import {isPageHidden} from "../src/page-visibility.ts"
 import {reportDisclaimer,reportIdentity,reportTitle} from "../src/report-provider.ts"
-import {verdicts,type Verdict} from "../src/verification.ts"
+import {displayVerdicts as verdicts,type DisplayVerdict as Verdict} from "../src/verification.ts"
+import {outcomeSql} from "./report-outcomes.ts"
 import {tools,toolsDescription} from "../src/tool-catalog.ts"
 import {defaultLanguage,languages,pathParts,privatePages,publicPages,publicPath,providerPageName,redirectParams,ruleRedirect,siteRoute,type Language} from "../src/public-paths.ts"
 import {rate} from "./auth.ts"
@@ -43,14 +44,14 @@ function reportSource(tx:Executor,line:string,id?:string){
     ?alias+".run_id REGEXP '^[a-z0-9_-]{1,70}$'"
     :"length("+alias+".run_id) BETWEEN 1 AND 70 AND "+alias+".run_id NOT GLOB '*[^a-z0-9_-]*'")
   const personal="SELECT p.run_id AS id,p.tested_at AS testedAt"+
-    (id?",s.service_id AS service,p.model_id AS model,"+field("p.brief","verdict")+" AS verdict,"+field("p.brief","providerName")+" AS providerName,"+field("p.brief","domain")+" AS domain":"")+
+    (id?",s.service_id AS service,p.model_id AS model,"+outcomeSql(tx,"personal","p")+" AS verdict,"+field("p.brief","providerName")+" AS providerName,"+field("p.brief","domain")+" AS domain":"")+
     " FROM private_runs p JOIN run_visibility v ON v.run_id=p.run_id"+
     " LEFT JOIN services s ON s.service_id=v.service_id AND s.active=1 AND s.domain=v.bound_domain"+
     " WHERE v.is_shared=1 AND (v.expires_at=0 OR v.expires_at>?)"+
     " AND (v.service_id IS NULL OR (s.service_id IS NOT NULL AND "+enabledSite+"))"+
     " AND COALESCE("+field("p.brief","origin")+",'user')='user' AND "+filter("p")
   const platform="SELECT c.run_id AS id,c.tested_at AS testedAt"+
-    (id?",c.service_id AS service,c.model_id AS model,r.verdict,NULL AS providerName,NULL AS domain":"")+
+    (id?",c.service_id AS service,c.model_id AS model,"+outcomeSql(tx,"platform","c")+" AS verdict,NULL AS providerName,NULL AS domain":"")+
     " FROM model_checks c JOIN report_scores r ON r.run_id=c.run_id"+
     " JOIN services s ON s.service_id=c.service_id AND s.active=1"+
     " JOIN service_groups g ON g.service_id=c.service_id AND g.group_id=c.group_id"+

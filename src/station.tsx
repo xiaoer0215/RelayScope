@@ -2,7 +2,7 @@ import {BrandPrices,PriceDifference} from "./brand-prices"
 import {CommerceSummary,GroupQuote} from "./commerce-ui"
 import {SitePricing,PriceControls} from "./price-view"
 import {PelicanGallery} from "./pelicans"
-import {SharedReports} from "./verify"
+import {IdentityPanel,SharedReports} from "./verify"
 import {paginate,pageSteps} from "./catalog"
 import {ServiceNotices} from "./service-notices"
 import {tr} from "./i18n"
@@ -19,7 +19,6 @@ import {DishonestMark,Heat,Official,StarsSummary,ProviderBadge} from "./communit
 import {stampLabel} from "./api"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
-import {IdentityPanel} from "./verify"
 import {address,apiRoot,groupModel,planCount,publishedGroup,publishedGroups,protocols,ratioText,requestPath,type Group,type Model,type Provider} from "./data"
 import {newestModels,planModels} from "./market-prices"
 import {defaultPeriod,overviewFor,percent,periods,snapshot,type Target} from "./health"
@@ -60,6 +59,7 @@ function SectionLinks({p,jump}:{p:Provider,jump:Jump}){
       <button className="return-identity" onClick={()=>window.scrollTo(0,0)}><SiteMark p={p} size={24}/><bdi>{p.name}</bdi><ArrowUp size={13}/></button>
       {(Object.entries(siteSections) as [SiteSection,string][]).map(([key,title])=>{
         if(key==="groups"&&!planCount(p))return null
+        if(key==="identity"&&isPageHidden("verify",settings.branding.hiddenPages))return null
         const Icon=sectionIcons[key]
         return <button className="station-tab" key={key} onClick={()=>jump(key)} aria-current={key===current?"location":undefined}>
           <Icon className="station-tab-icon" aria-hidden="true" size={16}/>{title}{key==="groups"&&<small>{planCount(p)}</small>}
@@ -278,12 +278,12 @@ export function Station({p}:{p:Provider}){
     <div className="wrap station-content">
       {details?<><Performance p={p} api={api} web={web} open={inspect}/>
       <Plans {...details} choose={choose}/>
-      <IdentityPanel {...details}/>
+      <IdentityPanel p={p}/>
       <Evidence p={p} g={measured} model={measuredModel!} h={r.target==="web"?web:r.group||r.probe?selectedApi:api}/>
       <Access {...details} choose={choose}/></>:<ListingContent p={p} web={web}/>}
       <PelicanGallery key={"pelican-"+p.id} service={p.id}/>
       {showOffers&&<OfferList service={p.id} onAvailable={setOffers}/>}
-      <SharedReports key={"shared-"+p.id} service={p.id}/>
+      {!isPageHidden("verify",settings.branding.hiddenPages)&&<SharedReports key={"shared-"+p.id} service={p.id}/>}
       <ServiceReviews key={p.id} p={p}/>
       <RelatedProviders p={p} model={model}/>
       <div className="station-end">

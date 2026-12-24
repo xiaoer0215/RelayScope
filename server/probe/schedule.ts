@@ -2,6 +2,7 @@ import type {FastifyInstance} from "fastify"
 import {z} from "zod"
 import type {Database,Executor} from "../database.ts"
 import type {ProbePolicy} from "../../src/contracts.ts"
+import type {ScheduledPreset} from "../../src/verification-plan.ts"
 import {operator,rate} from "../auth.ts"
 import {recordChange} from "../repository.ts"
 import {AppError} from "../validation.ts"
@@ -19,8 +20,8 @@ export function nextTick(first:number,now:number,hours:number){
   const step=hours*3600000
   return first+(Math.floor((now-first)/step)+1)*step
 }
-export async function addSchedule(tx:Executor,id:string,source:"merchant"|"supplier"|"operator",repeatSuite:boolean,website?:string){
-  await tx.run("INSERT INTO probe_schedule(grant_id,source_name,repeat_suite,has_website) VALUES(?,?,?,?)",[id,source,+repeatSuite,website?1:0])
+export async function addSchedule(tx:Executor,id:string,source:"merchant"|"supplier"|"operator",repeatSuite:boolean,website?:string,preset:ScheduledPreset="model"){
+  await tx.run("INSERT INTO probe_schedule(grant_id,source_name,repeat_suite,has_website,preset_name) VALUES(?,?,?,?,?)",[id,source,+repeatSuite,website?1:0,preset])
 }
 export function registerSchedule(app:FastifyInstance,db:Database){
   app.post("/api/v1/ops/probe-policy",{onRequest:app.csrfProtection,config:rate(10)},async req=>{

@@ -42,3 +42,29 @@ test("默认监测来源仅网站管理员可改，保存后刷新目录缓存�
   await owner("ops/branding",{...legacyEdit,defaultTarget:"api"})
   assert.equal((await visitor("catalog")).settings.branding.defaultTarget,"api")
 })
+
+test("页脚说明可跨语言原样保存，旧客户端更新不清空，清空后恢复默认",async t=>{
+  const {app,db}=await instance(t,"live","footer_note")
+  const {footerNote:_,...legacy}=initialConfig.branding
+  await db.run("UPDATE app_config SET settings=? WHERE config_id=1",[JSON.stringify({...initialConfig,branding:legacy})])
+  const ops=await admin(app)
+  const before=await app.inject("/api/v1/catalog")
+  assert.equal(before.json().settings.branding.footerNote,"")
+  for(const footerNote of [null,42,"<b>footer</b>","x".repeat(161),"上\u0000下"]){
+    await ops("ops/branding",{...legacy,footerNote},400)
+  }
+  const note="状态 · 狀態 · 𠮷野家 & API\nSecond line"
+  const saved=await ops("ops/branding",{...legacy,footerNote:" "+note.replace("\n","\r\n")+" "})
+  assert.equal(saved.footerNote,note)
+  const updated=await app.inject({url:"/api/v1/catalog",headers:{"if-none-match":before.headers.etag}})
+  assert.equal(updated.statusCode,200)
+  assert.equal(updated.json().settings.branding.footerNote,note)
+  const other=await ops("ops/branding",{...legacy,revision:saved.revision,defaultTarget:"web"})
+  assert.equal(other.footerNote,note)
+  await ops("ops/branding",{...saved,footerNote:""},409)
+  assert.equal((await ops("ops/dashboard")).settings.branding.footerNote,note)
+  const reset=await ops("ops/branding",{...other,footerNote:"  \n "})
+  assert.equal(reset.footerNote,"")
+  assert.equal((await app.inject("/api/v1/catalog")).json().settings.branding.footerNote,"")
+  assert.equal(reset.defaultTarget,"web")
+})

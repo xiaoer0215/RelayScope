@@ -7,6 +7,7 @@ import {timestamp} from "./api"
 import {activeLine} from "./config"
 import {formatCount,models,protocols,ratioText,type Protocol,type Provider} from "./data"
 import type {GrantInfo} from "./contracts"
+import {GrantPlanEditor,GrantPlanField,grantPlanLabel,useGrantPlan} from "./grant-plan"
 import {useResource} from "./verify"
 import {grantAdvice,grantSummary,monitorPoint} from "./grant-summary"
 import {MemberBlock,ProbeAdvice,useMemberAction} from "./member-forms"
@@ -25,21 +26,22 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
   const [modelId,select]=useState("")
   const {busy,send}=useMemberAction()
   const plan=plans.find(p=>p.id===planId)??plans[0]
-  if(!plan)return <OwnerEmpty>{tr("站点的接口协议和可用分组确认后即可授权探测。")}</OwnerEmpty>
-  const {model,group}=plan.entries.find(entry=>entry.model.id===modelId)??plan.entries[0]
-  const exists=grants.some(row=>row.group===group.id&&row.model===model.id&&row.line===activeLine&&!row.revokedAt)
+  const entry=plan?.entries.find(entry=>entry.model.id===modelId)??plan?.entries[0]
+  const exists=entry&&grants.find(row=>row.group===entry.group.id&&row.model===entry.model.id&&row.line===activeLine&&!row.revokedAt)
+  const selection=useGrantPlan("account",entry&&!exists?{service:provider.id,group:entry.group.id,model:entry.model.id,line:activeLine}:undefined,"connect")
+  if(!entry)return <OwnerEmpty>{tr("站点的接口协议和可用分组确认后即可授权探测。")}</OwnerEmpty>
+  const {model,group}=entry
   return <form className="member-form probe-new" autoComplete="off" onSubmit={async e=>{
     e.preventDefault()
-    if(busy||exists)return
+    if(busy||exists||!selection.ready)return
     const form=e.currentTarget
     const token=form.elements.namedItem("token") as HTMLInputElement
     const tokenValue=token.value.trim()
     const fields=new FormData(form)
     token.value=""
     fields.delete("token")
-    const suiteEnabled=fields.has("suite")
     const saved=await send("account/grants",{service:provider.id,group:group.id,model:model.id,line:activeLine,destination:provider.access,
-      website:fields.has("website")?provider.domain:undefined,token:tokenValue,suiteEnabled,repeatSuite:suiteEnabled,confirmed:fields.has("confirm")},tr("授权已保存"),false)
+      website:fields.has("website")?provider.domain:undefined,token:tokenValue,...selection.scope,repeatSuite:selection.scope.suiteEnabled,confirmed:fields.has("confirm")},tr("授权已保存"),false)
     if(saved)close(true)
   }}>
     <p className="owner-probe-note">{tr("指定一个分组与型号。按平台全局频率采样，最多每小时一次，可另行允许自动验真，实际调用可能消耗站点余额。")}</p>
@@ -52,19 +54,19 @@ function NewGrant({provider,plans,website,grants,close}:{provider:Provider,plans
       </NativeSelect></label>
     </div>
     <div className="probe-destination"><span>{tr("授权目标")}</span><code dir="ltr">{provider.access}</code><bdi>{tr(protocols[group.protocol].title)}</bdi><bdi>{monitorPoint(activeLine)}</bdi></div>
-    {exists?<p role="status">{tr("此型号已授权，可在下方记录中更换令牌。")}</p>:<fieldset key={[provider.access,group.id,model.id,activeLine].join("/")} disabled={busy}>
+    {exists?<p role="status">{tr("已授权")} · {grantPlanLabel(exists)}</p>:<fieldset key={[provider.access,group.id,model.id,activeLine].join("/")} disabled={busy}>
       <details className="probe-guidance"><summary>{tr("授权须知")}</summary><ProbeAdvice/></details>
       <label>{tr("专用探测令牌")}<Input name="token" type="password" dir="ltr" required maxLength={4096} autoComplete="new-password"/></label>
       {website&&<label className="member-check"><input type="checkbox" name="website"/><span>{tr("允许采样时访问官网 https://")}<bdi>{provider.domain}</bdi>{tr("/，不携带令牌")}</span></label>}
-      <label className="member-check"><input type="checkbox" name="suite"/>{tr("同时允许每次采样时执行该型号的验真方案，每次最多 63 个请求")}</label>
-      <label className="member-check"><input type="checkbox" name="confirm" required/>{tr("我有权授权此站，明确同意托管专用令牌并公开探测结果，知晓可随时撤销。")}</label>
+      <GrantPlanField state={selection}/>
+      <label className="member-check" key={selection.value}><input type="checkbox" name="confirm" required disabled={!selection.ready}/>{tr("我有权授权此站，明确同意托管专用令牌并公开探测结果，知晓可随时撤销。")}</label>
     </fieldset>}
     <footer><Button type="button" variant="outline" disabled={busy} onClick={()=>close()}>{tr("取消")}</Button>
-      {!exists&&<Button type="submit" disabled={busy}><ShieldCheck/>{tr("确认授权")}</Button>}</footer>
+      {!exists&&<Button type="submit" disabled={busy||!selection.ready}><ShieldCheck/>{tr("确认授权")}</Button>}</footer>
   </form>
 }
 
-function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
+function GrantRecord({row,group,refresh}:{row:Grant,group:string,refresh:()=>void}){
   const {busy,send}=useMemberAction()
   const confirmAction=useConfirm()
   const [editing,edit]=useState(false)
@@ -74,7 +76,8 @@ function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
   return <article className="probe-record" data-active={active}>
     <div className="probe-record-line">
       <div className="probe-record-model"><strong><bdi>{model?.name??row.alias}</bdi></strong>
-        <small><bdi>{tr(protocols[row.protocol]?.title??row.protocol)}</bdi> · {monitorPoint(row.line)}</small></div>
+        <small><bdi>{tr(protocols[row.protocol]?.title??row.protocol)}</bdi> · {monitorPoint(row.line)}</small>
+        <small>{grantPlanLabel(row)}</small></div>
       <div className="probe-record-summary">
         <span data-state={!active?"off":row.summary.startsWith("API 异常")?"failed":"active"}>
           {row.revokedAt?tr("已撤销"):grantSummary(row.summary)}
@@ -82,6 +85,11 @@ function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
         <small>{row.revokedAt?timestamp(row.revokedAt):row.nextRun?tr("下次 ")+timestamp(row.nextRun):tr("首次探测待执行")}</small>
       </div>
       {active&&<div className="probe-record-actions">
+        <GrantPlanEditor row={row} area="account" title={[row.baseUrl,group,model?.name??row.alias].join(" · ")} busy={busy||editing} save={async input=>{
+          const saved=await send("account/grants/preset",input,tr("探测方案已更新"),false)
+          if(saved)refresh()
+          return saved
+        }}/>
         <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy} onClick={()=>edit(!editing)}><KeyRound/>{tr("更换令牌")}</Button>
         <Button type="button" size="sm" variant="ghost" className="probe-revoke" disabled={busy} onClick={async()=>{
           if(await confirmAction(tr("立即停止探测并清除托管内容？"))&&await send("account/revoke-grant",{id:row.id},tr("授权已撤销"),false))refresh()
@@ -89,7 +97,7 @@ function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
       </div>}
     </div>
     {advice&&<p className="probe-advice">{advice}</p>}
-    {editing&&active&&<form className="member-form probe-rotate" autoComplete="off" onSubmit={async e=>{
+    {editing&&active&&<form key={row.tokenRevision} className="member-form probe-rotate" autoComplete="off" onSubmit={async e=>{
       e.preventDefault()
       const form=e.currentTarget
       const field=form.elements.namedItem("token") as HTMLInputElement
@@ -106,7 +114,7 @@ function GrantRecord({row,refresh}:{row:Grant,refresh:()=>void}){
         <Button type="submit" disabled={busy}>{tr("更换令牌")}</Button></footer>
     </form>}
     <details className="probe-record-detail">
-      <summary>{tr("授权范围")} · API{row.website?tr(" + 官网"):""}{row.suiteEnabled?tr(" + 验真"):""}<ChevronDown size={13}/></summary>
+      <summary>{tr("授权范围")} · API{row.website?tr(" + 官网"):""}{row.suiteEnabled?" · "+tr("自动验真"):""}<ChevronDown size={13}/></summary>
       <div><bdi>{row.baseUrl}</bdi>{row.website&&<bdi>{row.website}</bdi>}
         <span>{tr("授权时间")} <time>{timestamp(row.consentedAt??row.createdAt)}</time> UTC+8</span>
         {row.lastRun&&<span>{tr("上次")} <time>{timestamp(row.lastRun)}</time> UTC+8</span>}
@@ -155,7 +163,7 @@ function GrantHistory({rows,options,refresh}:{rows:Grant[],options:GroupOptions,
     {!sections.size&&<OwnerEmpty action={keyword&&<Button type="button" size="sm" variant="outline" onClick={()=>navigate({q:""})}>{tr("清空筛选")}</Button>}>{keyword?tr("没有匹配的分组或模型"):tr("暂无授权记录")}</OwnerEmpty>}
     {[...sections].map(([id,group])=><section key={id} className="probe-section">
       <h3><Layers3 size={15}/><bdi>{group.name}</bdi>{group.hidden&&<small>{tr("已隐藏")}</small>}</h3>
-      {group.grants.map(row=><GrantRecord key={row.id+"-"+row.tokenRevision} row={row} refresh={refresh}/>)}
+      {group.grants.map(row=><GrantRecord key={row.id} row={row} group={group.name} refresh={refresh}/>)}
     </section>)}
     {pager}
   </MemberBlock>

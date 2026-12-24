@@ -1,5 +1,5 @@
 import {useCallback,useLayoutEffect,useRef,useState} from "react"
-import {accountChanges,messageFor,post} from "./api"
+import {accountChanges,messageFor,post,RequestError} from "./api"
 import {baseAddress,inferProtocol} from "./endpoint"
 import {selectTokenModel} from "./verification-plan"
 import {tr} from "./i18n"
@@ -22,6 +22,8 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
   const timer=useRef<number|undefined>(undefined)
   const request=useRef<AbortController|null>(null)
   const [list,setList]=useState(empty)
+  // A dismissed diagnostic must not reopen when a draft is restored or the model ID changes.
+  const [failure,showFailure]=useState<{status:number|null}>()
   const [revision,setRevision]=useState(0)
   const stop=useCallback(()=>{
     window.clearTimeout(timer.current)
@@ -30,6 +32,7 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
   },[])
   const reset=useCallback(()=>{
     stop()
+    showFailure(undefined)
     setList(empty)
     setRevision(n=>n+1)
   },[stop])
@@ -78,6 +81,7 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
 
   function read(address:string,protocol:Protocol,delay=0){
     stop()
+    showFailure(undefined)
     setRevision(n=>n+1)
     if(!baseAddress(address,protocol)||!password.current?.value.trim()){
       setList(empty)
@@ -101,7 +105,19 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
           setList({...empty,status:"manual",alias:preferred,notice:tr("接口返回的型号列表为空。你仍可以手动填写模型 ID。")})
         }
       }catch(error){
-        if(!controller.signal.aborted)setList({...empty,status:"manual",alias:preferred,notice:messageFor(error)})
+        if(controller.signal.aborted)return
+        let notice=messageFor(error)
+        if(error instanceof RequestError&&error.upstreamStatus!==undefined){
+          const status=error.upstreamStatus
+          showFailure({status})
+          if(status===401)notice=tr("认证失败，请检查 API Key 是否正确或已过期。")
+          else if(status===403)notice=tr("上游拒绝访问，请核对令牌权限和 IP 限制。")
+          else if(status===404||status===405)notice=tr("请核对 API 地址，并确认上游支持读取模型列表。")
+          else if(status===429)notice=tr("请求被限流，请稍后重试。")
+          else if(status&&status>=500)notice=tr("上游服务暂时不可用，请稍后重试。")
+          else if(status&&status>=300)notice=tr("无法获取型号，请检查接口地址和令牌是否填写正确。")
+        }
+        setList({...empty,status:"manual",alias:preferred,notice})
       }finally{
         if(request.current===controller)request.current=null
       }
@@ -114,6 +130,6 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
       ?current.ids.length?{...current,status:"ready",alias:selectTokenModel(current.ids,current.alias.trim()||initialAlias),notice:""}:empty
       :{...current,status:"manual",alias:current.alias||initialAlias,notice:""})
   }
-  return {...list,revision,password,read,reset,clear,toggle,
+  return {...list,revision,password,read,reset,clear,toggle,failure,dismissFailure:()=>showFailure(undefined),
     choose:(alias:string)=>setList(current=>({...current,alias}))}
 }

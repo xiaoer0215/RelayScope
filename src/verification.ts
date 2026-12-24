@@ -1,18 +1,21 @@
+import type {GptWaiver} from "./gpt-fingerprint.ts"
 import type {ToolEvidence,CallUsage,PrefixReading,UsageSummary,DrawingResult} from "./usage.ts"
 import type {Model,Protocol} from "./data.ts"
 import {chanshuiRules} from "./chanshui-family.ts"
 import type {ProtocolDecision} from "./endpoint.ts"
 import type {TaskProfile} from "./task-profiles.ts"
 import {detectorsFor,type DetectorDefinition,type DetectorResult,type NumericPlan} from "./detection.ts"
-import {sectionNames,type ChannelPlan,type FeatureEvidence,type VisionEvidence,scoreChannelParts,fingerprintDecision,type ScorePart,type InjectionMeasurement,type ChannelCheck} from "./chanshui-score.ts"
+import {sectionNames,type ChannelPlan,type FeatureEvidence,type VisionEvidence,scoreChannelParts,applyTargetWeight,fingerprintDecision,type ScorePart,type InjectionMeasurement,type ChannelCheck} from "./chanshui-score.ts"
 import type {NumericEvidence,TokenizerEvidence} from "./fingerprint-types.ts"
 export {defaultDetectors,detectorsFor,detectorEnabled} from "./detection.ts"
 export type {DetectorCategory,DetectorDefinition,DetectorResult,DetectorStatus,DetectorId,NumericPlan,TokenUsage} from "./detection.ts"
-export const version="RS-ID 3.5 · Chanshui "+chanshuiRules.slice(0,8)
+export const version="RS-ID 3.6 · Chanshui "+chanshuiRules.slice(0,8)
 export type Scenario="aligned"|"mixed"|"mismatch"|"sparse"
 export const scenarios:Record<Scenario,string>={aligned:"特征接近",mixed:"局部偏差",mismatch:"标识冲突",sparse:"证据不足"}
 export const verdicts={consistent:"与目标型号吻合",review:"需要复核",conflict:"疑似模型替换",insufficient:"证据不足"} as const
 export type Verdict=keyof typeof verdicts
+export const displayVerdicts={...verdicts,questionable:"型号存疑",quick:"能力快测"} as const
+export type DisplayVerdict=keyof typeof displayVerdicts
 export type Policy={identifier:number,protocol:number,stream:number,ability:number,behavior:number,repeat:number,numeric?:number}
 export const defaultPolicy:Policy={identifier:10,protocol:15,stream:10,ability:15,behavior:35,repeat:15}
 export type BenchmarkTask={prompt:string,expected:string,label?:string}
@@ -40,6 +43,7 @@ export type Evidence={
   reference:string[],control:string[],trials:string[][]
 }
 export type CheckBrief={
+  outcome?:DisplayVerdict,gptWaiver?:GptWaiver,
   id:string,service:string,group:string,model:string,line:string,testedAt:number,
   providerName?:string,domain?:string,modelAlias?:string,permanent?:boolean,
   scoreKind?:"channel"|"ability"|"check",
@@ -49,7 +53,7 @@ export type CheckBrief={
 export type Certificate={number:string,issuedAt:number,signature:string,origin?:string,verified?:boolean}
 export type CheckResult=CheckBrief&{evidence:Evidence,details:Assessment,certificate?:Certificate}
 export type Finding={key?:string,known?:boolean,rawPoints?:number,rawMax?:number,weight?:number,name:string,points:number,max:number,note:string}
-export type Assessment={abilityOnly?:boolean,score:number|null,verdict:Verdict,items:Finding[],skippedSections?:string[],reason:string,compared:number,expected?:number,comparisonReady?:boolean,similarity:number,control:number,consistency:number,version:string,originalVersion?:string,candidates:CandidateMatch[],evidenceCoverage:number,confidence?:number,method?:"chanshui"|"numeric"|"comparison"|"combined",limitation:string,provisional?:{version:"RS-ID 2.1",earned:number,possible:number,cap:number}}
+export type Assessment={gptWaiver?:GptWaiver,abilityOnly?:boolean,score:number|null,verdict:Verdict,items:Finding[],skippedSections?:string[],reason:string,compared:number,expected?:number,comparisonReady?:boolean,similarity:number,control:number,consistency:number,version:string,originalVersion?:string,candidates:CandidateMatch[],evidenceCoverage:number,confidence?:number,method?:"chanshui"|"numeric"|"comparison"|"combined",limitation:string,provisional?:{version:"RS-ID 2.1",earned:number,possible:number,cap:number}}
 
 function acceptance(results:boolean[]){
   return results.length?results.filter(Boolean).length/results.length:0
@@ -179,6 +183,7 @@ function assessChanshui(e:Evidence):Assessment{
       part.known=true
     }
   }
+  applyTargetWeight(parts,n)
   const {score,items,skippedSections,evidenceCoverage}=scoreChannelParts(parts)
   let verdict:Verdict="insufficient"
   let reason=quick?"本次只评估协议和客观任务，未执行身份对照。":n?.reason??"该型号没有可用的对照基线，暂不评定模型身份。"
@@ -196,7 +201,7 @@ function assessChanshui(e:Evidence):Assessment{
       // Match the upstream fingerprint verdict independently of channel checks.
       // Returned labels, protocol adapters and cache usage are separate evidence.
       verdict="consistent"
-      if(items.some(item=>item.points<item.max))reason="型号指纹吻合，部分渠道检查未通过。"
+      if(items.some(item=>item.key!=="fingerprint"&&item.points<item.max))reason="型号指纹吻合，部分渠道检查未通过。"
     }
   }
   return {compared,expected,similarity,control,consistency,comparisonReady,abilityOnly,version:e.profile?version+" / "+e.profile.label+" v"+e.profile.number:version,method:"chanshui",score,items,skippedSections,reason,verdict,

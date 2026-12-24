@@ -77,23 +77,27 @@ export async function createRuntime(options:{env?:NodeJS.ProcessEnv,worker?:bool
   const app=Fastify({logger:false,bodyLimit:8192,requestTimeout:20000,
     trustProxy:env.TRUST_PROXY==="1"?(_address:string,hop:number)=>hop===0:false,
     serverFactory:(handler,opts)=>createServer(opts,(req,res)=>live?live.routing(req,res):handler(req,res))})
-  security(app,env)
+  security(app,env,"installer")
   await app.register(limiter,{max:100,timeWindow:"1 minute"})
+  // Browser cookies share a host across ports. Scope setup to this deployment so
+  // checking a second local instance cannot replace the first one's session.
+  const cookieKey="rs_install_"+digest(JSON.stringify([env.PUBLIC_ORIGIN??env.PORT,installationFile(env)])).slice(0,16)
+  const cookieOpts={httpOnly:true,secure:policy.secure,sameSite:"strict",path:"/api/v1/install"} as const
   await app.register(cookie,{secret:policy.sessionSecret||freshId()})
-  await app.register(csrf,{cookieKey:"rs_install",cookieOpts:{signed:true,httpOnly:true,secure:policy.secure,sameSite:"strict",path:"/api/v1/install"}})
+  await app.register(csrf,{cookieKey,cookieOpts:{...cookieOpts,signed:true}})
   app.addHook("onClose",async()=>{verified.clear();await live?.close()})
   app.addHook("onRequest",async(req,reply)=>{
     reply.header("X-Robots-Tag","noindex, nofollow")
     if(req.routeOptions.url?.startsWith("/api/v1/install"))policy.authorize(req)
   })
   app.get("/healthz",async()=>({ok:true,setupRequired:true}))
-  app.get("/api/v1/install",async(_,reply)=>({driver,available:env.DB_CLIENT==="mysql"?["sqlite","mysql"]:["sqlite"],redis:driver==="mysql"&&!!(env.REDIS_SOCKET||env.REDIS_URL),defaultMode,csrf:reply.generateCsrf()}))
+  app.get("/api/v1/install",async(_,reply)=>({driver,available:env.DB_CLIENT==="mysql"?["sqlite","mysql"]:["sqlite"],redis:driver==="mysql"&&!!(env.REDIS_SOCKET||env.REDIS_URL),defaultMode,requiresHttps:policy.secure,csrf:reply.generateCsrf()}))
   app.post("/api/v1/install/database",{config:rate(8,300000),onRequest:app.csrfProtection},async req=>{
     const {driver:choiceDriver}=selection.parse(req.body)
     if(live||busy)throw new AppError(409,"安装已开始，请刷新页面")
     busy=true
     try{
-      const session=digest(req.cookies.rs_install!)
+      const session=digest(req.cookies[cookieKey]!)
       verified.delete(session)
       for(const [key,value] of verified)if(value.expires<=Date.now())verified.delete(key)
       if(choiceDriver==="mysql"&&env.DB_CLIENT!=="mysql")throw new AppError(400,"当前部署未配置 MySQL，请先完成数据库服务部署。")
@@ -112,9 +116,9 @@ export async function createRuntime(options:{env?:NodeJS.ProcessEnv,worker?:bool
   app.post("/api/v1/install/finish",{config:rate(6,300000),onRequest:app.csrfProtection},async(req,reply)=>{
     const {login,password,ticket,mode}=owner.parse(req.body)
     if(live||busy)throw new AppError(409,"安装已开始，请刷新页面")
-    const proof=verified.get(digest(req.cookies.rs_install!))
+    const proof=verified.get(digest(req.cookies[cookieKey]!))
     if(!proof||proof.expires<=Date.now()||!matchText(ticket,proof.ticket)||proof.mode&&proof.mode!==mode)
-      throw new AppError(403,"请重新测试数据库连接。")
+      return reply.code(403).send({code:"INSTALL_CHECK_EXPIRED",error:"请重新测试数据库连接。"})
     busy=true
     try{
       const choice={driver:proof.driver,mode} as const
@@ -127,7 +131,7 @@ export async function createRuntime(options:{env?:NodeJS.ProcessEnv,worker?:bool
       })
       live=candidate.app
       verified.clear()
-      reply.clearCookie("rs_install",{path:"/api/v1/install"})
+      reply.clearCookie(cookieKey,cookieOpts)
       return {ok:true}
     }finally{busy=false}
   })

@@ -102,8 +102,8 @@ export function registerShares(app:FastifyInstance,db:Database){
     await refreshSummaryScores(db,summaries,"personal")
     const reports=rows.map((r,index)=>{
       const brief=summaries[index]
-      const {id,model,score,scoreKind,ability,verdict,testedAt,kind,group}=brief
-      return {id,model,score,scoreKind,ability,verdict,testedAt,kind,group,expiresAt:Number(r.expires_at)||undefined,permanent:Number(r.expires_at)===0,service:String(r.service_id??"自定义接口"),...reportIdentity(brief),modelAlias:brief.modelAlias}
+      const {id,model,score,scoreKind,ability,verdict,outcome,gptWaiver,testedAt,kind,group}=brief
+      return {id,model,score,scoreKind,ability,verdict,outcome,gptWaiver,testedAt,kind,group,expiresAt:Number(r.expires_at)||undefined,permanent:Number(r.expires_at)===0,service:String(r.service_id??"自定义接口"),...reportIdentity(brief),modelAlias:brief.modelAlias}
     })
     if(!reports.some(r=>r.group))return reports
     const visible=await publicGroupIndex(db,service)

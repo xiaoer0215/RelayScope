@@ -7,20 +7,35 @@ import {requireMember,requireOwner} from "../members.ts"
 import {approveWebsite,webAllowed} from "./website.ts"
 import {AppError,checkScope,ephemeralToken,hostname} from "../validation.ts"
 import {recordChange} from "../repository.ts"
+import {refreshSummaryScores} from "../historical-scores.ts"
 import {addSchedule} from "./schedule.ts"
 import {baseAddress} from "../../src/endpoint.ts"
+import {scheduledPlan,scheduledPresets,scheduledPresetLabels,type ScheduledPreset} from "../../src/verification-plan.ts"
 import {allowedRoute,grantRoute,type TargetRoute} from "./run.ts"
 import {resolveTarget,takeCredentials} from "./service.ts"
-import type {GrantInfo,ServiceRecord} from "../../src/contracts.ts"
+import type {GrantInfo,GrantPlans,ServiceRecord} from "../../src/contracts.ts"
 import {executeGrant} from "./worker.ts"
 
 const invitation=z.string().trim().regex(/^[a-f0-9]{48}$/)
 const grantId=z.object({id:z.uuid()}).strict()
-type Grant=GrantInfo&{baseUrl:string,protocol:string,alias:string,tokenRevision:number}
-const selectGrant="SELECT s.grant_id AS id,s.token_revision AS tokenRevision,s.service_id AS service,s.group_id AS groupId,s.model_id AS model,s.line_id AS line,s.base_url AS baseUrl,s.protocol_name AS protocol,s.model_alias AS alias,s.created_at AS createdAt,s.expires_at AS expiresAt,s.agreed_at AS consentedAt,s.revoked_at AS revokedAt,s.next_run AS nextRun,s.summary,a.suite_enabled AS suiteEnabled,a.next_suite AS nextSuite,w.domain AS website,p.source_name AS source,p.first_run AS firstRun,p.last_run AS lastRun,p.report_id AS reportId,p.repeat_suite AS repeatSuite,c.is_published AS reportPublished,r.score AS reportScore FROM supplier_consent s LEFT JOIN probe_schedule p ON s.grant_id=p.grant_id LEFT JOIN model_checks c ON c.run_id=p.report_id LEFT JOIN report_scores r ON r.run_id=p.report_id LEFT JOIN grant_access a ON s.grant_id=a.grant_id LEFT JOIN website_probes w ON s.grant_id=w.grant_id "
-type GrantRow=Omit<Grant,"group"|"suiteEnabled">&{groupId:string,suiteEnabled:number|null}
-function asGrant({groupId,suiteEnabled,...row}:GrantRow):Grant{
+type Grant=GrantInfo&{baseUrl:string,protocol:string,alias:string}
+const selectGrant="SELECT s.grant_id AS id,s.token_revision AS tokenRevision,s.service_id AS service,s.group_id AS groupId,s.model_id AS model,s.line_id AS line,s.base_url AS baseUrl,s.protocol_name AS protocol,s.model_alias AS alias,s.created_at AS createdAt,s.expires_at AS expiresAt,s.agreed_at AS consentedAt,s.revoked_at AS revokedAt,s.next_run AS nextRun,s.summary,a.suite_enabled AS suiteEnabled,a.next_suite AS nextSuite,w.domain AS website,p.source_name AS source,COALESCE(p.preset_name,'model') AS preset,p.first_run AS firstRun,p.last_run AS lastRun,p.report_id AS reportId,p.repeat_suite AS repeatSuite,c.is_published AS reportPublished,r.score AS reportScore,r.version_label AS reportSuite FROM supplier_consent s LEFT JOIN probe_schedule p ON s.grant_id=p.grant_id LEFT JOIN model_checks c ON c.run_id=p.report_id LEFT JOIN report_scores r ON r.run_id=p.report_id LEFT JOIN grant_access a ON s.grant_id=a.grant_id LEFT JOIN website_probes w ON s.grant_id=w.grant_id "
+type GrantRow=Omit<Grant,"group"|"suiteEnabled">&{groupId:string,suiteEnabled:number|null,reportSuite:string|null}
+function asGrant({groupId,suiteEnabled,reportSuite,...row}:GrantRow):Grant{
   return {...row,group:groupId,suiteEnabled:!!suiteEnabled,repeatSuite:!!row.repeatSuite}
+}
+async function grantsWithReports(tx:Executor,rows:GrantRow[]){
+  const summaries=new Map<string,{id:string,score:number|null,suite:string}>()
+  for(const row of rows){
+    if(row.reportPublished&&row.reportId&&row.reportSuite)
+      summaries.set(row.reportId,{id:row.reportId,score:row.reportScore??null,suite:row.reportSuite})
+  }
+  await refreshSummaryScores(tx,[...summaries.values()],"platform")
+  return rows.map(row=>{
+    const report=row.reportPublished&&row.reportId&&summaries.get(row.reportId)
+    if(report)row.reportScore=report.score
+    return asGrant(row)
+  })
 }
 export async function grantList(tx:Executor){
   const {mode_name}=(await tx.rows("SELECT mode_name FROM app_config WHERE config_id=1"))[0]
@@ -28,9 +43,9 @@ export async function grantList(tx:Executor){
   if(mode_name==="live"){
     const sites=await tx.rows<{service_id:string,profile:string}>("SELECT service_id,profile FROM services WHERE service_id IN (SELECT service_id FROM supplier_consent)")
     const fixtures=new Set(sites.filter(s=>JSON.parse(s.profile).simulated).map(s=>s.service_id))
-    return rows.filter(row=>!fixtures.has(row.service)).map(asGrant)
+    return grantsWithReports(tx,rows.filter(row=>!fixtures.has(row.service)))
   }
-  return rows.map(asGrant)
+  return grantsWithReports(tx,rows)
 }
 export async function lookupGrant(tx:Executor,where:string,args:string[]){
   const [row]=await tx.rows<GrantRow>(selectGrant+"WHERE "+where,args)
@@ -51,14 +66,20 @@ function vaultKey(env:NodeJS.ProcessEnv){
 export function vaultEnabled(env:NodeJS.ProcessEnv){
   try{vaultKey(env).fill(0);return true}catch{return false}
 }
-const binding=(grant:Grant)=>Buffer.from(JSON.stringify(["rs1",grant.id,grant.service,grant.group,grant.model,grant.line,grant.baseUrl,grant.protocol,grant.alias,grant.suiteEnabled,...(grant.website?[grant.website]:[]),...(grant.repeatSuite?["recurring"]:[]),...(grant.source==="operator"?["operator"]:[])]))
+// Only opt-in presets add a field. Existing model grants retain the exact
+// original authenticated data, including their repeat and website permissions.
+const binding=(grant:Grant)=>Buffer.from(JSON.stringify([
+  "rs1",grant.id,grant.service,grant.group,grant.model,grant.line,grant.baseUrl,grant.protocol,grant.alias,grant.suiteEnabled,
+  ...(grant.website?[grant.website]:[]),...(grant.repeatSuite?["recurring"]:[]),...(grant.source==="operator"?["operator"]:[]),
+  ...(grant.preset&&grant.preset!=="model"?["preset",grant.preset,grant.source]:[])
+]))
 // A dedicated key outside the database binds this value to exactly one consent scope.
-export function seal(token:string,grant:Grant,env:NodeJS.ProcessEnv){
+export function seal(token:string|Buffer,grant:Grant,env:NodeJS.ProcessEnv){
   const iv=randomBytes(12),key=vaultKey(env)
   try{
     const cipher=createCipheriv("aes-256-gcm",key,iv)
     cipher.setAAD(binding(grant))
-    const body=Buffer.concat([cipher.update(token,"utf8"),cipher.final()])
+    const body=Buffer.concat([typeof token==="string"?cipher.update(token,"utf8"):cipher.update(token),cipher.final()])
     return [iv,body,cipher.getAuthTag()].map(part=>part.toString("base64url")).join(".")
   }finally{key.fill(0)}
 }
@@ -98,24 +119,82 @@ function authorizeTarget(target:TargetRoute,env:NodeJS.ProcessEnv){
   if(!vaultEnabled(env))throw new AppError(409,"托管未配置，暂时无法授权")
   if(!allowedRoute(target,env))throw new AppError(409,"该接入地址尚未获部署方授权")
 }
-const operatorGrant=checkScope.extend({confirmed:z.literal(true),suiteEnabled:z.boolean(),destination:z.string().min(1).max(280),token:ephemeralToken}).strict()
+const presetInput=z.enum(scheduledPresets)
+const operatorGrant=checkScope.extend({confirmed:z.literal(true),suiteEnabled:z.boolean(),preset:presetInput.optional(),destination:z.string().min(1).max(280),token:ephemeralToken}).strict()
+const merchantGrant=operatorGrant.extend({repeatSuite:z.boolean().optional(),website:hostname.optional()})
+const changePreset=grantId.extend({
+  confirmed:z.literal(true),tokenRevision:z.number().int().positive(),
+  suiteEnabled:z.boolean().optional(),repeatSuite:z.boolean().optional(),preset:presetInput.optional()
+})
+function confirmedPreset(target:TargetRoute,enabled:boolean,selected?:ScheduledPreset):ScheduledPreset{
+  if(!enabled){
+    if(selected!==undefined)throw new AppError(400,"仅连通探测不能指定验真方案。")
+    return "model"
+  }
+  const preset=selected??"model"
+  const {reason}=scheduledPlan(target.suite,target.model.alias,target.group.protocol,true,preset)
+  if(reason)throw new AppError(409,reason)
+  return preset
+}
 export async function createOperatorGrant(tx:Executor,env:NodeJS.ProcessEnv,actor:string,input:z.infer<typeof operatorGrant>){
   if(tx.driver==="mysql")await tx.rows("SELECT service_id FROM services WHERE service_id=? FOR UPDATE",[input.service])
-  const target=await resolveTarget(tx,input,input.suiteEnabled)
+  const target=await resolveTarget(tx,input,false)
   if(target.provider.simulated||target.provider.access!==input.destination||!baseAddress(input.destination,target.group.protocol))
     throw new AppError(409,"请核对已保存的真实接入地址、协议与型号")
   authorizeTarget(target,grantRoute(target,env,"operator"))
+  const preset=confirmedPreset(target,input.suiteEnabled,input.preset)
   const now=Date.now(),id=randomUUID()
   const [prior]=await tx.rows("SELECT grant_id FROM supplier_consent WHERE service_id=? AND group_id=? AND model_id=? AND line_id=? AND revoked_at IS NULL AND agreed_at IS NOT NULL",[input.service,input.group,input.model,input.line])
   if(prior)throw new AppError(409,"该组合已有授权，请先撤销。")
-  const grant:Grant={...checkScope.parse(input),id,tokenRevision:1,source:"operator",baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"已接入，等待首次探测",suiteEnabled:input.suiteEnabled,repeatSuite:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
+  const grant:Grant={...checkScope.parse(input),id,preset,tokenRevision:1,source:"operator",baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"已接入，等待首次探测",suiteEnabled:input.suiteEnabled,repeatSuite:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
   const cipher=seal(input.token,grant,env)
   await tx.run("INSERT INTO supplier_consent(grant_id,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,agreed_at,ciphertext,next_run,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     [id,now,grant.service,grant.group,grant.model,grant.line,grant.baseUrl,grant.protocol,grant.alias,now,now,cipher,now,grant.summary])
   await tx.run("INSERT INTO grant_access(grant_id,revoke_hash,suite_enabled,next_suite) VALUES(?,?,?,?)",[id,digest(freshId()),+grant.suiteEnabled,grant.nextSuite])
-  await addSchedule(tx,id,"operator",!!grant.repeatSuite)
-  await recordChange(tx,actor,"接入授权探测令牌",id,[grant.service,grant.group,grant.model,input.suiteEnabled?"连通性与自动验真":"连通性"].join(" · "))
+  await addSchedule(tx,id,"operator",!!grant.repeatSuite,undefined,preset)
+  await recordChange(tx,actor,"接入授权探测令牌",id,[grant.service,grant.group,grant.model,input.suiteEnabled?"连通性与自动验真 · "+scheduledPresetLabels[preset]:"连通性"].join(" · "))
   return {id}
+}
+
+function grantScopeLabel(grant:Grant){
+  if(!grant.suiteEnabled)return "仅连通探测"
+  return scheduledPresetLabels[grant.preset]+(grant.repeatSuite?"（每轮）":"（每 24 小时）")
+}
+async function saveGrantPreset(tx:Executor,env:NodeJS.ProcessEnv,actor:string,grant:Grant,input:z.infer<typeof changePreset>){
+  if(grant.tokenRevision!==input.tokenRevision)throw new AppError(409,"授权已更新，请刷新后重试。")
+  if(running.has(grant.id)||grant.summary==="检测中")throw new AppError(409,"检测正在进行")
+  // A preset-only request from an old tab must never expand a connectivity grant.
+  const suiteEnabled=input.suiteEnabled??grant.suiteEnabled
+  const enabling=suiteEnabled&&!grant.suiteEnabled
+  if(!grant.suiteEnabled&&(input.suiteEnabled===undefined||enabling&&(input.repeatSuite!==true||!input.preset)))
+    throw new AppError(409,"此授权仅限连通探测，请重新授权后再开启验真。")
+  if(!enabling&&input.repeatSuite!==undefined)throw new AppError(400,"不能更改已有授权的验真频率。")
+  if(suiteEnabled&&!input.preset)throw new AppError(400,"请选择验真方案。")
+  const target=await resolveTarget(tx,grant,false)
+  if(!matchesTarget(grant,target)||target.provider.simulated&&(env.DATA_MODE==="live"||grant.source==="operator")||!baseAddress(grant.baseUrl,target.group.protocol))
+    throw new AppError(409,"授权目标已变化或采样未开放")
+  authorizeTarget(target,grantRoute(target,env,grant.source))
+  const preset=confirmedPreset(target,suiteEnabled,input.preset)
+  const {id,tokenRevision}=grant
+  if(preset===grant.preset&&suiteEnabled===grant.suiteEnabled)return {id,preset,tokenRevision}
+  const repeatSuite=suiteEnabled&&(enabling||!!grant.repeatSuite)
+  const nextSuite=enabling?grant.nextRun:suiteEnabled?grant.nextSuite:null
+  const revised={...grant,preset,suiteEnabled,repeatSuite,nextSuite}
+  // The new scope and its authenticated envelope must change atomically.
+  // Leave the original schedule, last report and revocation rights untouched.
+  const [stored]=await tx.rows<{ciphertext:string|null}>("SELECT ciphertext FROM supplier_consent WHERE grant_id=? AND token_revision=? AND revoked_at IS NULL",[id,tokenRevision])
+  if(!stored?.ciphertext)throw new AppError(409,"授权已更新，请刷新后重试。")
+  const token=unseal(stored.ciphertext,grant,env)
+  let ciphertext:string
+  try{ciphertext=seal(token,revised,env)}finally{token.fill(0)}
+  const updated=await tx.run("UPDATE supplier_consent SET ciphertext=?,token_revision=token_revision+1 WHERE grant_id=? AND token_revision=? AND revoked_at IS NULL AND agreed_at IS NOT NULL AND summary<>'检测中'",[ciphertext,id,tokenRevision])
+  if(!updated)throw new AppError(409,"授权已更新，请刷新后重试。")
+  if(suiteEnabled!==grant.suiteEnabled&&!await tx.run("UPDATE grant_access SET suite_enabled=?,next_suite=? WHERE grant_id=? AND suite_enabled=?",[+suiteEnabled,nextSuite,id,+grant.suiteEnabled]))
+    throw new AppError(409,"授权已更新，请刷新后重试。")
+  if((preset!==grant.preset||repeatSuite!==grant.repeatSuite)&&!await tx.run("UPDATE probe_schedule SET preset_name=?,repeat_suite=? WHERE grant_id=? AND preset_name=? AND repeat_suite=?",[preset,+repeatSuite,id,grant.preset,Number(grant.repeatSuite)]))
+    throw new AppError(409,"授权已更新，请刷新后重试。")
+  await recordChange(tx,actor,"调整自动验真方案",id,grantScopeLabel(grant)+" → "+grantScopeLabel(revised))
+  return {id,preset,tokenRevision:tokenRevision+1}
 }
 
 export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
@@ -124,10 +203,38 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
     operator(req)
     return grantList(db)
   })
+  for(const area of ["account","ops"] as const){
+    const source=area==="account"?"merchant":"operator"
+    app.get("/api/v1/"+area+"/grants/plans",{config:rate(90)},async(req,reply)=>{
+      const input=checkScope.strict().parse(req.query)
+      reply.header("Cache-Control","private, no-store")
+      return db.transaction(async tx=>{
+        if(source==="merchant")await requireOwner(tx,(await requireMember(tx,req)).member_id,input.service)
+        else operator(req)
+        const target=await resolveTarget(tx,input,false)
+        const plans=scheduledPresets.map(preset=>{
+          const {total,allowed,reason}=scheduledPlan(target.suite,target.model.alias,target.group.protocol,true,preset)
+          return {preset,total,allowed,reason}
+        })
+        return {plans} satisfies GrantPlans
+      })
+    })
+    app.post("/api/v1/"+area+"/grants/preset",{...protect,bodyLimit:512},async req=>{
+      const input=changePreset.parse(req.body)
+      return db.transaction(async tx=>{
+        const member=source==="merchant"?await requireMember(tx,req):undefined
+        const actor=member?member.handle:operator(req)
+        const grant=await lookupGrant(tx,"s.grant_id=? AND s.revoked_at IS NULL AND s.agreed_at IS NOT NULL"+(tx.driver==="mysql"?" FOR UPDATE":""),[input.id])
+        if(grant.source!==source)throw new AppError(403,"请使用自己授权的专用令牌")
+        if(member)await requireMerchantGrant(tx,member.member_id,grant)
+        return saveGrantPreset(tx,env,actor,grant,input)
+      })
+    })
+  }
   app.get("/api/v1/account/grants",async req=>{
     const user=await requireMember(db,req)
     const rows=await db.rows<GrantRow>(selectGrant+" JOIN service_owners o ON o.service_id=s.service_id JOIN service_claims claim ON claim.claim_id=o.claim_id AND claim.domain=o.domain AND claim.member_id=o.member_id AND claim.service_id=o.service_id AND claim.stage='approved' AND claim.proof<>'demo-only' JOIN services target ON target.service_id=s.service_id AND target.domain=o.domain WHERE o.member_id=? AND target.active=1 AND p.source_name='merchant' AND s.created_at>=o.verified_at ORDER BY s.revoked_at IS NULL DESC,s.created_at DESC",[user.member_id])
-    return rows.map(asGrant)
+    return grantsWithReports(db,rows)
   })
   app.get("/api/v1/account/probe-options",async req=>{
     const user=await requireMember(db,req)
@@ -136,13 +243,12 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
   })
   app.post("/api/v1/ops/grants",{...protect,bodyLimit:8192},async req=>{
     const actor=operator(req)
-    const input=operatorGrant.parse(req.body)
-    delete (req.body as {token?:string}).token
+    const input=takeCredentials(req,operatorGrant)
     try{return await db.transaction(tx=>createOperatorGrant(tx,env,actor,input))}
     finally{input.token=""}
   })
-  app.post("/api/v1/account/grants",protect,async req=>{
-    const input=takeCredentials(req,checkScope.extend({confirmed:z.literal(true),suiteEnabled:z.boolean(),repeatSuite:z.boolean().optional(),website:hostname.optional(),destination:z.string().max(280),token:ephemeralToken}).strict())
+  app.post("/api/v1/account/grants",{...protect,bodyLimit:8192},async req=>{
+    const input=takeCredentials(req,merchantGrant)
     try{
       return await db.transaction(async tx=>{
         if(tx.driver==="mysql")await tx.rows("SELECT service_id FROM services WHERE service_id=? FOR UPDATE",[input.service])
@@ -152,17 +258,18 @@ export function registerConsent(app:FastifyInstance,db:Database,env:NodeJS.Proce
         if(target.provider.access!==input.destination||target.provider.simulated&&env.DATA_MODE==="live"||!baseAddress(input.destination,target.group.protocol))
           throw new AppError(409,"目标接口发生变化，请重新核对")
         authorizeTarget(target,grantRoute(target,env,"merchant"))
+        const preset=confirmedPreset(target,input.suiteEnabled,input.preset)
         const now=Date.now(),id=randomUUID()
         const [current]=await tx.rows("SELECT grant_id FROM supplier_consent WHERE service_id=? AND group_id=? AND model_id=? AND line_id=? AND revoked_at IS NULL AND agreed_at IS NOT NULL",[input.service,input.group,input.model,input.line])
         if(current)throw new AppError(409,"该组合已有授权，请先撤销。")
-        const grant={...checkScope.parse(input),id,tokenRevision:1,repeatSuite:input.suiteEnabled&&!!input.repeatSuite,website:input.website,baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"商家已授权，等待采样",suiteEnabled:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
+        const grant:Grant={...checkScope.parse(input),id,preset,source:"merchant",tokenRevision:1,repeatSuite:input.suiteEnabled&&!!input.repeatSuite,website:input.website,baseUrl:target.provider.access,protocol:target.group.protocol,alias:target.model.alias,createdAt:now,expiresAt:now,consentedAt:now,revokedAt:null,nextRun:now,summary:"商家已授权，等待采样",suiteEnabled:input.suiteEnabled,nextSuite:input.suiteEnabled?now:null}
         const cipher=seal(input.token,grant,env)
         await tx.run("INSERT INTO supplier_consent(grant_id,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,agreed_at,ciphertext,next_run,summary) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           [id,now,grant.service,grant.group,grant.model,grant.line,grant.baseUrl,grant.protocol,grant.alias,now,now,cipher,now,grant.summary])
         await tx.run("INSERT INTO grant_access(grant_id,revoke_hash,suite_enabled,next_suite) VALUES(?,?,?,?)",[id,digest(freshId()),+grant.suiteEnabled,grant.nextSuite])
-        await addSchedule(tx,id,"merchant",grant.repeatSuite,input.website)
+        await addSchedule(tx,id,"merchant",!!grant.repeatSuite,input.website,preset)
         await approveWebsite(tx,id,grant.service,target.provider.domain,input.website,env)
-        await recordChange(tx,owner.handle,"商家授权主动检测",id,grant.service+" · "+(grant.suiteEnabled?"连通性与模型验真":"连通性")+(input.website?" · 官网":""))
+        await recordChange(tx,owner.handle,"商家授权主动检测",id,grant.service+" · "+(grant.suiteEnabled?"连通性与模型验真 · "+scheduledPresetLabels[preset]:"连通性")+(input.website?" · 官网":""))
         return {id}
       })
     }finally{input.token=""}

@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useState} from "react"
-import {ChevronLeft,ChevronRight,Search,ScanLine,Tags} from "lucide-react"
+import {ChevronLeft,ChevronRight,CircleHelp,Search,ScanLine,Tags,X} from "lucide-react"
+import {Dialog} from "@base-ui/react/dialog"
 import {models,providers,ratioText,type Model,type Provider} from "./data"
-import {priceComparison} from "./commerce"
+import {displayFactor,priceComparison} from "./commerce"
 import {PriceControls,usePrices} from "./price-view"
 import {get} from "./api"
 import {marketSummary,peerPrices,priceRows,newestPrices} from "./market-prices"
@@ -33,6 +34,53 @@ export function PriceDifference({model,ratio}:{model?:Model,ratio:number|null}){
       <small>{tr("输出")} <Difference value={output}/></small>
     </>}
   </span>
+}
+
+function PriceGuide(){
+  const {view:{currency,rechargeRatio}}=usePrices()
+  return <Dialog.Root>
+    <Dialog.Trigger render={<Button type="button" variant="ghost" size="sm" className="price-guide-trigger"/>}>
+      <CircleHelp aria-hidden="true"/>{tr("价格怎么算？")}
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Backdrop className="modal-backdrop fixed inset-0 z-[200]"/>
+      <Dialog.Viewport className="fixed inset-0 z-[201] grid grid-cols-1 place-items-center p-3 sm:p-6">
+        <Dialog.Popup className="price-guide flex max-h-[min(90dvh,760px)] w-full max-w-xl min-w-0 flex-col overflow-hidden rounded-md border border-slate-200 bg-white shadow-xl outline-none">
+          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
+            <Dialog.Title className="flex min-w-0 items-center gap-2 text-base font-semibold text-slate-900">
+              <CircleHelp size={18} className="text-slate-500" aria-hidden="true"/>{tr("价格怎么算？")}
+            </Dialog.Title>
+            <Dialog.Close render={<Button type="button" variant="ghost" size="icon" aria-label={tr("关闭")}/>}>
+              <X aria-hidden="true"/>
+            </Dialog.Close>
+          </header>
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-4 text-[13px] leading-relaxed text-slate-600 [overflow-wrap:anywhere] sm:px-5"
+            tabIndex={0} role="region" aria-label={tr("计价依据")}>
+            <Dialog.Description>{tr("按标准文本、短上下文和未缓存输入估算。实际扣费以服务商账单为准。")}</Dialog.Description>
+            <section>
+              <h3>{tr("预估现价")}</h3>
+              <div className="grid gap-1 rounded-md bg-slate-50 px-3 py-2 font-medium text-slate-700">
+                <p>{tr(rechargeRatio===undefined?"标准价":"充值后")} · {currency} / {tr("百万 Token · 输入 / 输出")}</p>
+                {rechargeRatio!==undefined&&<p>{tr("每 1 美元额度需支付 {{amount}} 元人民币",{amount:displayFactor(rechargeRatio)})}</p>}
+              </div>
+              <PriceBasis/>
+            </section>
+            <section>
+              <h3>{tr("对比官方价")}</h3>
+              <p>{tr("官方价只按参考汇率换算，不使用站点充值比例。缺少厂商公开报价时，不显示官方价折扣。")}</p>
+            </section>
+            <section>
+              <h3>{tr("对比市场价")}</h3>
+              <p>{tr("比较全站同一型号，每家同行只取最低分组价，不含本站。充值后仅比较已知充值比例的站点。")}</p>
+              <p>{tr("Claude 只比较同档倍率，分为 0.01–0.5×、0.7–1×、1.1–1.5×、1.6–3×。其他倍率不参与市场比价。")} {tr("GPT 等其他型号不分倍率档，直接比较同一型号的报价。")}</p>
+              <p>{tr("每条报价与同行中位价比较，汇总取各条价差百分比的中位数。同行家数去重，筛选后重新统计。")}</p>
+              <p>{tr("报价低于至少一家同行时，计入低价条数。")}</p>
+            </section>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Viewport>
+    </Dialog.Portal>
+  </Dialog.Root>
 }
 
 export function BrandPrices({p}:{p:Provider}){
@@ -81,13 +129,10 @@ export function BrandPrices({p}:{p:Provider}){
           <small>{tr("共 {{count}} 条可比报价",{count:summary.compared})}</small>
         </>}
       </div>
-      <details><summary>{tr("价格怎么算？")}</summary>
-        <PriceBasis/>
-        <p>{tr("比较全站同一型号，每家同行只取最低分组价，不含本站。充值后仅比较已知充值比例的站点。")}</p>
-        <p>{tr("Claude 只比较同档倍率，分为 0.01–0.5×、0.7–1×、1.1–1.5×、1.6–3×。其他倍率不参与市场比价。")} {tr("GPT 等其他型号不分倍率档，直接比较同一型号的报价。")}</p>
-        <p>{tr("每条报价与同行中位价比较，汇总取各条价差百分比的中位数。同行家数去重，筛选后重新统计。")}</p>
-      </details>
-      <Link newTab className="read-link" to="positions">{tr("展示口径")}<ChevronRight size={14}/></Link>
+      <div className="market-actions">
+        <PriceGuide/>
+        <Link newTab className="read-link" to="positions">{tr("展示口径")}<ChevronRight size={14}/></Link>
+      </div>
     </div>
     <div className="rate-table" tabIndex={0} role="region" aria-label={tr("分组价格对比")}>
       <table>

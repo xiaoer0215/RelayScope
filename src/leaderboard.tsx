@@ -14,7 +14,8 @@ import {SiteMark} from "./visuals"
 import {Pager} from "./pagination"
 import {paginate} from "./catalog"
 import {NoResults} from "./shared"
-import {verdicts} from "./verification"
+import {reportOutcome,outcomeTone} from "./report-rating"
+import {displayVerdicts as verdicts} from "./verification"
 import {CompactScore,VerificationEligibility} from "./score"
 import {verifyLink} from "./verify"
 import {DishonestMark,Heat} from "./community-context"
@@ -52,7 +53,7 @@ function Row({row}:{row:RankedSite}){
     <ScoreCell row={row}/>
     <span className="rank-passes"><small>{tr("验真通过")} </small>{row.count?row.passed+" / "+row.count:"—"}</span>
     {!entry&&isPageHidden("verify",settings.branding.hiddenPages)?<span className="rank-check">—</span>:
-      <Link data-label={tr("验真")} title={entry?tr(verdicts[entry.verdict]):tr("发起验真")} className={"rank-check"+(entry?" scored "+entry.verdict:"")} to={entry?"check/"+entry.id:group&&model?verifyLink(p.id,group.id,model.id):"verify?service="+p.id}>
+      <Link data-label={tr("验真")} title={entry?tr(verdicts[reportOutcome(entry)]):tr("发起验真")} className={"rank-check"+(entry?" scored "+outcomeTone(reportOutcome(entry)):"")} to={entry?"check/"+entry.id:group&&model?verifyLink(p.id,group.id,model.id):"verify?service="+p.id}>
       {entry?<CompactScore report={entry}/>:tr("去验真")}<ChevronRight size={13}/></Link>}
     <span className="rank-uptime"><small>{tr("可用率")} </small>{percent(metrics.uptime)}</span>
     <Link to={path+"&section=checks"} className="rank-count" title={row.targets+tr(" 个监测对象，共 ")+metrics.coverage+" / "+metrics.expected+tr(" 次有效采样")}><small>{tr("采样")} </small>{formatCount(metrics.coverage)} <span> / {formatCount(metrics.expected)}</span></Link>

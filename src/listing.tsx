@@ -2,11 +2,10 @@ import {BrandPrices} from "./brand-prices"
 import {RecordedRates} from "./commerce-ui"
 import {PriceControls} from "./price-view"
 import {tr} from "./i18n"
-import {WebsiteStatus,useWebsitePaused} from "./web-status"
-import {settings} from "./config"
-import {isPageHidden} from "./page-visibility"
+import {WebsiteStatus} from "./web-status"
+import {IdentityPanel} from "./verify"
 import {useState} from "react"
-import {ArrowRight,ChevronLeft,ChevronRight,Globe2,Layers3,Search,ShieldCheck} from "lucide-react"
+import {ArrowRight,ChevronLeft,ChevronRight,Globe2,Layers3,Search} from "lucide-react"
 import {familiesAt,planCount,ratioText,type Provider} from "./data"
 import {dateLabel} from "./api"
 import {paginate} from "./catalog"
@@ -50,13 +49,10 @@ function PublishedPlans({p}:{p:Provider}){
 }
 export function ListingContent({p,web}:{p:Provider,web:History}){
   const {r,patch}=useApp()
-  const paused=useWebsitePaused(p)
-  const canVerify=!isPageHidden("verify",settings.branding.hiddenPages)
   const families=familiesAt(p)
   const billing=[p.listing?.billing,p.listing?.quota?tr("免费额度 ")+p.listing.quota:""].filter(Boolean).join(" · ")
   const bucket=web.buckets[r.bucket]??web.buckets.at(-1)!
   const details=[[tr("平台"),p.platform],[tr("计费方式"),billing],[tr("服务特点"),p.listing?.features?.join(" · ")]].filter(([,v])=>v)
-  const check="verify?service="+p.id+(p.models[0]?"&probe="+p.models[0].id:"")
   return <>
     <section id="performance" className="listing-overview" tabIndex={-1}>
       <div className="listing-coverage">
@@ -83,10 +79,7 @@ export function ListingContent({p,web}:{p:Provider,web:History}){
       <PublishedPlans p={p}/>
       <BrandPrices key={p.id} p={p}/>
     </section>
-    <section id="identity" className="listing-check" tabIndex={-1}>
-      <div><h2><ShieldCheck size={18}/>{tr("模型验真")}</h2><p>{paused?tr("官网已连续至少 24 小时未通过在线检测，暂时无法接入或发起验真。检测恢复后将自动开放。"):canVerify?tr("暂无公开验真报告。可使用自己的接口地址和令牌发起个人验真。"):tr("暂无公开验真报告。")}</p></div>
-      {canVerify&&(paused?<Button type="button" variant="outline" disabled>{tr("暂停验真")}</Button>:<Link className="primary-link" to={check}>{tr("发起验真")}<ArrowRight size={15}/></Link>)}
-    </section>
+    <IdentityPanel p={p}/>
     <section id="checks" className="listing-record" tabIndex={-1}>
       <header className="station-heading"><div><h2>{tr("检测记录")}</h2><span>{tr("官网 ·")} {rangeLabel(bucket.start,bucket.end)}</span></div></header>
       {bucket.coverage>0&&<p>{bucketDetail(bucket,true)} · {tr("在线率")} {percent(bucket.uptime)}</p>}

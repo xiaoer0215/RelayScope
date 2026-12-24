@@ -1,16 +1,22 @@
 import {tr} from "./i18n"
-import {useMemo} from "react"
-import {ArrowRight,ChevronRight,Clock3,Info} from "lucide-react"
-import {groupModel,protocols,requestPath,sitePath,formatCount,defaults,type Provider} from "./data"
-import {historyFor,lastApiRecord,snapshot,dateTime,end,lengths,interval} from "./health"
+import {useMemo,useState} from "react"
+import {ArrowRight,ArrowUpRight,ChevronRight,Clock3,Fingerprint,Info} from "lucide-react"
+import {protocols,requestPath,sitePath,formatCount,defaults,type Provider,type Group,type Model} from "./data"
+import {historyFor,lastApiRecord,snapshot,dateTime,end,lengths,interval,rangeLabel} from "./health"
+import {inBeijing,slotMs} from "./sample-series"
 import {monitorPath,paginate,reportPath,reportResults} from "./catalog"
 import {SearchBox} from "./pages"
 import {Pager} from "./pagination"
 import {CopyButton,NoResults} from "./shared"
 import {StatusDot} from "./monitor"
-import {mode,settings} from "./config"
+import {activeLine,mode,settings} from "./config"
+import {useResource} from "./verify"
+import {checkRevision} from "./verification"
+import {monitorPoint} from "./grant-summary"
+import type {RelatedProbeReport} from "./probe-report"
+import {buttonVariants} from "./ui/button"
 import {isPageHidden} from "./page-visibility"
-import {stampLabel} from "./api"
+import {stampLabel,timestamp} from "./api"
 import {Link,useApp} from "./state"
 import {ModelIcon,SiteMark} from "./visuals"
 
@@ -52,9 +58,18 @@ export function Reports(){
 }
 
 export function ProbeReport({p}:{p:Provider}){
+  const {r,go}=useApp()
+  const g=p.groups.find(group=>group.id===r.group)
+  const model=g?.models.find(item=>item.id===r.probe)
+  if(!g||!model)return <section className="wrap page narrow probe-page">
+    <NoResults title={tr("未找到报告")} description={tr("指定的检测对象不可用")} action={tr("检测报告")} reset={()=>go("#/reports")}/>
+  </section>
+  return <ProbeResult p={p} g={g} model={model}/>
+}
+
+function ProbeResult({p,g,model}:{p:Provider,g:Group,model:Model}){
   const {r}=useApp()
-  const g=p.groups.find(g=>g.id===r.group)??p.groups[0]
-  const model=groupModel(g,r.probe)
+  const [retry,refresh]=useState(0)
   const last=r.bucket===-1?lastApiRecord(p,g,model):undefined
   const period=last&&last.time<end-lengths[r.period]*interval*60000?"month":r.period
   const h=useMemo(()=>historyFor(p,g,"api",period,model),[p,g,model,period,r.line])
@@ -63,7 +78,14 @@ export function ProbeReport({p}:{p:Provider}){
   const offset=last?Math.max(0,samples.length-1-samples.findIndex(s=>s.time===last.time)):r.sample>=0&&r.sample<samples.length?r.sample:0
   const record=last??samples[samples.length-1-offset]??{time:h.buckets[index].start,status:"unknown" as const,note:tr("该时段无检测记录"),code:"—"}
   const protocol=protocols[g.protocol]
-  const valid=record.status!=="unknown"
+  const valid=record.status!=="unknown"&&(r.bucket===-1||r.bucket===index)&&(r.sample===-1||r.sample===offset)
+  const showLab=valid&&!isPageHidden("verify",settings.branding.hiddenPages)
+  const path=showLab?"verification/probe-report?"+new URLSearchParams({
+    service:p.id,group:g.id,model:model.id,line:activeLine,slot:String(record.time-inBeijing(0))
+  }):""
+  const {item,error}=useResource<RelatedProbeReport>(path,checkRevision+"/"+retry)
+  const report=item?.identity??item?.quick
+  const sources={merchant:tr("站长授权"),operator:tr("平台探测"),supplier:tr("供应商授权"),collector:tr("采样端上报")}
   const received=valid&&/^\d{3}$/.test(record.code)
   const ok=record.status==="normal"||record.status==="degraded"
   const reason=!valid?tr("本次未采样，无法判断能否调用。"):ok?
@@ -73,20 +95,34 @@ export function ProbeReport({p}:{p:Provider}){
     record.code==="429"?tr("请求被限流，没有收到模型回复。"):
     record.code==="503"?tr("服务暂时不可用，本次调用失败。"):tr("接口返回 HTTP ")+record.code+tr("，本次调用失败。")
   const details=[
-    [tr("请求协议"),protocol.title],[tr("请求模型"),model.alias],[tr("请求路径"),requestPath(g,model)],
+    [tr("请求协议"),protocol.title],[tr("请求模型"),<bdi dir="ltr">{model.alias}</bdi>],[tr("请求路径"),<bdi dir="ltr">{requestPath(g,model)}</bdi>],
     [tr("HTTP 状态"),!received?"—":record.code],[tr("模型回复"),!valid?tr("未采样"):ok?tr("非空"):record.code==="200"?tr("内容为空"):tr("未收到")],
-    [tr("检测时间"),valid?dateTime(record.time):"—"]
-  ]
+    [tr("采样时段"),valid?<bdi dir="ltr">{rangeLabel(record.time,record.time+slotMs)} UTC+8</bdi>:"—"]
+  ] as const
   return <section className="wrap page narrow probe-page">
     <nav className="crumbs" aria-label={tr("当前位置")}><Link to="reports">{tr("检测报告")}</Link><ChevronRight/><span>{p.name} · {g.name}</span></nav>
     <div className="site-primary">
       <SiteMark p={p} size={50}/><div className="site-heading"><h1>{p.name}</h1><p>{g.name} · {model.name}</p></div>
-      <div className="site-actions"><CopyButton text={location.href} label={tr("复制报告链接")}/></div>
+      <div className="site-actions">
+        <div className="probe-buttons">
+          <CopyButton text={location.href} label={tr("复制报告链接")}/>
+          {showLab&&report&&<Link data-slot="button" className={buttonVariants({className:"primary-link"})} newTab to={"check/"+report.id}>
+            <Fingerprint/>{item?.identity?tr("验真报告"):tr("能力快测")}<ArrowUpRight/>
+          </Link>}
+        </div>
+        {showLab&&<div className="related-report" role="status">
+          {error?<>{error}<button type="button" className="read-link" onClick={()=>refresh(n=>n+1)}>{tr("重试")}</button></>:
+            report?<><span>{report.sameRun?tr("同轮报告"):tr("最新公开报告")}</span>
+              <time dateTime={new Date(report.testedAt).toISOString()}>{timestamp(report.testedAt)} <bdi dir="ltr">UTC+8</bdi></time></>:
+            item?tr("暂无公开验真报告。"):tr("正在读取…")}
+        </div>}
+      </div>
     </div>
-    <section className={"test-outcome "+record.status}>
-      <div><StatusDot status={record.status} prefix={tr("本次检测")}/><span>{mode==="demo"?tr("模拟报告"):tr("检测报告")}</span></div>
+    <section className={"test-outcome "+(valid?record.status:"unknown")}>
+      <div><StatusDot status={valid?record.status:"unknown"} prefix={tr("API 连通探测")+" · "}/>
+        <span>{mode==="demo"?tr("模拟报告")+" · ":item?.source?sources[item.source]+" · ":""}{monitorPoint(activeLine)}</span></div>
       <h2>{reason}</h2>
-      {valid&&<p>{tr("该结论仅限")} {dateTime(record.time)} {tr("的这一次请求，无法验证上游模型身份或回答质量。")}</p>}
+      <p>{tr("连通探测仅检查 API 能否返回有效回复，无法判断模型身份或回答质量。")}</p>
     </section>
     <h2>{tr("请求与响应")}</h2>
     <dl>{details.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>

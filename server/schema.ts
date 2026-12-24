@@ -28,7 +28,7 @@ export async function migrate(db:Database){
   await db.run(schema[0]+suffix)
   const versions=await db.rows<{version_num:number}>("SELECT version_num FROM schema_log ORDER BY version_num DESC")
   const latest=versions[0]?.version_num??0
-  if(latest>44)throw Error("数据库版本高于当前服务版本")
+  if(latest>45)throw Error("数据库版本高于当前服务版本")
   if(latest<1){
     for(const statement of schema.slice(1))await db.run(statement+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[1,Date.now()])
@@ -346,5 +346,14 @@ export async function migrate(db:Database){
   if(latest<44){
     await migrateWebsiteOutages(db,suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[44,Date.now()])
+  }
+  if(latest<45){
+    // MySQL DDL can commit before the version row. Retrying must keep all
+    // selected presets, and legacy envelopes retain their original scope.
+    const columns=await db.rows<{name:string}>(db.driver==="mysql"?
+      "SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='probe_schedule'":
+      "PRAGMA table_info(probe_schedule)")
+    if(!columns.some(c=>c.name==="preset_name"))await db.run("ALTER TABLE probe_schedule ADD COLUMN preset_name VARCHAR(16) NOT NULL DEFAULT 'model'")
+    await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[45,Date.now()])
   }
 }

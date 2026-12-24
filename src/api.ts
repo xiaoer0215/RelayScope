@@ -4,7 +4,7 @@ import {installCatalog} from "./data"
 import {installMonitoring,snapshot} from "./health"
 import {loadBriefs} from "./verification"
 import type {PublicIndex,SessionStatus} from "./contracts"
-import {protectedActions,type AuthOptions,type ReadChallenge} from "./sign-in-policy"
+import {protectedActions,type AuthOptions} from "./sign-in-policy"
 
 let sessionPromise:Promise<SessionStatus>|undefined
 let readingSession:Promise<SessionStatus>|undefined
@@ -29,7 +29,13 @@ export function sessionInfo(refresh=false){
 }
 export class RequestError extends Error{
   status:number
-  constructor(message:string,status:number){super(localizedError(message));this.status=status}
+  upstreamStatus?:number|null
+  constructor(message:string,status:number,upstreamStatus?:number|null){
+    super(localizedError(message))
+    this.status=status
+    if(upstreamStatus===null||typeof upstreamStatus==="number"&&Number.isInteger(upstreamStatus)&&upstreamStatus>=100&&upstreamStatus<=599)
+      this.upstreamStatus=upstreamStatus
+  }
 }
 export function messageFor(error:unknown){
   return error instanceof RequestError?error.message:error instanceof DOMException&&error.name==="AbortError"?tr("检测已取消"):tr("未能取得服务响应，请检查连接后重试。")
@@ -39,7 +45,7 @@ async function send<T>(path:string,options:RequestInit):Promise<T>{
   if(!result.ok){
     if(result.status===401||result.status===403)invalidateSession()
     const problem=await result.json().catch(()=>({}))
-    throw new RequestError(problem.error??"操作未完成，请刷新页面。",result.status)
+    throw new RequestError(problem.error??"操作未完成，请刷新页面。",result.status,problem.upstreamStatus)
   }
   return result.json()
 }
@@ -54,8 +60,11 @@ export function signInOptions(signal?:AbortSignal){
 export function isReviewAction(path:string){
   return ["reviews","account/review-reply","account/site-reply","account/review-flags","account/appeals"].includes(path)
 }
-export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,readChallenge?:ReadChallenge):Promise<T>{
+export class ChallengeCancelled extends Error{}
+export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,onDispatch?:()=>void):Promise<T>{
   const actions=protectedActions(path,payload)
+  const page=actions.length?location.href:undefined
+  const trigger=actions.length?document.activeElement:null
   const body=JSON.stringify(payload)
   if(payload&&typeof payload==="object")for(const field of ["token","username","password","code","cards","prompt","newPassword","materials"])delete (payload as Record<string,unknown>)[field]
   const reviewAction=isReviewAction(path)
@@ -69,16 +78,19 @@ export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,re
   if(actions.length){
     const {turnstile}=await signInOptions(signal)
     const action=turnstile&&actions.find(name=>turnstile.actions.includes(name))
+    if(page!==location.href)throw new ChallengeCancelled()
     if(turnstile&&action){
-      const inline=readChallenge?.(turnstile.siteKey,action)
-      if(inline===null)throw new RequestError("请先完成人机验证。",400)
-      try{headers["x-turnstile-token"]=inline??await (await import("./turnstile")).requestProof(turnstile.siteKey,action,signal)}
+      try{headers["x-turnstile-token"]=await (await import("./turnstile")).requestProof(turnstile.siteKey,action,signal,trigger)}
       catch(error){
         if(signal?.aborted)throw error
-        throw new RequestError(error instanceof DOMException&&error.name==="AbortError"?"人机验证已取消。":"人机验证失败，请重试。",400)
+        if(error instanceof DOMException&&error.name==="AbortError")throw new ChallengeCancelled()
+        throw new RequestError("人机验证失败，请重试。",400)
       }
+      if(page!==location.href)throw new ChallengeCancelled()
     }
   }
+  signal?.throwIfAborted()
+  onDispatch?.()
   const result=await send<T>(path,{method:"POST",headers,body,signal})
   if(path.startsWith("session/")||["account/register","account/login","account/email/login","account/password/reset","account/logout","account/password","account/operator"].includes(path)){
     invalidateSession()

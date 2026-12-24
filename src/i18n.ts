@@ -59,6 +59,8 @@ export function localizedBankLabel(label:string):string{
 export function localizedError(source:string){
   if(!source||language===defaultLanguage)return source
   if(keys.has(source))return tr(source)
+  const budget=source.match(/^每轮最多需要 (\d+) 次请求（含 1 次连通探测），超过授权上限 (\d+) 次，请选择其他方案。$/)
+  if(budget)return tr("每轮最多需要 {{total}} 次请求（含 1 次连通探测），超过授权上限 {{limit}} 次，请选择其他方案。",{total:budget[1],limit:budget[2]})
   return source.split(" · ").map(piece=>tr(piece)).join(" · ")
 }
 export function brandName(){

@@ -182,6 +182,11 @@
 .station-heading h2{font-size:18px;white-space:nowrap}
 .station-heading>div:first-child>span{color:var(--soft);font-size:12px}
 .station-heading .read-link{font-size:12px;gap:5px}
+.onboarding>.station-heading>div:first-child{min-width:0;flex-wrap:wrap;row-gap:3px;overflow-wrap:anywhere}
+.onboarding>.station-heading>.read-link{flex:none;max-width:46%;overflow-wrap:anywhere}
+.evidence-block .station-heading{flex-wrap:wrap}
+.evidence-block .station-heading>div:first-child{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.evidence-block .source-switch{max-width:100%;flex-wrap:wrap}
 .plan-block,.evidence-block,.onboarding{margin-top:30px}
 .plan-table{scroll-margin-block-start:74px;outline:none}
 .group-pages,.group-pages nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -213,15 +218,15 @@
 .plan-ratio-bar i[data-empty=true]{background:#bfc7d1}
 .plan-models{gap:6px;font-size:12px}
 .plan-models span{margin-left:2px;color:var(--soft);white-space:nowrap}
-.plan-row .plan-health{flex-direction:column;align-items:start;font-size:13px;color:#26344b;font-weight:590}
+.plan-row .plan-health{min-width:0;flex-direction:column;align-items:start;font-size:13px;color:#26344b;font-weight:590}
 .plan-health>span{display:flex;align-items:center;gap:7px}
-.plan-health small{line-height:1.4;margin-top:2px;font-weight:420}
+.plan-health small{max-width:100%;overflow-wrap:anywhere;line-height:1.4;margin-top:2px;font-weight:420}
 .plan-health .status-text{font-size:0;gap:0}
 .plan-setup{gap:4px;font-size:12.5px;color:var(--hot);justify-self:end}
 .plan-choices,.connection-models>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .plan-choices{padding:0 20px 14px 40px}
 .plan-choices>span{color:var(--soft);font-size:11.5px;margin-right:4px}
-.plan-choices button,.connection-models button{display:inline-flex;gap:5px;align-items:center;background:#fff;border:1px solid #e2e6ec;color:#394454;border-radius:4px;font-size:11.5px;line-height:1.45;padding:4px 7px}
+.plan-choices button,.connection-models button{display:inline-flex;max-width:100%;overflow-wrap:anywhere;gap:5px;align-items:center;background:#fff;border:1px solid #e2e6ec;color:#394454;border-radius:4px;font-size:11.5px;line-height:1.45;padding:4px 7px}
 .plan-choices button:hover,.connection-models button:hover{border-color:#efa47e}
 .plan-choices button[aria-pressed=true],.connection-models button[aria-pressed=true]{color:var(--hot);background:#fff0e6;border-color:#ffbc98;font-weight:540}
 .plan-hint{color:var(--soft);font-size:11.5px;gap:6px;margin-top:10px}
@@ -237,7 +242,7 @@
 .evidence-block .probe-endpoint{display:block;color:#667488;white-space:normal;overflow-wrap:anywhere;font-size:11.5px}
 .setup-box{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr)}
 .setup-box>div{padding:20px 22px;min-width:0}
-.connection-info{border-right:1px solid var(--line)}
+.connection-info{border-right:1px solid var(--line);overflow-wrap:anywhere}
 .setup-box h3{font-size:15px;gap:7px}
 .connection-info h3 span{font-size:11.5px;color:var(--soft);font-weight:450;background:#f4f6f9;border-radius:4px;padding:3px 6px}
 .setup-box p{color:var(--text);font-size:13px;line-height:1.8;margin-top:9px}
@@ -455,7 +460,6 @@
   .plan-row .plan-models img{display:none}
   .plan-header+.plan-item{border-radius:5px 5px 0 0}
   .plan-choices button,.connection-models button{font-size:11px;padding:4px 5px}
-  .evidence-block .station-heading{flex-wrap:wrap}
   .evidence-block .chosen-time>div{flex-wrap:wrap}
   .evidence-block .source-switch button{padding-inline:6px}
   .time-picker select{font-size:10.5px}

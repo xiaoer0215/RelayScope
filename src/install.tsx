@@ -2,7 +2,8 @@ import {useEffect,useId,useRef,useState,type FormEvent} from "react"
 import {createRoot} from "react-dom/client"
 import {ArrowLeft,ArrowRight,Check,CheckCircle2,CircleAlert,Database,Eye,EyeOff,HardDrive,Info,LoaderCircle,LockKeyhole,ShieldCheck} from "lucide-react"
 import {useTranslation} from "react-i18next"
-import {href,localizedError,tr} from "./i18n"
+import {href,localizedError} from "./i18n"
+import {installClient,InstallError,type InstallStatus,type DatabaseCheck,type Driver,type Mode} from "./install-session"
 import {Brand} from "./visuals"
 import {LanguageMenu} from "./language-menu"
 import {Button} from "./ui/button"
@@ -11,55 +12,8 @@ import {Input} from "./ui/input"
 import {ValidationNotice} from "./ui/validation-notice"
 import {NativeSelect,NativeSelectOption} from "./ui/native-select"
 
-type Driver="sqlite"|"mysql"
-type Mode="live"|"demo"
-type InstallStatus={
-  driver:Driver
-  available:Driver[]
-  redis:boolean
-  defaultMode:Mode
-  csrf:string
-}
-type DatabaseCheck={
-  ticket:string
-  driver:Driver
-  redis:boolean
-  mode?:Mode
-}
 type Administrator={login:string,password:string,confirm:string}
-
-class InstallError extends Error{
-  readonly status:number
-  constructor(message:string,status:number){
-    super(message)
-    this.status=status
-  }
-}
-
-async function request<T>(path:string,options:{csrf?:string,data?:unknown,signal?:AbortSignal}={}):Promise<T>{
-  const response=await fetch("/api/v1/install"+path,{
-    method:options.csrf?"POST":"GET",
-    credentials:"same-origin",
-    cache:"no-store",
-    redirect:"error",
-    signal:options.signal,
-    ...(options.csrf?{
-      headers:{"Content-Type":"application/json","csrf-token":options.csrf},
-      body:JSON.stringify(options.data)
-    }:{})
-  })
-  if(response.status===404){
-    location.replace(href("ops"))
-    throw new InstallError("",404)
-  }
-  const result=await response.json().catch(()=>undefined)
-  if(!response.ok){
-    const message=typeof result?.error==="string"?localizedError(result.error):tr("安装服务暂时不可用，请稍后重试。")
-    throw new InstallError(message,response.status)
-  }
-  if(!result)throw new InstallError(tr("安装服务暂时不可用，请稍后重试。"),response.status)
-  return result as T
-}
+const install=installClient(location.origin)
 
 function Installer(){
   const {t}=useTranslation()
@@ -94,15 +48,15 @@ function Installer(){
     const timeout=window.setTimeout(()=>{timedOut=true;controller.abort()},15000)
     setStatus(undefined)
     setError("")
-    request<InstallStatus>("",{signal:controller.signal}).then(result=>{
+    install.status(controller.signal).then(result=>{
       if(controller.signal.aborted)return
       setDriver(result.driver)
       setMode(result.defaultMode)
       setStatus(result)
     }).catch(problem=>{
       if(controller.signal.aborted&&!timedOut)return
-      if(problem instanceof InstallError&&problem.status===404)return
-      setError(problem instanceof InstallError?problem.message:t("Could not reach the setup service. Check the connection and try again."))
+      if(problem instanceof InstallError&&problem.status===404)return location.replace(href("ops"))
+      setError(problem instanceof InstallError?localizedError(problem.message):t("Could not reach the setup service. Check the connection and try again."))
     }).finally(()=>window.clearTimeout(timeout))
     return ()=>{controller.abort();window.clearTimeout(timeout)}
   },[attempt,t])
@@ -131,7 +85,8 @@ function Installer(){
     setBusy(true)
     try{
       if(step===0){
-        const result=await request<DatabaseCheck>("/database",{csrf:status.csrf,data:{driver}})
+        setCheck(undefined)
+        const result=await install.check(status,driver,setStatus)
         setCheck(result)
         setDriver(result.driver)
         if(result.mode)setMode(result.mode)
@@ -142,21 +97,18 @@ function Installer(){
         setStep(0)
         setError(t("Run the database check before initializing the system."))
       }else{
-        await request("/finish",{
-          csrf:status.csrf,
-          data:{ticket:check.ticket,login:values.login.trim(),password:values.password,mode}
-        })
+        await install.finish(status,{ticket:check.ticket,login:values.login.trim(),password:values.password,mode})
         setValues({login:"",password:"",confirm:""})
         location.replace(href("ops"))
       }
     }catch(problem){
-      if(problem instanceof InstallError&&problem.status===404)return
-      if(step===3&&problem instanceof InstallError&&problem.status===403){
+      if(problem instanceof InstallError&&problem.status===404)return location.replace(href("ops"))
+      if(step===3&&problem instanceof InstallError&&problem.recheck){
         setCheck(undefined)
         setStep(0)
         setError(t("The database check expired. Run it again. Your administrator details have been kept on this page."))
       }else{
-        setError(problem instanceof InstallError?problem.message:t("Could not reach the setup service. Check the connection and try again."))
+        setError(problem instanceof InstallError?localizedError(problem.message):t("Could not reach the setup service. Check the connection and try again."))
       }
     }finally{
       pending.current=false

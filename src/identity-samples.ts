@@ -1,6 +1,7 @@
+import {gptWaiver,type GptFingerprintRules} from "./gpt-fingerprint.ts"
 import type {ReplayCode} from "./chanshui-replay.ts"
 import {numericMinimum,parseNumericReply} from "./chanshui-numeric.ts"
-import {fingerprintDecision} from "./chanshui-score.ts"
+import {fingerprintDecision,fingerprintPercent} from "./chanshui-score.ts"
 import {referenceFamily} from "./chanshui-family.ts"
 import {numericCoverage} from "./fingerprint-types.ts"
 import type {Model} from "./data.ts"
@@ -64,7 +65,7 @@ export function formatWeight(value:number){
   if(!Number.isFinite(value)||value<0||value>1)return "—"
   if(value>0&&value<.0001)return "<0.01%"
   const rounded=Math.round(value*10000)
-  for(const threshold of [5000,8000]){
+  for(const threshold of [5000,8000,9000]){
     if(rounded===threshold&&value>threshold/10000)return ">"+threshold/100+"%"
   }
   for(const threshold of [6000,9000,9990,10000]){
@@ -72,7 +73,7 @@ export function formatWeight(value:number){
   }
   return rounded/100+"%"
 }
-export function classifyIdentity(result:ModelRanking,target:string,families:Map<string,string>){
+export function classifyIdentity(result:ModelRanking,target:string,families:Map<string,string>,rules?:GptFingerprintRules){
   const first=result.candidates[0]
   if(!first||!result.used||result.decision==="invalid")return
   const candidate=target||first.id
@@ -93,8 +94,11 @@ export function classifyIdentity(result:ModelRanking,target:string,families:Map<
   else if(fp.suspicious)decision="suspicious"
   else decision="unclear"
   // A blind search has no claim against which to score a substitution.
-  const score=result.replay?.length?0:!complete||!known?null:target?fp.points*10:Math.round(top*100)
-  return {score,decision,candidate,votes,clear:!["unclear","partial","replay","suspicious"].includes(decision),weight,complete}
+  const score=result.replay?.length?0:!complete||!known?null:!target?Math.round(top*100):fp.conflict?0:fingerprintPercent(weight)
+  const second=result.candidates[1]
+  const waiver=decision==="aligned"&&score!==100&&rules?gptWaiver(rules,target,
+    {...first,family:families.get(first.id)??""},second&&{...second,family:families.get(second.id)??""}):undefined
+  return {score:waiver?100:score,...(waiver?{gptWaiver:waiver}:{}),decision,candidate,votes,clear:!["unclear","partial","replay","suspicious"].includes(decision),weight,complete}
 }
 
 // Sum weights across versions, but keep the per-response family votes independent.

@@ -1,5 +1,5 @@
 import {useConfirm} from "../ui/confirm"
-import {scheduledPlan} from "../verification-plan"
+import {GrantPlanEditor,GrantPlanField,grantPlanLabel,useGrantPlan} from "../grant-plan"
 import {grantSummary,grantAdvice,monitorPoint} from "../grant-summary"
 import {newTabProps,tr} from "../i18n"
 import {useEffect,useRef,useState} from "react"
@@ -62,14 +62,11 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
   const {fail}=useOps()
   const [visible,reveal]=useState(false)
   const [confirmed,consent]=useState(false)
-  const [auto,verify]=useState(true)
   const account=useRef<HTMLInputElement>(null)
   const password=useRef<HTMLInputElement>(null)
   const token=useRef<HTMLInputElement>(null)
   const group=site.groups.find(g=>g.id===gid)??site.groups[0]
   const model=group?.modelIds.includes(mid)?mid:group?.modelIds[0]
-  const suite=data.suites.find(s=>s.model===model&&s.enabled)
-  const plan=suite&&group?scheduledPlan(suite,data.models.find(m=>m.id===model)?.alias??"",group.protocol):undefined
   const records=data.grants.filter(g=>g.service===site.id&&!g.revokedAt&&g.consentedAt)
   const existing=records.find(g=>g.group===group?.id&&g.model===model&&g.line===data.probeLine)
   const matched=data.applications.find(a=>a.stage==="approved"&&a.domain===site.domain&&a.detected?.accountRead)?.detected?.accountRead
@@ -110,6 +107,7 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
     !site.active||real?.simulated?tr("仅已展示的真实服务商可接入探测。"):
     !group||!model?tr("请先在下方核实接入分组、协议和型号并保存。历史分组仅供核对。"):
     !data.vaultEnabled?tr("请先配置供应商托管密钥。"):!permitted?tr("该 API 来源需先加入部署环境的 PROBE_ORIGINS。"):""
+  const selection=useGrantPlan("ops",!blocked&&!existing&&group&&model?{service:site.id,group:group.id,model,line:data.probeLine}:undefined,"model")
   const reset=()=>{
     consent(false)
     if(token.current)token.current.value=""
@@ -126,11 +124,12 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
     }catch(e){fail(messageFor(e))}finally{setTesting(false)}
   }
   async function connect(){
+    if(!selection.ready||busy)return
     const value=token.current?.value.trim()
     if(!value||!confirmed||!model||!group){fail(tr("请填写专用探测令牌并确认授权。"));return}
     reset()
     const result=await save<{id:string}>("grants",{service:site.id,group:group.id,model,line:data.probeLine,destination:site.access,
-      suiteEnabled:!!plan?.allowed&&auto,confirmed:true,token:value},data.worker?tr("已接入，正在安排首次探测"):tr("已接入专用令牌"))
+      ...selection.scope,confirmed:true,token:value},data.worker?tr("已接入，正在安排首次探测"):tr("已接入专用令牌"))
     if(result&&!data.worker)await save("run",{id:result.id},tr("首次探测完成"))
   }
   return <Block title={tr("探测接入")} help={tr("专用账号可辅助识别倍率。持续探测使用单独授权的分组令牌。")}
@@ -155,9 +154,11 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
       {verified&&<p className="ops-help" role="status">{verified}</p>}
       <div className="probe-title"><Activity size={15}/>{tr("分组令牌")}<span>{records.length?tr("已授权")+" · "+records.length:tr("尚未接入")}</span></div>
       {records.map(row=><div key={row.id} className="probe-row flex flex-wrap items-center justify-between gap-2.5 rounded-md border bg-slate-50 px-3.5 py-3">
-        <div><b>{site.groups.find(g=>g.id===row.group)?.name??row.group} · {name(row.model)}</b><small>{row.suiteEnabled?tr("连通性与自动验真"):tr("连通性")}{row.firstRun?tr(" · 首次 ")+timestamp(row.firstRun):""}</small></div>
+        <div><b>{site.groups.find(g=>g.id===row.group)?.name??row.group} · {name(row.model)}</b><small>{grantPlanLabel(row)}{row.firstRun?tr(" · 首次 ")+timestamp(row.firstRun):""}</small></div>
         <GrantResult grant={row}/>
         <div className="ops-links">
+          <GrantPlanEditor row={row} area="ops" title={site.domain+" · "+(site.groups.find(g=>g.id===row.group)?.name??row.group)+" · "+name(row.model)}
+            busy={busy||changed} save={input=>save("grants/preset",input,tr("探测方案已更新"))}/>
           {row.consentedAt&&row.source==="operator"&&<Button type="button" variant="outline" disabled={busy||changed} onClick={async()=>{
             if(await confirmAction(tr("调用该授权模型一次生成鹈鹕骑行图，按上游实际用量计费，结果公开展示。")))void save("pelican",{id:row.id,confirmed:true},tr("已生成并展示"))
           }}>{tr("生成鹈鹕")}</Button>}
@@ -174,11 +175,11 @@ export function ServiceProbes({site,changed,dirty,onConnected,preview}:{site:Sit
           <label>{tr("探测型号")}<NativeSelect value={model} onChange={e=>{selectModel(e.target.value);reset()}}>{group.modelIds.map(id=><option key={id} value={id}>{name(id)}</option>)}</NativeSelect></label>
           <span>{tr(protocols[group.protocol].title)}</span>
         </div>
-        {existing?<p className="ops-help">{tr("该组合已有授权，请先撤销。")}</p>:<>
+        {existing?<p className="ops-help">{tr("已授权")} · {grantPlanLabel(existing)}</p>:<>
           <label>{tr("专用探测令牌")}<Input type="password" ref={token} autoComplete="new-password" maxLength={4096} placeholder={tr("粘贴站方授权、已限额的 API Key")}/></label>
-          <label className="probe-check"><input type="checkbox" disabled={!plan?.allowed} checked={!!plan?.allowed&&auto} onChange={e=>{verify(e.target.checked);consent(false)}}/>{suite&&plan?plan.allowed?tr("连通后自动验真 · ")+suite.label+tr(" · 每轮最多 ")+plan.maximum+tr(" 个验真请求"):tr("该方案超过现有授权的每轮请求上限，请调整执行预算"):tr("该型号暂未启用验真方案，仅检测连通性")}</label>
-          <label className="probe-check"><input type="checkbox" checked={confirmed} onChange={e=>consent(e.target.checked)}/>{tr("已获站方授权，对")} {site.access} {tr("按全局频率持续探测并公开结果，调用会消耗额度。")}</label>
-          <div><Button type="button" disabled={busy||!confirmed} onClick={connect}><Activity size={15}/>{tr("接入并开始探测")}</Button></div>
+          <GrantPlanField state={selection} disabled={busy} onChange={()=>consent(false)}/>
+          <label className="probe-check"><input type="checkbox" disabled={busy||!selection.ready} checked={confirmed} onChange={e=>consent(e.target.checked)}/>{tr("已获站方授权，对")} {site.access} {tr("按全局频率持续探测并公开结果，调用会消耗额度。")}</label>
+          <div><Button type="button" disabled={busy||!confirmed||!selection.ready} onClick={connect}><Activity size={15}/>{tr("接入并开始探测")}</Button></div>
         </>}
       </>}
     </div>

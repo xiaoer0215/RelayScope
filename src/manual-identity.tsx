@@ -1,5 +1,8 @@
+import {settings} from "./config"
+import {waiverExplanation,waiverScoringNote,waiverTitle} from "./gpt-waiver-note"
 import {ManualLab} from "./manual-lab"
 import {BrainCircuit} from "lucide-react"
+import {fingerprintScoringNote,scoreTone} from "./report-rating"
 import {replayLabels} from "./chanshui-replay"
 import {useEffect,useMemo,useRef,useState} from "react"
 import {Check,ChevronDown,Languages,Layers3,ScanSearch,Target,CircleCheck,CircleAlert,CircleDashed,Ellipsis,Fingerprint,Info,LoaderCircle,RotateCw,ScanLine,Trash2} from "lucide-react"
@@ -71,7 +74,7 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
   const display=(id:string)=>series?familyNames.get(id)??id:id
   const ref=useRef<HTMLElement>(null)
   useEffect(()=>{ref.current?.focus({preventScroll:true});ref.current?.scrollIntoView({block:"start"})},[rank])
-  const result=classifyIdentity(rank,target,series?familyKeys:families)
+  const result=classifyIdentity(rank,target,series?familyKeys:families,series?undefined:settings.gptFingerprint)
   if(!result)return <section className="manual-output invalid" tabIndex={-1} ref={ref} role="alert">
     <h2>{tr("未识别到可比对的模型指纹")}</h2>
     <p>{tr("数字排列与模型样本差异过大。请在新对话中重新采样，关闭代码执行和其他工具。")}</p>
@@ -81,32 +84,32 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
   const progress=!result.complete
   const top=rank.candidates[0].weight??0
   const MainIcon=progress?CircleDashed:result.clear&&(!target||result.decision==="aligned")?CircleCheck:CircleAlert
-  const heading=series&&result.decision==="aligned"?"与目标系列吻合":series&&result.decision==="substituted"?"疑似系列不符":
+  const questionable=!!target&&!series&&!progress&&result.weight!==null&&result.weight<=.5&&result.decision!=="replay"&&result.decision!=="substituted"
+  const heading=questionable?"型号存疑":series&&result.decision==="aligned"?"与目标系列吻合":series&&result.decision==="substituted"?"疑似系列不符":
     result.decision==="unclear"?"证据不足，暂无法判定":decisions[result.decision]
   const gates=[
     {label:tr("有效样本"),value:String(rank.used),limit:"3",ok:rank.used>=3},
     {label:tr("首选权重"),value:formatWeight(top),limit:"60%",ok:top>=.6}
   ]
   const score=target?result.score??null:Math.round(top*100)
-  const ringLabel=result.decision==="aligned"?tr("完全一致"):result.decision==="identified"?tr("已识别"):
-    result.decision==="unclear"||progress?tr("证据不足"):tr("需要复核")
-  return <section className="manual-output" ref={ref} tabIndex={-1} data-decision={result.decision} aria-label={tr("自测结果")}>
+  const ringLabel=tr(target?"指纹得分":"首选权重")
+  return <section className="manual-output" ref={ref} tabIndex={-1} data-decision={result.decision} data-questionable={questionable} aria-label={tr("自测结果")}>
     <div className="manual-summary">
       <div className="manual-figure">
-        <div className="manual-score-ring" aria-label={score===null?tr("暂无得分"):score+"% · "+ringLabel}>
+        <div className="manual-score-ring" role="img" data-score-tone={scoreTone(score)} data-zero={score===0} aria-label={score===null?tr("暂无得分"):score+"% · "+ringLabel}>
           <svg viewBox="0 0 128 128" aria-hidden="true"><circle className="manual-ring-track" cx="64" cy="64" r="54"/><circle className="manual-ring-fill" cx="64" cy="64" r="54" pathLength="100" strokeDasharray={(score??0)+" 100"}/></svg>
-          <strong>{score===null?"—":score}<small>%</small></strong>
+          <strong>{score===null?"—":<>{score}<small>%</small></>}</strong>
         </div>
         <span>{ringLabel}</span>
-        <em>{tr(target?"指纹得分":"首选权重")}</em>
       </div>
       <div className="manual-answer">
         <h2><MainIcon size={19}/>{tr(heading)}</h2>
         <p>{target&&<span>{tr(series?"所测系列":"所测型号")} <bdi>{display(target)}</bdi></span>}<span>{tr(series?"最接近的系列":"最接近的型号")} <bdi>{display(rank.winner)}</bdi></span></p>
         <p>{progress?tr("已取得 {{count}} 条有效回复，补齐三条后再判断型号。",{count:rank.used}):
           result.decision==="replay"?rank.replay?.map(code=>tr(replayLabels[code])).join(" · "):
+          questionable?tr("所测型号的参考权重偏低，可能存在能力下降或调用其他型号的情况。建议更换时段复测。"):
           result.decision==="suspicious"?tr("候选指向其他型号，证据尚未达到确认替换的阈值。"):
-          result.decision==="unclear"?tr(target?"候选证据不足，保留指纹分，不确认型号。":"候选接近或逐条结果有分歧，建议重新采样。"):
+          result.decision==="unclear"?tr("候选接近或逐条结果有分歧，建议重新采样。"):
           series?coverage??tr("系列结果合并了不同版本的权重。要确认具体版本，请切换到核对型号。"):
           !target?tr("选择服务商标注的型号，可直接核对是否相符。"):
           tr("指纹得分仅衡量本次数字样本，不能证明模型来源。")}</p>
@@ -115,6 +118,10 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
         <span>{tr("逐条命中")} <bdi>{result.votes} / {rank.used}</bdi></span>
       </div>
     </div>
+    {result.gptWaiver&&result.weight!==null&&<aside className="gpt-waiver-note" role="note">
+      <strong><CircleCheck size={16} aria-hidden="true"/>{waiverTitle(result.gptWaiver)}</strong>
+      <p>{waiverExplanation(result.gptWaiver,target,rank.candidates[1]?.id,result.weight)}</p>
+    </aside>}
     {!progress&&<div className="identity-gates" aria-label={tr("判定条件")}>
       {gates.map(({label,value,limit,ok})=><div key={label} data-ok={ok}>
         {ok?<CircleCheck size={15} aria-label={tr("已达到")}/>:<CircleAlert size={15} aria-label={tr("未达到")}/>}
@@ -123,7 +130,7 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
     </div>}
     <div className="result-body">
       <section><h3>{tr(series?"候选系列":"候选型号")}</h3>
-        {candidates.map(({id,weight})=><div className="model-likelihood" data-target={id===target} key={id}>
+        {candidates.map(({id,weight})=><div className="model-likelihood" data-target={id===target} data-score-tone={id===target&&weight!==null?scoreTone(weight*100):undefined} key={id}>
           <span><small>{String(rank.candidates.findIndex(c=>c.id===id)+1).padStart(2,"0")}</small><bdi>{display(id)}</bdi>{id===target&&<Check size={13} aria-label={tr(series?"所测系列":"所测型号")}/>}</span>
           {weight!==null&&<><div><i style={{width:100*weight+"%"}}/></div><bdi>{formatWeight(weight)}</bdi></>}
         </div>)}
@@ -131,7 +138,7 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
       <section><h3>{tr("逐条识别")}</h3>
         {selected.map((row,i)=><div key={row.index} className="individual-vote"><span>{tr("样本 {{index}}",{index:row.index+1})}</span>
           <bdi>{display(rank.individual[i])||tr("无法区分")}</bdi></div>)}
-        <p><Info size={14}/>{tr(target?"至少 3 组有效回复。其他候选权重达到 99.9% 或检测到回放特征时，指纹项计零分。满分不证明型号。":"自动识别只显示候选权重，选定目标后可核对指纹。")}</p>
+        <p><Info size={14}/>{tr(result.gptWaiver?waiverScoringNote:target?fingerprintScoringNote:"自动识别只显示候选权重，选定目标后可核对指纹。")}</p>
       </section>
     </div>
     {raw.used>=3&&(raw.candidates[0]?.weight??1)<.6&&!raw.replay?.length&&<ManualBehavior family={raw.winningFamily}/>}

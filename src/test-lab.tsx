@@ -10,12 +10,11 @@ import type {DrawingResult} from "./usage"
 import {newTabProps,href,tr} from "./i18n"
 import {useEffect,useMemo,useRef,useState} from "react"
 import {ArrowRight,Bike,Fingerprint,FlaskConical,Globe2,Image,Database,KeyRound,Layers3,LockKeyhole,Play,RefreshCw,ScanSearch,ScanLine,ShieldCheck,Wrench,Zap} from "lucide-react"
-import {get,messageFor,post,RequestError} from "./api"
+import {ChallengeCancelled,get,messageFor,post,RequestError} from "./api"
 import {models,providers,protocols,publishedGroup,ratioText} from "./data"
 import {Link,useApp} from "./state"
 import {useTokenModels} from "./use-token-models"
-import {useAuthOptions} from "./use-auth-options"
-import {useInlineChallenge} from "./inline-challenge"
+import {ModelListFailure} from "./model-list-failure"
 import {ModelIcon} from "./visuals"
 import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
@@ -39,8 +38,6 @@ function verificationPlan(catalog:PlanCatalog|undefined,name:string){
 export function TestLab(){
   const {r,go,notify}=useApp()
   const drawingOnly=r.tab==="pelican"
-  const {options:auth}=useAuthOptions(true)
-  const challenge=useInlineChallenge(auth,drawingOnly?"pelican":"verify")
   const [drawing,showDrawing]=useState<DrawingResult>()
   const [drawingStart,setDrawingStart]=useState(0)
   const [recentRevision,setRecentRevision]=useState(0)
@@ -56,6 +53,14 @@ export function TestLab(){
   const tokenModels=useTokenModels(initial?.alias??"",address,discoveryProtocol,r.site?undefined:setAddress)
   const {password,alias,ids,status,notice}=tokenModels
   const discovering=status==="loading",manual=status==="manual"
+  const retryFocus=useRef(false)
+  useEffect(()=>{
+    if(!retryFocus.current||status==="loading")return
+    retryFocus.current=false
+    // The manual input is replaced by a disabled select during a retry.
+    if(!tokenModels.failure&&document.activeElement===document.body)
+      document.getElementById("token-model")?.focus({preventScroll:true})
+  },[status,tokenModels.failure])
   const tokenizer=true,recover=true,compareStyle=true,tools=true,injection=true
   const specific={model:"",parameters:false,knowledge:false}
   const capabilities:{vision?:boolean,web?:boolean,cache?:boolean,conversation?:boolean}={}
@@ -68,6 +73,7 @@ export function TestLab(){
   }
   const kind:TestKind=mode==="quick"?"quick":"full"
   const [busy,pending]=useState(false),[cancelling,setCancelling]=useState(false)
+  const [preparing,prepare]=useState(false)
   const [failed,setFailed]=useState(false),[reload,refresh]=useState(0),[now,tick]=useState(Date.now)
   const [progress,setProgress]=useState<VerificationProgress|null>(null),[connectionIssue,setConnectionIssue]=useState(false)
   const control=useRef<AbortController|null>(null),jobId=useRef("")
@@ -171,44 +177,50 @@ export function TestLab(){
   }
   async function run(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault()
-    if(busy||discovering||!challenge.ready)return
+    if(control.current||busy||discovering||!plans.length||plan?.enabled===false)return
     if(!base||!validName||!password.current?.value.trim()){notify(tr("请填写有效的接口地址、API Key 和模型 ID。"),"error");return}
     notify("")
     const publicName=""
     const progressId=crypto.randomUUID(),controller=new AbortController()
+    control.current=controller
+    prepare(true)
     if(drawingOnly){
-      const began=Date.now()
-      setDrawingStart(began);tick(began)
-      pending(true);control.current=controller;showDrawing(undefined)
-      if(window.matchMedia("(max-width:760px)").matches){
-        requestAnimationFrame(()=>drawingArea.current?.scrollIntoView({block:"start",behavior:"instant"}))
-      }
+      let began=0
       try{
-        const result=await post<DrawingResult>("verification/pelican",{address,alias:name,protocol,token:password.current.value.trim()},controller.signal,challenge.read)
+        const result=await post<DrawingResult>("verification/pelican",{address,alias:name,protocol,token:password.current.value.trim()},controller.signal,()=>{
+          began=Date.now()
+          setDrawingStart(began);tick(began)
+          prepare(false);pending(true);showDrawing(undefined)
+          if(window.matchMedia("(max-width:760px)").matches){
+            requestAnimationFrame(()=>drawingArea.current?.scrollIntoView({block:"start",behavior:"instant"}))
+          }
+        })
         showDrawing(result)
         if(result.state==="ready")setRecentRevision(value=>value+1)
       }catch(error){
-        if(!controller.signal.aborted){
-          showDrawing({state:"failed",durationMs:Date.now()-began})
+        if(!controller.signal.aborted&&!(error instanceof ChallengeCancelled)){
+          if(began)showDrawing({state:"failed",durationMs:Date.now()-began})
           notify(messageFor(error),"error")
         }
       }
-      finally{pending(false);control.current=null}
+      finally{prepare(false);pending(false);control.current=null}
       return
     }
-    control.current=controller;jobId.current=progressId
     const routing={declared,group:groupHint,fallback:selection.fallback}
     const payload={progressId,...(claudeCount?{claudeChecks,claudeKnowledge}:{}),...(advanced&&full?{conversation,concurrency:Number(concurrency),timeoutSeconds:timeout?Number(timeout):undefined}:{}),share:true,providerName:publicName||undefined,binding:bound?{service:bound.service,group:bound.group}:undefined,pelican,...checks,behavior:behavior.enabled,requestLimit:count,expanded:!fast,tokenizer:useTokenizer,recovery,extension,routing,bankId:plan?.numeric?.bankId??plans[0]?.numeric?.bankId,address,alias:name,protocol,suiteNumber:plan?.number??1,kind,preset:mode==="quick"?undefined:mode,token:password.current.value.trim()}
-    setProgress({status:"queued",percent:0,completed:0,total:count,requestCount:0,requestTotal:count,protocol,startedAt:Date.now(),currentLabel:"准备检测方案",
-      detectors:[...enabled.map(item=>({id:item.id,label:item.label,status:"waiting" as const,completed:0,total:0})),
-        ...(claudeCount?[{id:"claude",label:"Claude 5.6 专属核对",status:"waiting" as const,completed:0,total:claudeCount}]:[])]})
-    pending(true);tick(Date.now());setConnectionIssue(false)
-    requestAnimationFrame(()=>document.getElementById("verification-progress")?.scrollIntoView({block:"start",behavior:"instant"}))
+    function startProgress(){
+      jobId.current=progressId
+      setProgress({status:"queued",percent:0,completed:0,total:count,requestCount:0,requestTotal:count,protocol,startedAt:Date.now(),currentLabel:"准备检测方案",
+        detectors:[...enabled.map(item=>({id:item.id,label:item.label,status:"waiting" as const,completed:0,total:0})),
+          ...(claudeCount?[{id:"claude",label:"Claude 5.6 专属核对",status:"waiting" as const,completed:0,total:claudeCount}]:[])]})
+      prepare(false);pending(true);tick(Date.now());setConnectionIssue(false)
+      requestAnimationFrame(()=>document.getElementById("verification-progress")?.scrollIntoView({block:"start",behavior:"instant"}))
+    }
     try{
       let job:VerificationJob
-      try{job=await post<VerificationJob>("verification/jobs",payload,controller.signal,challenge.read)}
+      try{job=await post<VerificationJob>("verification/jobs",payload,controller.signal,startProgress)}
       catch(error){
-        if(controller.signal.aborted)throw error
+        if(controller.signal.aborted||!jobId.current)throw error
         // Recover the known job ID without resubmitting any paid upstream calls.
         try{job=await get<VerificationJob>("verification/jobs/"+progressId,controller.signal)}
         catch{throw error}
@@ -230,20 +242,24 @@ export function TestLab(){
         }
       }
     }catch(error){
+      if(error instanceof ChallengeCancelled)return
       if(!controller.signal.aborted)notify(messageFor(error),"error")
+      if(!jobId.current)return
       setProgress(current=>current&&!current.finishedAt?{...current,status:"failed",currentLabel:messageFor(error),finishedAt:Date.now(),
         detectors:current.detectors.filter(item=>item.completed>0).map(item=>item.status==="running"?{...item,status:"failed"}:item),
         tasks:current.tasks?.filter(item=>item.completed>0)}:current)
     }finally{
-      payload.token="";pending(false);jobId.current="";control.current=null;setCancelling(false)
+      payload.token="";prepare(false);pending(false);jobId.current="";control.current=null;setCancelling(false)
     }
   }
   return <div className={"test-wrap verification-layout"+(busy&&!drawingOnly?" is-executing":"")}>
+    <ModelListFailure failure={tokenModels.failure} message={notice} close={tokenModels.dismissFailure}
+      retry={()=>{retryFocus.current=true;tokenModels.read(address,discoveryProtocol)}}/>
     {progress&&<VerificationProgressPanel progress={progress} model={known?.name||name} host={base?new URL(base).hostname:""} now={now} cancelling={cancelling} cancel={()=>void cancelRun()} finish={()=>void cancelRun(true)} close={()=>setProgress(null)}/>}
     {connectionIssue&&<p className="execution-connection" role="status">{tr("进度连接暂时中断，正在重新连接。请勿重复发起检测。")}</p>}
     <form className="connect-test" autoComplete="off" onSubmit={run}>
       <header><h2><Fingerprint size={20}/>{tr("连接你的 API")}</h2><small>{tr("刷新后清除令牌")}</small></header>
-      <fieldset disabled={busy} hidden={busy&&!drawingOnly}>
+      <fieldset disabled={busy||preparing} hidden={busy&&!drawingOnly}>
         <div className="connection-fields">
           <label>{tr("接口地址")} <small>Base URL</small><span className="test-input"><Globe2/><Input required aria-label={tr("接口地址")} dir="ltr" inputMode="url" autoComplete="off" value={address} maxLength={280} spellCheck={false} placeholder={location.origin+"/v1"}
             onChange={event=>{tokenModels.reset();choose("");setAddress(event.target.value)}} onBlur={()=>{if(base&&status==="idle"&&password.current?.value.trim())tokenModels.read(address,discoveryProtocol)}}/></span></label>
@@ -286,10 +302,9 @@ export function TestLab(){
       </fieldset>
       {failed&&<p role="alert" className="form-error">{tr("方案加载失败。")}<button type="button" onClick={()=>refresh(value=>value+1)}>{tr("重新读取")}</button></p>}
       {plan&&!plan.enabled&&<p className="form-error">{tr("对应型号已暂停检测。")}</p>}
-      {challenge.field&&<div hidden={busy} className="mt-4">{challenge.field}</div>}
       <div className="test-run" hidden={busy&&!drawingOnly}>
         <span aria-live="polite">{destination&&plans.length>0&&<><b>{tr("预计 {{range}} 次请求",{range:drawingOnly?"1":minimum===count?String(count):minimum+"–"+count})}</b><small>{tr("按所选模型计费，失败可能提前结束。")}</small></>}</span>
-        <Button type="submit" disabled={busy||discovering||!challenge.ready||!destination||!plans.length||plan?.enabled===false}><Play/>{tr(drawingOnly?busy?"绘图中…":"开始绘图":full?"开始验真":"开始快测")}</Button>
+        <Button type="submit" disabled={busy||preparing||discovering||!destination||!plans.length||plan?.enabled===false}><Play/>{tr(preparing?"正在验证…":drawingOnly?busy?"绘图中…":"开始绘图":full?"开始验真":"开始快测")}</Button>
       </div>
       <div className="private-copy"><h3><LockKeyhole size={15}/>{tr("本站不保存你在此填写的 API Key。")}</h3><p>{tr("仅用于获取模型和本次检测，刷新页面即清除。如有顾虑，请在验真后立即停用或删除该密钥。")} <a href={href("verification-rules")} {...newTabProps()} className="private-copy-link">{tr("检测协议")}</a></p></div>
     </form>

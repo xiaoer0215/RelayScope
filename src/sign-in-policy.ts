@@ -5,7 +5,6 @@ export type LoginConnection={provider:IdentityProvider,enabled:boolean,linkedAt:
 export type LoginConnections={memberId:string,reauthenticate:boolean,passwordSet:boolean,providers:LoginConnection[]}
 export const challengeActions=["register","login","reset","verify","pelican"] as const
 export type ChallengeAction=typeof challengeActions[number]
-export type ReadChallenge=(siteKey:string,action:ChallengeAction)=>string|null|undefined
 export type MailPurpose="register"|"login"|"reset"|"bind"
 export type AuthOptions={
   mail:boolean

@@ -13,7 +13,7 @@ import {Building2,ShieldAlert,UserCog} from "lucide-react"
 import {newTabProps,brandName,href,tr} from "../i18n"
 import {LanguageMenu} from "../language-menu"
 import {Brand} from "../visuals"
-import {get,post,sessionEvents,sessionInfo,messageFor,RequestError} from "../api"
+import {ChallengeCancelled,get,post,sessionEvents,sessionInfo,messageFor,RequestError} from "../api"
 import type {SessionStatus,ManagementIndex} from "../contracts"
 import {formatCount,planCount} from "../data"
 import {Button} from "../ui/button"
@@ -53,6 +53,7 @@ const viewTitles=new Map([
  ["messages/direct",tr("发送站内信")],
  ["models/edit",tr("编辑型号")],["models/new",tr("新增型号")],["models/plan",tr("编辑方案")],["models/official-price",tr("官方价格")],
  ["models/price",tr("编辑模型价格")],["models/library",tr("数值参考库")],["models/capture",tr("自主采样")],["models/repository",tr("在线报价与仓库")],
+ ["models/gpt-rules",tr("GPT 指纹规则")],
  ["services/edit",tr("编辑服务商")],["services/new",tr("新增服务商")],["applications/review",tr("审核资料")],["checks/report",tr("验真报告")],
  ["access/edit",tr("设置管理权限")],["reviews/edit",tr("回复与复核")],["reviews/appeal",tr("申诉详情")],["risk/review",tr("复核")]
 ])
@@ -215,6 +216,7 @@ export function Operations(){
      try{await load()}catch{show(tr("操作已完成，列表未能刷新，请重新读取。"))}
      return result
    }catch(e){
+     if(e instanceof ChallengeCancelled)return
      if(e instanceof RequestError&&(e.status===401||e.status===403))await connect()
      show(messageFor(e))
    }finally{pending(false)}
@@ -285,7 +287,7 @@ export function Operations(){
           <div className="flex min-w-0 items-center gap-1"><h1 className="min-w-0 text-[22px] leading-[1.4] tracking-[-0.3px] wrap-anywhere @max-[761px]/admin:text-[19px]">{pageTitle}</h1><span id="ops-heading-help"/></div>
         </div>
          <Button variant="outline" disabled={busy} onClick={async()=>{
-            const changed=Array.from(document.forms).some(form=>editedForms.current.has(form))
+            const changed=Array.from(document.forms).some(form=>form.dataset.opsDirty===undefined?editedForms.current.has(form):form.dataset.opsDirty==="true")
             if(changed&&!await confirmAction(tr("重新读取会放弃当前未提交的编辑，确认刷新？")))return
             pending(true)
             try{await load();editedForms.current=new WeakMap();show("");reset(n=>n+1);notify(tr("已重新读取数据库"))}

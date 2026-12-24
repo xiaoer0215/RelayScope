@@ -66,9 +66,17 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
     const time=slotOf(start-planned<300000?planned:start)
     const measurement=measurementInput.parse({...scope,target:"api",time,code:result.code,nonempty:result.nonempty})
     let evidence:Evidence|undefined
+    let skipped:string|undefined
     if(runSuite&&result.nonempty&&!signal.aborted){
-      try{evidence=await verify(route,transport,decrypted?.toString(),signal,await activeBank(db))}
-      catch(err){if(!(err instanceof AppError))throw err}
+      // A model may have changed after consent. Keep the connectivity result
+      // and explain an unavailable plan without sending any verification calls.
+      try{
+        const bank=grant.preset==="quick"?undefined:await activeBank(db)
+        evidence=await verify(route,transport,decrypted.toString(),signal,bank,grant.preset)
+      }catch(err){
+        if(!(err instanceof AppError))throw err
+        if(err.statusCode===409)skipped=err.message
+      }
     }
     const webSummary=grant.website&&env.DIRECTORY_WEB_CHECKS!=="1"?" · "+(!website?"官网未获准采样":
       website.code==="timeout"||Number(website.latencyMs)>=verySlowWebsiteMs?"官网请求超时":
@@ -76,15 +84,15 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
     const failure=result.reason==="dns"?"无法解析接口域名":result.reason?
       (result.reason==="capacity"&&typeof result.code==="number"?"HTTP "+result.code+" · ":"")+apiFailures[result.reason][2]:
       result.code===502?"HTTP 502 · 上游网关错误":result.code===200?"回复为空或不完整":result.code==="timeout"?"连接超时":result.code===401?"401 · 令牌无效":result.code===403?"403 · 访问被拒绝":result.code===429?"429 · 受到限流":result.code
-    const suiteSummary=runSuite?(evidence?" · 已验真":result.nonempty?" · 验真未完成":" · API 探测失败，未启动自动验真"):grant.suiteEnabled&&!route.suite.enabled?" · 验真方案已停用":""
+    const suiteSummary=runSuite?(evidence?" · 已验真":skipped?" · 验真未完成 · "+skipped:result.nonempty?" · 验真未完成":" · API 探测失败，未启动自动验真"):grant.suiteEnabled&&!route.suite.enabled?" · 验真方案已停用":""
     const summary=(result.nonempty?"API 正常返回":"API 异常 · "+failure)+webSummary+suiteSummary
     return await db.transaction(async tx=>{
       if(controller.signal.aborted)throw new AppError(409,"授权已撤回")
       const ok=await tx.run("UPDATE supplier_consent SET summary=? WHERE grant_id=? AND revoked_at IS NULL AND token_revision=? AND EXISTS (SELECT 1 FROM probe_schedule p WHERE p.grant_id=? AND p.last_run=?)",[summary,id,grant.tokenRevision,id,start])
       if(!ok)throw new AppError(409,"授权已撤回或过期")
-      await writeSample(tx,{...measurement,code:result.reason??measurement.code})
-      if(website)await writeSample(tx,{target:"web",line:scope.line,service:scope.service,time,...website})
       const check=evidence?await saveCheck(tx,scope,evidence,start,"supplier",actor):null
+      await writeSample(tx,{...measurement,code:result.reason??measurement.code,probe:{source:grant.source,reportId:check,startedAt:start}})
+      if(website)await writeSample(tx,{target:"web",line:scope.line,service:scope.service,time,...website})
       if(check){
         await tx.run("UPDATE probe_schedule SET report_id=? WHERE grant_id=?",[check,id])
         if(grant.source==="merchant"||grant.source==="supplier")await recordProbeHeat(tx,scope.service,check,start)

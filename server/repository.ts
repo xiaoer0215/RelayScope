@@ -39,7 +39,9 @@ export async function configuration(tx:Executor){
   }
   if(branding.defaultTarget!=="web")branding.defaultTarget="api"
   branding.hiddenPages=normalizeHiddenPages(branding.hiddenPages)
-  const settings={lines:[{...initialConfig.lines[0],id:source.id}],weights,branding}
+  const rules=config.gptFingerprint??initialConfig.gptFingerprint
+  const gptFingerprint={revision:rules.revision,waiveAbove90:rules.waiveAbove90,pairs:rules.pairs}
+  const settings={lines:[{...initialConfig.lines[0],id:source.id}],weights,branding,gptFingerprint}
   return {revision:Number(row.revision),mode:row.mode_name,settings}
 }
 export async function recordChange(tx:Executor,actor:string,operation:string,resource:string,summary:string,changesCatalog=false){

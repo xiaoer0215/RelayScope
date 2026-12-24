@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {instance,browser} from "./support.mjs"
+import {reportOutcome} from "../src/report-rating.ts"
+import {instance,browser,admin} from "./support.mjs"
 import {saveService} from "../server/repository.ts"
 
 const path="verification/public-reports"
@@ -118,4 +119,68 @@ test("平台结果包含旧的公开历史，排除未发布、已停用线路�
   assert.doesNotMatch(JSON.stringify(first),/private-viewer|private-evidence|private-assessment|secret/)
   await db.run("UPDATE services SET active=0 WHERE service_id=?",[site.id])
   assert.equal((await request(source)).total,0)
+})
+
+test("型号存疑和快测在列表、公开筛选与运营筛选中一致，保留原始判定和证据",async t=>{
+  const {app,db}=await instance(t,"live","report_outcomes")
+  const {request}=await browser(app)
+  const ops=await admin(app)
+  const now=Date.now()-2000
+  const cases=[
+    ["low",{},"questionable"],
+    ["zero",{targetWeight:0},"questionable"],
+    ["boundary",{targetWeight:.5},"questionable"],
+    ["normal",{targetWeight:.501},"insufficient"],
+    ["few",{usedSamples:2},"insufficient"],
+    ["higher-minimum",{usedSamples:3,minimumSamples:4},"insufficient"],
+    ["missing",{claimedReferences:[]},"insufficient"],
+    ["null",{targetWeight:null},"insufficient"],
+    ["replay",{replay:["fp_cyclic_wrap"]},"review"],
+    ["partial",{},"insufficient"],
+    ["ability",{},"insufficient"],
+    ["quick",{},"quick"],
+    ["quick-evidence",{},"quick"],
+    ["conflict",{},"conflict"]
+  ]
+  await db.transaction(async tx=>{
+    await saveService(tx,site,"QA")
+    for(const [index,[key,patch,expected]] of cases.entries()){
+      const kind=key==="quick"?"quick":"full"
+      const verdict=key==="conflict"?"conflict":key==="replay"?"review":"insufficient"
+      const id="user-"+key,testedAt=now-index
+      const numeric={usedSamples:9,minimumSamples:3,targetWeight:.00004516,claimedReferences:["test-model"],...patch}
+      const evidence={kind:key==="quick-evidence"?"quick":kind,numeric,partial:key==="partial"?"deadline":undefined,reference:["do-not-leak"]}
+      const details={abilityOnly:key==="ability"||kind==="quick"}
+      const brief={id,service:"自定义接口",group:"",model:"gpt",origin:"user",testedAt,verdict,kind,score:33,ability:60,suite:"v4"}
+      assert.equal(reportOutcome({...brief,evidence,details}),expected,key)
+      await tx.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",[id,"test-viewer","gpt",testedAt,JSON.stringify(brief),JSON.stringify({...brief,evidence,details})])
+      await tx.run("INSERT INTO run_visibility(run_id,is_shared,expires_at) VALUES(?,1,0)",[id])
+      const platform="platform-"+key
+      await tx.run("INSERT INTO model_checks(run_id,service_id,group_id,model_id,line_id,tested_at,is_published,origin,evidence) VALUES(?,?,?,?,?,?,?,?,?)",[platform,site.id,"live","gpt","main",testedAt,1,"supplier",JSON.stringify(evidence)])
+      await tx.run("INSERT INTO report_scores(run_id,suite_num,version_label,verdict,score,ability,assessment) VALUES(?,?,?,?,?,?,?)",[platform,1,"v4",verdict,33,60,JSON.stringify(details)])
+    }
+  })
+  for(const source of ["personal","platform"]){
+    const base=path+"?source="+source+"&size=10"
+    const data=await request(base)
+    const next=await request(base+"&page=2")
+    const rows=[...data.rows,...next.rows]
+    assert.deepEqual(rows.map(row=>row.outcome??row.verdict),cases.map(x=>x[2]))
+    assert.equal(rows[0].verdict,"insufficient")
+    assert.equal(rows[0].score,33)
+    assert.doesNotMatch(JSON.stringify(rows),/do-not-leak|targetWeight|claimedReferences|test-viewer/)
+    for(const verdict of ["quick","questionable","insufficient","review","conflict"]){
+      const filtered=await request(base+"&verdict="+verdict)
+      assert.equal(filtered.total,cases.filter(x=>x[2]===verdict).length)
+      assert.ok(filtered.rows.every(row=>reportOutcome(row)===verdict))
+      if(verdict==="quick")assert.equal(filtered.rows[0].scoreKind,"ability")
+    }
+  }
+  const result=await ops("ops/checks?verdict=questionable")
+  assert.equal(result.total,2*cases.filter(x=>x[2]==="questionable").length)
+  assert.ok(result.rows.every(r=>r.outcome==="questionable"&&r.verdict==="insufficient"))
+  const shared=await request("verification/shared")
+  assert.equal(shared.find(r=>r.id==="user-low").outcome,"questionable")
+  const [saved]=await db.rows("SELECT brief FROM private_runs WHERE run_id='user-low'")
+  assert.equal(JSON.parse(saved.brief).outcome,undefined)
 })

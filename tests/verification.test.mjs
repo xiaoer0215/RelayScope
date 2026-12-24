@@ -5,7 +5,7 @@ import {EventEmitter} from "node:events"
 import {syncBuiltinESMExports} from "node:module"
 import dns from "node:dns/promises"
 import https from "node:https"
-import {admin,browser,instance,random} from "./support.mjs"
+import {admin,browser,instance,member,random} from "./support.mjs"
 import {manualModes,manualTasks,gradeManual} from "../src/manual-tasks.ts"
 import {models} from "../src/data.ts"
 import {evaluate} from "../src/verification.ts"
@@ -874,7 +874,7 @@ test("旧版注入观测不再扣分，详情和列表展示一致，原证书�
     await request("verification/shared"),(await ops("ops/checks")).rows,(await request("catalog")).checks]){
     assert.ok(summaries.length)
     assert.ok(summaries.every(item=>item.score===100))
-    assert.doesNotMatch(JSON.stringify(summaries),/3497|候选接近|rawPoints/)
+    assert.doesNotMatch(JSON.stringify(summaries),/"tokens":3497|候选接近|rawPoints/)
   }
   const [stored]=await db.rows("SELECT report,brief FROM private_runs WHERE run_id=?",[brief.id])
   assert.equal(stored.report,JSON.stringify(original))
@@ -890,6 +890,106 @@ test("旧版注入观测不再扣分，详情和列表展示一致，原证书�
   assert.deepEqual(skipped.details.skippedSections,["识图连通"])
   const inconsistent={...original,details:{...details,score:84}}
   assert.equal(currentReport(inconsistent),inconsistent)
+
+  await t.test("历史目标权重按所测型号换算，旧版签章仍显示签发时的分项",async()=>{
+    const numeric={...evidence.numeric,claimedReferences:["gpt-5.2"],referenceNumbers:10,minimumSamples:3,targetWeight:.2,topWeight:.8}
+    const weighted={...evidence,numeric}
+    const prior={...details,score:100,version:suite.replace("3.4","3.5"),items:[
+      {key:"fingerprint",name:"数值指纹",max:78,points:78,note:"候选接近",known:true,rawPoints:10,rawMax:10,weight:36},
+      {key:"tools",name:"工具调用",max:22,points:22,note:"",known:true,rawPoints:1,rawMax:1,weight:10}
+    ]}
+    const single={...prior,items:[{...prior.items[0],points:100,max:100}]}
+    const legacy={...original,evidence:weighted,private:false,published:true}
+    const projected={...legacy,score:100,suite:prior.version,details:{...prior,originalVersion:"RS-ID 3.4 · Chanshui 339216d6"}}
+    const nativeBrief={...brief,id:randomUUID(),score:100,suite:prior.version}
+    const native={...nativeBrief,details:single,evidence:weighted}
+    const owner=await member(app,"ScoreOwner1")
+    const ownerId=(await owner("account")).member.id,claim=randomUUID(),grant=randomUUID()
+    await db.transaction(async tx=>{
+      await tx.run("UPDATE private_runs SET report=? WHERE run_id=?",[JSON.stringify({...original,evidence:weighted}),brief.id])
+      await tx.run("INSERT INTO private_runs(run_id,viewer_hash,model_id,tested_at,brief,report) VALUES(?,?,?,?,?,?)",
+        [native.id,random(),native.model,native.testedAt,JSON.stringify(nativeBrief),JSON.stringify(native)])
+      await tx.run("INSERT INTO run_visibility(run_id,is_shared,expires_at) VALUES(?,1,0)",[native.id])
+      // Avoid rounding 55.499...% to 55.5% while extracting only the list fields.
+      await tx.run("UPDATE model_checks SET evidence=? WHERE run_id='old-channel'",[JSON.stringify({...evidence,numeric:{...numeric,targetWeight:.5549999999999999}})])
+      await tx.run("UPDATE model_checks SET evidence=? WHERE run_id='recent-channel'",[JSON.stringify(weighted)])
+      await tx.run("UPDATE report_scores SET version_label=?,score=100,assessment=? WHERE run_id='recent-channel'",[prior.version,JSON.stringify(single)])
+      await tx.run("INSERT INTO service_claims(claim_id,member_id,service_id,domain,proof,stage,created_at,verified_at,updated_at,note) VALUES(?,?,?,?,'verified','approved',1,1,1,'')",[claim,ownerId,site.id,site.domain])
+      await tx.run("INSERT INTO service_owners(service_id,member_id,claim_id,domain,verified_at) VALUES(?,?,?,?,1)",[site.id,ownerId,claim,site.domain])
+      await tx.run("INSERT INTO supplier_consent(grant_id,expires_at,service_id,group_id,model_id,line_id,base_url,protocol_name,model_alias,created_at,agreed_at,summary) VALUES(?,2,?,'g1',?,'main',?,'openai',?,2,2,'')",[grant,site.id,brief.model,site.access,selected.alias])
+      await tx.run("INSERT INTO grant_access(grant_id,revoke_hash,suite_enabled) VALUES(?,?,1)",[grant,random()])
+      await tx.run("INSERT INTO probe_schedule(grant_id,source_name,repeat_suite,has_website,report_id) VALUES(?,'merchant',0,0,'recent-channel')",[grant])
+      await tx.run("UPDATE app_config SET revision=revision+1 WHERE config_id=1")
+    })
+    for(const signed of [legacy,projected,{...native,private:false,published:true}]){
+      const sealed=certificateIssuer(env)(signed)
+      const archived=await request("verification/"+signed.id+"?verify="+sealed.signature)
+      assert.equal(archived.certificate.verified,true)
+      assert.equal(archived.score,signed.score)
+      assert.deepEqual(archived.details,signed.details)
+    }
+    const current=await request(url)
+    assert.equal(current.score,37)
+    assert.equal(current.suite,suite.replace("3.4","3.6"))
+    assert.deepEqual(current.details.items.map(item=>[item.key,item.points,item.max,item.rawPoints,item.rawMax]),[
+      ["fingerprint",15,78,20,100],["tools",22,22,1,1]
+    ])
+    const verified=await request(url+"?verify="+current.certificate.signature)
+    assert.equal(verified.certificate.verified,true)
+    assert.deepEqual(verified.details,current.details)
+    assert.equal((await request(url+"?verify="+oldSeal.signature)).certificate.verified,false)
+    const expected=new Map([[brief.id,37],[native.id,20],["old-channel",64],["recent-channel",20]])
+    for(const [id,score] of expected){
+      assert.equal((await request("verification/"+id)).score,score)
+      assert.equal((await ops("ops/checks/"+id)).score,score)
+    }
+    for(const rows of [(await request("verification/public-reports")).rows,(await request("verification/public-reports?source=platform")).rows,
+      await request("verification/shared"),(await ops("ops/checks")).rows,(await request("catalog")).checks,
+      (await request("verification/recent-channel/history")).entries,(await request("verification/public-reports?source=supplier&service="+site.id)).rows]){
+      assert.ok(rows.length)
+      for(const row of rows)assert.equal(row.score,expected.get(row.id),row.id)
+      assert.doesNotMatch(JSON.stringify(rows),/"tokens":3497|候选接近|rawPoints|targetWeight|claimedReferences/)
+    }
+    for(const [row] of [await ops("ops/probe-results"),await owner("account/grants")]){
+      assert.equal(row.reportId,"recent-channel")
+      assert.equal(row.reportScore,20)
+      assert.equal(row.reportSuite,undefined)
+    }
+    const [stored]=await db.rows("SELECT report FROM private_runs WHERE run_id=?",[native.id])
+    assert.equal(stored.report,JSON.stringify(native))
+    const [platform]=await db.rows("SELECT score,assessment FROM report_scores WHERE run_id='recent-channel'")
+    assert.equal(platform.score,100)
+    assert.equal(platform.assessment,JSON.stringify(single))
+  })
+})
+
+test("历史目标权重仅修订可复现的满分指纹，不误判渠道失败或改写回放、冲突和缺测",()=>{
+  const suite="RS-ID 3.5 · Chanshui 339216d6"
+  const numeric={claimedReferences:["gpt-5.2"],usedSamples:3,minimumSamples:3,targetWeight:.97}
+  const item={key:"fingerprint",name:"数值指纹",known:true,points:100,max:100,rawPoints:10,rawMax:10,note:"与目标吻合"}
+  const details={method:"chanshui",version:suite,score:100,verdict:"consistent",reason:"型号指纹吻合，部分渠道检查未通过。",items:[item],skippedSections:[]}
+  const original={suite,score:100,details,evidence:{numeric}}
+  const report=currentReport(original)
+  assert.equal(report.score,97)
+  assert.equal(report.details.reason,item.note)
+  assert.equal(report.details.verdict,"consistent")
+  const failed=currentReport({...original,score:78,details:{...details,score:78,items:[
+    {...item,points:78,max:78},
+    {key:"tools",name:"工具调用",known:true,points:0,max:22,rawPoints:0,rawMax:1,note:"未完成"}
+  ]}})
+  assert.equal(failed.score,75)
+  assert.equal(failed.details.reason,details.reason)
+  assert.equal(currentReport(report),report)
+  for(const patch of [{claimedReferences:[]},{usedSamples:2},{minimumSamples:4},{targetWeight:null},{targetWeight:1.1},{replay:["fp_cyclic_wrap"]}]){
+    const saved={...original,evidence:{numeric:{...numeric,...patch}}}
+    assert.equal(currentReport(saved),saved)
+  }
+  for(const verdict of ["conflict","review"]){
+    const saved={...original,score:0,details:{...details,verdict,score:0,items:[{...item,points:0,rawPoints:0}]}}
+    assert.equal(currentReport(saved),saved)
+  }
+  const incomplete={...original,details:{...details,items:[{...item,rawPoints:undefined}]}}
+  assert.equal(currentReport(incomplete),incomplete)
 })
 
 test("历史补分可重复运行，保留已评分结果、原始证据和分享范围",async t=>{

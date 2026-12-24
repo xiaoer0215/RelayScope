@@ -114,6 +114,14 @@
 .feed-header{background:var(--paper);font-size:12px;font-weight:470;color:var(--soft);border-top:0;padding-block:10px}
 .report-model{gap:7px}
 .report-entry .report-date,.report-entry>svg{color:var(--soft)}
+.probe-page .site-primary,.probe-page .test-outcome>div{flex-wrap:wrap;min-width:0}
+.probe-page .crumbs span,.probe-page .site-heading,.probe-page .test-outcome>div,.probe-page dt{min-width:0;overflow-wrap:anywhere}
+.probe-page .site-actions{min-width:0;max-width:100%;flex-direction:column;align-items:flex-end;gap:7px}
+.probe-page .probe-buttons,.probe-page .related-report{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 9px;max-width:100%}
+.probe-page .related-report{color:var(--soft);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.probe-page .site-actions .primary-link{height:auto;min-height:36px;padding:6px 13px;white-space:normal;text-align:center}
+.probe-page .site-actions .primary-link:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.probe-page .test-outcome>div{gap:6px 12px}
 .probe-page .site-heading p{color:var(--soft);font-size:13px}
 .probe-page h2{font-size:18px}
 .probe-page .test-outcome{border:1px solid color-mix(in srgb,var(--tone) 30%,#fff);padding:20px 24px;border-radius:6px;margin:27px 0;background:color-mix(in srgb,var(--tone) 5%,white)}
@@ -232,6 +240,9 @@
   .probe-page .test-outcome h2{font-size:16px}
   .probe-page .test-outcome p{font-size:12px}
   .probe-page .site-heading p{font-size:11.5px}
+  .probe-page .site-actions{align-items:flex-start;margin-inline-start:0}
+  .probe-page .probe-buttons,.probe-page .related-report{justify-content:flex-start}
+  .probe-page .site-actions .primary-link{min-height:32px;font-size:12px;padding:5px 10px}
   .probe-page .station-end{flex-wrap:wrap}
   .bench-tip{justify-content:start}
   .further{grid-template-columns:minmax(0,1fr);margin-top:24px}

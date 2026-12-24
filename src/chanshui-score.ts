@@ -1,7 +1,8 @@
 import {chanshuiRules,modelFamily} from "./chanshui-family.ts"
 import type {Assessment} from "./verification.ts"
+import type {NumericEvidence} from "./fingerprint-types.ts"
 // Chanshui 339216d6, internal/api/run.go and internal/integrity/{family,total}.go.
-// Keep channel points independent of the relative weight of a model candidate.
+// Attribution thresholds are separate from the points awarded for a measured target.
 export function fingerprintDecision(used:number,topWeight:number,claimed:boolean,knownFamily=true){
   const eligible=used>=3&&knownFamily
   const match=eligible&&claimed&&topWeight>=.6
@@ -16,6 +17,28 @@ export const sectionWeights={
 } as const
 export type SectionKey=keyof typeof sectionWeights
 export type ScorePart={key:SectionKey,name:string,points:number,maxPoints:number,known:boolean,applicable?:boolean,weight?:number,note?:string}
+
+export type TargetWeightEvidence=Pick<NumericEvidence,"claimedReferences"|"targetWeight"|"usedSamples"|"minimumSamples"|"replay">
+
+// A relative weight is evidence about the selected model, not the best competing model.
+export function fingerprintPercent(weight:number|null){
+  return weight!==null&&Number.isFinite(weight)&&weight>=0&&weight<=1?Math.round(weight*100):null
+}
+
+// Shared by new assessments and read-only projections of reproducible legacy reports.
+// Never turn a replay, substitution, or a missing target reference into earned points.
+export function applyTargetWeight(parts:ScorePart[],numeric?:TargetWeightEvidence){
+  if(!Array.isArray(numeric?.claimedReferences)||!numeric.claimedReferences.length||numeric.replay?.length)return false
+  const minimum=numeric.minimumSamples??3
+  if(!Number.isInteger(minimum)||minimum<1||!Number.isInteger(numeric.usedSamples)||numeric.usedSamples<Math.max(3,minimum))return false
+  const points=fingerprintPercent(numeric.targetWeight)
+  if(points===null)return false
+  const fingerprint=parts.find(part=>part.key==="fingerprint"&&part.known&&part.applicable!==false)
+  if(!fingerprint||fingerprint.points<=0||fingerprint.points!==fingerprint.maxPoints)return false
+  fingerprint.points=points
+  fingerprint.maxPoints=100
+  return true
+}
 
 // Largest remainders first, ties by descending raw weight then original order.
 // Per-part contributions are truncated just like Go integer division.

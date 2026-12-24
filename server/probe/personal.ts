@@ -20,6 +20,7 @@ import type {FastifyInstance,FastifyRequest} from "fastify"
 import type {Database,Executor} from "../database.ts"
 import {digest,freshId,operator,rate} from "../auth.ts"
 import {publicGroupIndex,routeVisible} from "../group-visibility.ts"
+import {outcomeSql} from "../report-outcomes.ts"
 import {refreshSummaryScores} from "../historical-scores.ts"
 import {AppError,ephemeralToken,protocolKey,serviceId,shortId} from "../validation.ts"
 import {matchesGroup,visibilityFor,recordVisibility,registerShares} from "./sharing.ts"
@@ -28,7 +29,7 @@ import {defaultSuite,getSuites,suiteUsageReference} from "../suites.ts"
 import {personalSuite} from "./challenges.ts"
 import {recordPersonalHeat} from "../heat.ts"
 import {ProbeFailure,runSuite,singleUseClient} from "./run.ts"
-import {claudeDeclaredLimit,discoverModels} from "./models.ts"
+import {claudeDeclaredLimit,discoverModels,ModelCatalogError} from "./models.ts"
 import {progressSections,aliasPattern,baseAddress,inferBrand,selectProtocol,type PublicPlan,type VerificationProgress} from "../../src/endpoint.ts"
 import {abilityScore,evaluate,type CheckBrief,type CheckResult,type Evidence,type Suite} from "../../src/verification.ts"
 import type {Model} from "../../src/data.ts"
@@ -284,7 +285,7 @@ const checksQuery=z.object({
   page:z.coerce.number().int().min(1).max(10000000).default(1),
   size:z.coerce.number().int().pipe(z.union([z.literal(10),z.literal(25),z.literal(50),z.literal(100)])).default(25),
   scope:z.enum(["all","personal","public","private","hidden"]).default("all"),
-  verdict:z.enum(["all","consistent","review","conflict","insufficient"]).default("all"),
+  verdict:z.enum(["all","consistent","review","conflict","insufficient","questionable","quick"]).default("all"),
   q:z.string().trim().max(100).default("")
 }).strict()
 const cleanupInteger=z.union([z.number(),z.string().regex(/^\d+$/).transform(Number)]).pipe(z.number().int().nonnegative())
@@ -379,7 +380,7 @@ async function checksPage(tx:Executor,query:z.infer<typeof checksQuery>){
       if(scope==="public"||scope==="hidden")where.push("u.run_id IS NULL AND c.origin<>'user' AND c.is_published="+Number(scope==="public"))
     }
     if(verdict!=="all"){
-      where.push((custom?json("p.brief","verdict"):"r.verdict")+"=?")
+      where.push(outcomeSql(tx,custom?"personal":"platform",custom?"p":"c")+"=?")
       args.push(verdict)
     }
     if(q){
@@ -413,12 +414,13 @@ export function registerPersonal(app:FastifyInstance,db:Database){
   registerShares(app,db)
   app.get("/api/v1/verification/public-reports",{config:rate(120)},async(req,reply)=>{
     const query=z.object({
-      source:z.enum(["personal","platform"]).default("personal"),
+      source:z.enum(["personal","platform","supplier"]).default("personal"),
+      service:serviceId.optional(),
       page:z.coerce.number().int().min(1).max(10000000).default(1),
       size:z.coerce.number().int().min(10).max(100).default(25),
       q:z.string().trim().max(100).default(""),
-      verdict:z.enum(["all","consistent","review","conflict","insufficient"]).default("all")
-    }).strict().parse(req.query)
+      verdict:z.enum(["all","consistent","review","conflict","insufficient","questionable","quick"]).default("all")
+    }).strict().refine(query=>(query.source==="supplier")===(query.service!==undefined)).parse(req.query)
     reply.header("Cache-Control","private, no-store")
     return db.transaction(async tx=>{
       // Query only public summaries. Never index credentials, evidence, route prefixes or raw requests.
@@ -457,9 +459,26 @@ export function registerPersonal(app:FastifyInstance,db:Database){
           "COALESCE(CAST("+json("g.profile","hidden")+" AS CHAR),'0') IN ('0','false')",
           tx.driver==="mysql"?"JSON_CONTAINS(g.profile,JSON_QUOTE(p.model_id),'$.modelIds')=1":
             "EXISTS (SELECT 1 FROM json_each(g.profile,'$.modelIds') members WHERE members.value=p.model_id)")
+        if(query.source==="supplier"){
+          // Operators also produce supplier-origin checks. Only the current report
+          // explicitly linked by a live provider grant has verifiable attribution.
+          joins+=" JOIN probe_schedule sched ON sched.report_id=p.run_id"+
+            " JOIN supplier_consent c ON c.grant_id=sched.grant_id AND c.service_id=p.service_id AND c.group_id=p.group_id AND c.model_id=p.model_id AND c.line_id=p.line_id"+
+            " JOIN grant_access a ON a.grant_id=c.grant_id AND a.suite_enabled=1"+
+            " LEFT JOIN website_probes w ON w.grant_id=c.grant_id"
+          where.push("p.service_id=?","p.origin='supplier'","c.revoked_at IS NULL","c.agreed_at BETWEEN c.created_at AND p.tested_at",
+            "c.base_url="+json("s.profile","access"),"c.protocol_name="+json("g.profile","protocol"),"c.model_alias="+json("m.profile","alias"),
+            "s.domain="+json("s.profile","domain"),"(w.grant_id IS NULL OR (w.service_id=s.service_id AND w.domain=s.domain))",
+            "(sched.source_name='supplier' OR (sched.source_name='merchant' AND EXISTS ("+
+              "SELECT 1 FROM service_owners o JOIN service_claims claim ON claim.claim_id=o.claim_id AND claim.member_id=o.member_id"+
+              " AND claim.service_id=o.service_id AND claim.domain=o.domain AND claim.stage='approved' AND claim.proof<>'demo-only'"+
+              " JOIN members owner ON owner.member_id=o.member_id AND owner.enabled=1"+
+              " WHERE o.service_id=c.service_id AND o.domain=s.domain AND o.verified_at<=c.created_at)))")
+          args.push(query.service!)
+        }
       }
       if(verdict!=="all"){
-        where.push((personal?json("p.brief","verdict"):"r.verdict")+"=?")
+        where.push(outcomeSql(tx,personal?"personal":"platform","p")+"=?")
         args.push(verdict)
       }
       const search=q.toLowerCase()
@@ -618,8 +637,12 @@ export function registerPersonal(app:FastifyInstance,db:Database){
     modelQueue++
     const controller=new AbortController(),cancel=()=>controller.abort()
     reply.raw.once("close",cancel)
+    reply.header("Cache-Control","private, no-store")
     try{return await discoverModels(input.address,input.protocol,input.token,AbortSignal.any([controller.signal,AbortSignal.timeout(18000)]))}
-    finally{input.token="";modelQueue--;reply.raw.off("close",cancel)}
+    catch(error){
+      if(error instanceof ModelCatalogError)return reply.code(error.statusCode).send({error:error.message,upstreamStatus:error.upstreamStatus})
+      throw error
+    }finally{input.token="";modelQueue--;reply.raw.off("close",cancel)}
   })
   app.post("/api/v1/verification/pelican",{onRequest:app.csrfProtection,config:rate(5,120000),bodyLimit:6200},async(req,reply)=>{
     const body=req.body as {token?:string}

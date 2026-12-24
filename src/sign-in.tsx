@@ -3,21 +3,21 @@ import {ArrowRight,CheckCircle2,Eye,EyeOff,KeyRound,Mail,UserRound,UserRoundPlus
 import {AccountConnections} from "./account-connections"
 import {get,messageFor} from "./api"
 import {useAuthOptions} from "./use-auth-options"
-import {useInlineChallenge} from "./inline-challenge"
 import {AuthProviderIcon} from "./auth-provider"
 import {authPath,useCommunity} from "./community-context"
 import {mode} from "./config"
 import {language,tr} from "./i18n"
 import {MemberBlock,stringField,useMemberAction} from "./member-forms"
-import {providerNames,type MailPurpose,type ReadChallenge} from "./sign-in-policy"
+import {providerNames,type MailPurpose} from "./sign-in-policy"
 import {Link,useApp} from "./state"
 import {Button} from "./ui/button"
 import {Checkbox} from "./ui/checkbox"
 import {Input} from "./ui/input"
 
-function EmailFields({purpose,enabled,onFailure,policiesAccepted,agreement,readChallenge}:{purpose:MailPurpose,enabled:boolean,onFailure?:()=>void,policiesAccepted?:boolean,agreement?:ReactNode,readChallenge?:ReadChallenge}){
+function EmailFields({purpose,actions,enabled=true,onFailure,policiesAccepted,agreement}:{purpose:MailPurpose,actions:ReturnType<typeof useMemberAction>,enabled?:boolean,onFailure?:()=>void,policiesAccepted?:boolean,agreement?:ReactNode}){
   const email=useRef<HTMLInputElement>(null)
-  const {send,busy}=useMemberAction(readChallenge)
+  // Email requests and form submission share one in-flight operation.
+  const {send,busy,pendingPath}=actions
   const [retryAt,setRetryAt]=useState(0)
   const [remaining,count]=useState(0)
   const [sentTo,showSent]=useState("")
@@ -43,13 +43,13 @@ function EmailFields({purpose,enabled,onFailure,policiesAccepted,agreement,readC
     }else onFailure?.()
   }
   return <>
-    <label>{tr("邮箱地址")}<Input ref={email} required type="email" dir="ltr" name="email" autoComplete="email" maxLength={254}
+    <label>{tr("邮箱地址")}<Input ref={email} required type="email" pattern=".+@.+[.].{2,}" dir="ltr" name="email" autoComplete="email" maxLength={254}
       placeholder="name@example.com" onChange={e=>{if(sentTo&&sentTo!==e.currentTarget.value)showSent("")}}/></label>
     {agreement}
     <div className="auth-code grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
       <label>{tr("邮箱验证码")}<Input name="code" required dir="ltr" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6} placeholder="000000"/></label>
       <Button className="max-w-[10rem] whitespace-normal" type="button" disabled={!enabled||busy||remaining>0} onClick={request} variant="outline">
-        {remaining?tr("{{count}} 秒后重发",{count:remaining}):busy?tr("正在发送…"):tr("获取验证码")}
+        {remaining?tr("{{count}} 秒后重发",{count:remaining}):pendingPath==="account/email/request"?tr("正在发送…"):tr("获取验证码")}
       </Button>
     </div>
     {sentTo&&<p className="!mt-0" role="status">{tr("如该邮箱可用于本次操作，你会收到一封验证码邮件。验证码 10 分钟内有效。")}</p>}
@@ -85,8 +85,8 @@ export function SignIn({next,embedded=false}:{next?:string,embedded?:boolean}){
   const register=r.page==="register",method=r.page==="login"?params.get("method"):""
   const {options,error,refresh}=useAuthOptions(true)
   const reset=method==="reset",emailLogin=method==="email"
-  const challenge=useInlineChallenge(options,register?"register":reset?"reset":"login")
-  const {send,busy,fail}=useMemberAction(challenge.read)
+  const actions=useMemberAction()
+  const {send,busy,fail}=actions
   const emailRegistration=register&&!!(options?.emailRegistration??options?.mail)
   useEffect(()=>{notify("");fail("");accept(false)},[method,register,emailRegistration])
   const emailFlow=emailRegistration||emailLogin||reset
@@ -129,7 +129,7 @@ export function SignIn({next,embedded=false}:{next?:string,embedded?:boolean}){
       </nav>}
       <form key={register?"register":method} className="member-form" onSubmit={async event=>{
         event.preventDefault()
-        if(needsMail||busy||!challenge.ready||register&&!options)return
+        if(needsMail||busy||register&&!options)return
         if(!accepted){fail(tr("请先阅读并同意用户协议和隐私政策。"));consent.current?.focus();return}
         const form=event.currentTarget,fields=new FormData(form)
         const password=String(fields.get("password")??"")
@@ -143,22 +143,22 @@ export function SignIn({next,embedded=false}:{next?:string,embedded?:boolean}){
         else if(register)refresh()
       }}>
         {!reset&&!emailLogin&&<div className="grid min-w-0 gap-1">
-          <label>{register?tr("登录账号"):tr("账号或邮箱")}<Input required name="handle" minLength={register?7:3} maxLength={register?15:254} pattern={register?"[a-zA-Z0-9]{7,15}":undefined} autoComplete="username" autoCapitalize="none" spellCheck={false}
+          <label>{register?tr("登录账号"):tr("账号或邮箱")}<Input required name="handle" minLength={register?7:3} maxLength={register?15:254} pattern={register?"[a-zA-Z0-9]{7,15}":"\\s*\\S{3,}\\s*"} autoComplete="username" autoCapitalize="none" spellCheck={false}
             aria-describedby={register?handleHint:undefined} placeholder={register?undefined:tr("账号或邮箱")}/></label>
           {register&&<small id={handleHint} className="text-xs leading-5 text-slate-600">{tr("7～15 位，仅限英文字母或数字。")}</small>}
         </div>}
-        {emailFlow&&<EmailFields purpose={reset?"reset":register?"register":"login"} enabled={!!options?.mail&&!busy&&accepted&&challenge.ready} policiesAccepted={accepted}
-          agreement={<>{agreement}{challenge.field}</>} readChallenge={challenge.read} onFailure={refresh}/>}
+        {emailFlow&&<EmailFields actions={actions} purpose={reset?"reset":register?"register":"login"} enabled={!!options?.mail&&accepted} policiesAccepted={accepted}
+          agreement={agreement} onFailure={refresh}/>}
         {!emailLogin&&<PasswordField newPassword={register||reset} reset={reset} forgot={options?.mail&&!register&&!reset?login+"&method=reset":undefined}/>}
         {(register||reset)&&<PasswordField confirm newPassword/>}
-        {!emailFlow&&<>{agreement}{challenge.field}</>}
+        {!emailFlow&&agreement}
         {options&&needsMail&&<p className="auth-inline-note">{tr("邮箱服务尚未开启，请联系管理员。")}</p>}
-        <Button type="submit" disabled={!accepted||busy||!challenge.ready||needsMail||register&&!options}>{busy?tr("正在验证…"):action}<ArrowRight size={15}/></Button>
+        <Button type="submit" disabled={!accepted||busy||needsMail||register&&!options}>{busy&&actions.pendingPath!=="account/email/request"?tr("正在验证…"):action}<ArrowRight size={15}/></Button>
       </form></>}
       {!!options?.providers.length&&!reset&&<section className="auth-social">
         <h2>{tr("快捷登录")}</h2>
         <div className="auth-networks">{options.providers.map(id=>
-          <Button key={id} type="button" variant="outline" disabled={!accepted||busy||!challenge.ready} onClick={async()=>{
+          <Button key={id} type="button" variant="outline" disabled={!accepted||busy} onClick={async()=>{
             if(!accepted){fail(tr("请先阅读并同意用户协议和隐私政策。"));consent.current?.focus();return}
             const response=await send<{url:string}>("account/oauth/start",{provider:id,next:back,language,policiesAccepted:accepted,...(register?{entry:"register"}:{})},"",false)
             if(response)location.assign(response.url)
@@ -176,7 +176,8 @@ export function EmailSecurity({children}:{children:ReactNode}){
   const {account}=useCommunity()
   const memberId=account?.member?.id
   const {options,error,refresh:refreshOptions}=useAuthOptions()
-  const {send,busy}=useMemberAction()
+  const actions=useMemberAction()
+  const {send,busy}=actions
   const {notify}=useApp()
   const [record,show]=useState<{email:string|null,passwordSet:boolean}>()
   const [problem,setProblem]=useState("")
@@ -201,7 +202,7 @@ export function EmailSecurity({children}:{children:ReactNode}){
             form.reset();refresh(value=>value+1)
           }
         }}>
-          <EmailFields purpose="bind" enabled={!busy}/>
+          <EmailFields purpose="bind" actions={actions}/>
           {record.passwordSet&&<label>{tr("当前密码")}<Input type="password" name="password" autoComplete="current-password" required minLength={10} maxLength={160}/></label>}
           <Button type="submit" disabled={busy}><Mail/>{tr("绑定邮箱")}</Button>
         </form>:<p className="personal-status" role="status">{tr("邮箱服务尚未开启，请联系管理员。")}</p>}

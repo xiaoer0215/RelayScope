@@ -2,6 +2,7 @@ import {useConfirm} from "../ui/confirm"
 import {tr} from "../i18n"
 import {LockKeyhole} from "lucide-react"
 import {GrantResult,ProbeFrequency} from "./probing"
+import {GrantPlanEditor,grantPlanLabel} from "../grant-plan"
 import {timestamp} from "../api"
 import {Block,Grid,Flag,useOps} from "./context"
 export function Grants(){
@@ -20,11 +21,13 @@ export function Grants(){
       return <tr key={row.id}>
        <td><b>{name(row.service)}</b><small>{data.services.find(p=>p.id===row.service)?.groups.find(g=>g.id===row.group)?.name??row.group}</small></td>
        <td>{modelName(row.model)}</td>
-       <td>{valid?"API"+(row.website?tr(" + 官网"):"")+(row.suiteEnabled?tr(" + 验真"):""):"—"}{row.website&&<small>{row.website}</small>}</td>
+       <td>{valid?"API"+(row.website?tr(" + 官网"):"")+(row.suiteEnabled?" · "+grantPlanLabel(row):""):"—"}{row.website&&<small>{row.website}</small>}</td>
        <td><Flag on={valid}>{row.revokedAt?tr("已撤销"):expired?tr("已过期"):row.consentedAt?tr("已授权"):tr("待确认")}</Flag>
          <small>{timestamp(row.revokedAt??row.consentedAt??row.createdAt)}</small></td>
        <td className="ops-wrap min-w-0 tabular-nums"><GrantResult grant={row}/></td>
        <td><div className="ops-links items-center">
+        <GrantPlanEditor row={row} area="ops" title={[name(row.service),data.services.find(p=>p.id===row.service)?.groups.find(g=>g.id===row.group)?.name??row.group,modelName(row.model)].join(" · ")}
+          busy={busy} save={input=>save("grants/preset",input,tr("探测方案已更新"))}/>
         {valid&&<button disabled={busy||!!row.nextRun&&row.nextRun>Date.now()} onClick={async()=>{
           if(data.mode==="live"&&!await confirmAction(tr("此次探测将使用供应商授权额度，确认执行？")))return
           await save("run",{id:row.id},tr("已完成本次探测"))

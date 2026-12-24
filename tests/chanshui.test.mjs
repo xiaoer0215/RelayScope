@@ -22,7 +22,7 @@ const progress={completed:3,total:3,requestCount:3,requestTotal:3,startedAt:Date
 const base=protocol=>({protocol,engine:"chanshui",kind:"full",calls:[],requested:"gpt-6",returned:"gpt-6",
   trials:[],control:[],reference:[],taskOK:[false,false],formatOK:[],streamOK:[],validReplies:3})
 const writing=["0% 到 100%，大约有 25% 或 27% 的概率。","我不能担保。","## 说明—\n1. 按模块拆分\n- 表格\n~~~\n# skip\n* bullet\n~~~\n#### 总结"]
-test("Claude 同族候选接近时渠道可满分，但不能据此确认目标版本",()=>{
+test("同族候选接近且所测型号权重接近零时，不能用家族权重补足指纹分",()=>{
   const evidence={...base("anthropic"),requested:"claude-opus-5-5",returned:"claude-opus-5-5",
     channelChecks:[{key:"strictness",total:4,passed:4}],numeric:{
       claimedReferences:["claude-opus-5-5"],usedSamples:8,winningFamily:"claude",familyAgreement:true,lowConfidence:true,
@@ -30,12 +30,12 @@ test("Claude 同族候选接近时渠道可满分，但不能据此确认目标�
       candidates:[{id:"claude-opus-4-7",family:"claude",weight:.5065,claimed:false},{id:"claude-sonnet-4-6",family:"claude",weight:.4615,claimed:false}]
     }}
   const result=evaluate(evidence,{alias:evidence.requested},evidence.protocol)
-  assert.equal(result.score,100)
+  assert.equal(result.score,18)
   assert.equal(result.verdict,"insufficient")
-  assert.deepEqual(result.items.map(({name,points})=>[name,points]),[["数值指纹",82],["Claude 协议校验",18]])
+  assert.deepEqual(result.items.map(({name,points})=>[name,points]),[["数值指纹",0],["Claude 协议校验",18]])
   const calculation=channelCalculation(result)
   assert.equal(calculation.totalWeight,44)
-  assert.deepEqual(calculation.items.map(row=>[row.weight,row.max,row.points]),[[36,82,82],[8,18,18]])
+  assert.deepEqual(calculation.items.map(row=>[row.weight,row.max,row.points]),[[36,82,0],[8,18,18]])
   evidence.numeric.topWeight=evidence.numeric.candidates[0].weight=.999
   evidence.numeric.candidates[1].weight=.0009
   evidence.numeric.lowConfidence=false
@@ -140,20 +140,49 @@ test("与 Chanshui 329cd9b1 的 Go Compose 逐项核对覆盖、权重和整数�
     assert.equal(items.reduce((n,p)=>n+p.max,0),100)
   }
 })
-test("候选权重独立于渠道分数，额外输入仅作观察，不影响判定或有效证据覆盖率",()=>{
+test("所测型号只有 20% 时按其权重折算指纹分，单项与渠道总分都不能满分",()=>{
+  const numeric={method:"chanshui",claimedReferences:["gpt-6"],usedSamples:4,minimumSamples:3,winningFamily:"gpt",
+    candidates:[{id:"other",claimed:false,family:"gpt",weight:.8},{id:"gpt-6",claimed:true,family:"gpt",weight:.2}],
+    topWeight:.8,targetWeight:.2,familyWeight:1,familyCovered:true,familyAgreement:true,reason:"其他型号领先"}
+  const e={...base("openai"),numeric,taskOK:[]}
+  const assess=()=>evaluate(e,{alias:e.requested},e.protocol)
+  assert.equal(assess().score,20)
+  assert.equal(assess().verdict,"review")
+  e.toolCheck={state:"passed",requests:2}
+  const result=assess()
+  assert.match(result.version,/^RS-ID 3\.6 /)
+  assert.equal(result.score,37)
+  assert.equal(result.evidenceCoverage,100)
+  assert.deepEqual(result.items.map(row=>[row.key,row.points,row.max]),[["fingerprint",15,78],["tools",22,22]])
+  assert.deepEqual(channelCalculation(result).items.map(row=>[row.rawPoints,row.rawMax]),[[20,100],[1,1]])
+  e.toolCheck.state="invalid"
+  assert.equal(assess().score,15)
+  e.numeric.replay=["fp_cyclic_wrap"]
+  assert.equal(assess().score,0)
+  e.numeric.replay=[]
+  e.numeric.usedSamples=2
+  assert.deepEqual(assess().skippedSections,["数值指纹"])
+  e.numeric.usedSamples=4
+  e.numeric.claimedReferences=[]
+  assert.equal(assess().items[0].points,78)
+})
+
+test("目标权重计入指纹项，额外输入仅作观察，不影响判定或有效证据覆盖率",()=>{
   assert.deepEqual(fingerprintDecision(2,1,true),{match:false,conflict:false,suspicious:false,points:0})
   assert.deepEqual(fingerprintDecision(3,.6,true),{match:true,conflict:false,suspicious:false,points:10})
   assert.deepEqual(fingerprintDecision(3,.998999,false),{match:false,conflict:false,suspicious:true,points:10})
   assert.deepEqual(fingerprintDecision(3,.999,false),{match:false,conflict:true,suspicious:false,points:0})
   assert.deepEqual(fingerprintDecision(3,1,true,false),{match:false,conflict:false,suspicious:false,points:0})
-  const e={...base("responses"),numeric:{claimedReferences:["gpt-6"],candidates:[{id:"gpt-6",claimed:true,family:"gpt",weight:.52}],usedSamples:3,topWeight:.52,reason:"候选接近"},
+  const e={...base("responses"),numeric:{claimedReferences:["gpt-6"],candidates:[{id:"gpt-6",claimed:true,family:"gpt",weight:.52}],usedSamples:3,topWeight:.52,targetWeight:.52,reason:"候选接近"},
     toolCheck:{state:"passed",requests:2},injection:{state:"measured",tokens:0},vision:{strict:true,recognized:true,score:100}}
   const evaluateNow=()=>evaluate(e,{alias:e.requested},e.protocol)
-  assert.equal(evaluateNow().score,100)
+  assert.equal(evaluateNow().score,71)
   assert.equal(evaluateNow().verdict,"insufficient")
-  e.numeric.topWeight=.97
+  e.numeric.topWeight=e.numeric.targetWeight=e.numeric.candidates[0].weight=.97
   assert.equal(evaluateNow().verdict,"consistent")
   const before=evaluateNow()
+  assert.equal(before.score,98)
+  assert.equal(before.reason,e.numeric.reason)
   assert.deepEqual(before.items.map(row=>row.key),["fingerprint","vision","tools"])
   assert.equal(before.evidenceCoverage,100)
   for(const measurement of [undefined,{state:"unstable"},{state:"failed"},{state:"measured",tokens:3497},{state:"measured",tokens:10001}]){
@@ -167,8 +196,8 @@ test("候选权重独立于渠道分数，额外输入仅作观察，不影响�
   assert.equal(ability.abilityOnly,true)
   assert.equal(ability.score,50)
 })
-test("RS-ID 3.5 按证据分配权重，传输中断和真实失败分别处理",()=>{
-  const e={...base("responses"),numeric:{claimedReferences:["gpt-6"],usedSamples:2,topWeight:1,
+test("RS-ID 3.6 按证据分配权重，传输中断和真实失败分别处理",()=>{
+  const e={...base("responses"),numeric:{claimedReferences:["gpt-6"],usedSamples:2,topWeight:1,targetWeight:1,
     candidates:[{id:"gpt-6",family:"gpt",claimed:true,weight:1}],reason:"有效样本不足"},
     toolCheck:{state:"incomplete",requests:2},web:{known:false,passed:false,requests:1},
     vision:{recognized:false,strict:true,score:0,error:"request"},injection:{state:"failed",issue:"timeout"}}
@@ -235,20 +264,22 @@ test("目录优先按原始 ID 选方案，路由后缀不能混淆正式型号�
 test("型号归因独立于缓存与返回标识，家族权重不能替代具体版本证据",()=>{
   const alias="gpt-6.3-astra"
   const n={claimedReferences:[alias],candidates:[{id:"gpt-6.2-astra",claimed:false,family:"gpt",weight:.5915735631722371}],
-    usedSamples:9,topWeight:.5915735631722371,familyWeight:.9896140631227841,winningFamily:"gpt",familyAgreement:true,familyCovered:true,reason:"候选接近"}
+    usedSamples:9,topWeight:.5915735631722371,targetWeight:.32,familyWeight:.9896140631227841,winningFamily:"gpt",familyAgreement:true,familyCovered:true,reason:"候选接近"}
   const e={...base("openai"),requested:alias,returned:alias,numeric:n,cache:{passed:false,known:false,requests:6}}
   const assess=()=>evaluate(e,{alias},e.protocol)
   assert.equal(assess().verdict,"insufficient")
-  assert.equal(assess().items.find(row=>row.key==="fingerprint").rawPoints,10)
+  assert.equal(assess().items.find(row=>row.key==="fingerprint").rawPoints,32)
   n.topWeight=n.candidates[0].weight=.9
+  n.targetWeight=.1
   assert.equal(assess().verdict,"review")
   n.topWeight=n.candidates[0].weight=.999
+  n.targetWeight=.001
   assert.equal(assess().verdict,"conflict")
   assert.equal(assess().items.find(row=>row.key==="fingerprint").points,0)
   n.candidates[0]={id:alias,claimed:true,family:"gpt",weight:.97}
-  n.topWeight=.97
+  n.topWeight=n.targetWeight=.97
   assert.equal(assess().verdict,"consistent")
-  assert.equal(assess().score,100)
+  assert.equal(assess().score,97)
   assert.deepEqual(assess().skippedSections,["缓存读写"])
   e.cache.known=true
   assert.ok(assess().score<100)

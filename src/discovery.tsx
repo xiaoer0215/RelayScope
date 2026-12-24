@@ -12,7 +12,8 @@ import {hoursPerBucket,monitorRevision,onWebChange,descriptions,overviewFor,perc
 import {subtitle} from "./i18n"
 import {activeLine,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
-import {checkFor,recentChecks,verdicts} from "./verification"
+import {reportOutcome,outcomeTone} from "./report-rating"
+import {checkFor,recentChecks,displayVerdicts as verdicts} from "./verification"
 import {CompactScore,summaryScore} from "./score"
 import {verifyLink} from "./verify"
 import {DishonestMark,Heat,StarsSummary,useCommunity,useStats} from "./community-context"
@@ -227,7 +228,7 @@ function BenchLine({item,position}:{item:SiteMatch,position?:number}){
       <Timeline key={p.id+r.target+r.period+g?.id+model?.id} name={p.name+" "+(web?tr("官网"):g&&model?g.name+" "+model.name:"API")} history={h} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
     </div>
     {!web&&(!check&&isPageHidden("verify",settings.branding.hiddenPages)?<span role="cell" className="verification check-jump empty">—</span>:<Link role="cell" to={check?"check/"+check.id:g&&model?verifyLink(p.id,g.id,model.id):"verify?service="+p.id}
-      className={"verification check-jump "+(check?.verdict??"empty")} title={check?tr(verdicts[check.verdict])+" · "+summaryScore(check)+tr(" · 查看验真报告"):g?tr("使用此地址和模型发起个人验真"):tr("填写接入地址和令牌，发起个人验真")}>
+      className={"verification check-jump "+(check?outcomeTone(reportOutcome(check)):"empty")} title={check?tr(verdicts[reportOutcome(check)])+" · "+summaryScore(check)+tr(" · 查看验真报告"):g?tr("使用此地址和模型发起个人验真"):tr("填写接入地址和令牌，发起个人验真")}>
       {check?<CompactScore report={check}/>:<><ScanSearch className="verify-icon" size={16} aria-hidden="true"/><span>{tr("去验真")}</span></>}<ChevronRight size={12}/>
     </Link>)}
     <div className="bench-meta contents">
@@ -263,7 +264,7 @@ function NewArrivals(){
         const p=byId(c.service)!
         return <Link key={c.id} to={"check/"+c.id}>
           <SiteMark p={p} size={25}/><b>{p.name}</b><span>{models.find(m=>m.id===c.model)?.name}</span>
-          <strong className={c.verdict}><CompactScore report={c}/></strong><ChevronRight/>
+          <strong className={outcomeTone(reportOutcome(c))}><CompactScore report={c}/></strong><ChevronRight/>
         </Link>
       })}
       {!reports.length&&<p className="no-incident">{tr("暂无公开验真报告。")}</p>}

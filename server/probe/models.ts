@@ -6,6 +6,15 @@ import {claudeHiReference} from "../../src/chanshui-claude.ts"
 import type {Protocol} from "../../src/data.ts"
 import {rejectUpstream} from "./transport.ts"
 
+// Keep gateway HTTP responses separate from this application's session and rate-limit errors.
+export class ModelCatalogError extends AppError{
+  upstreamStatus:number|null
+  constructor(upstreamStatus:number|null,message:string){
+    super(502,message)
+    this.upstreamStatus=upstreamStatus
+  }
+}
+
 type ModelResponse={data?:unknown,models?:unknown,nextPageToken?:unknown,has_more?:unknown,last_id?:unknown,id?:unknown,type?:unknown,max_tokens?:unknown}
 
 function credentials(protocol:Protocol,token:string){
@@ -15,9 +24,9 @@ function credentials(protocol:Protocol,token:string){
 }
 
 function extractIds(body:ModelResponse,protocol:Protocol){
-  if(!body||typeof body!=="object")throw new AppError(502,"型号列表不是有效的 JSON")
+  if(!body||typeof body!=="object")throw new ModelCatalogError(200,"型号列表不是有效的 JSON")
   const list=protocol==="google"?body.models:body.data??body.models
-  if(!Array.isArray(list))throw new AppError(502,"无法获取型号，请核对厂商、协议和 API Key")
+  if(!Array.isArray(list))throw new ModelCatalogError(200,"无法获取型号，请核对厂商、协议和 API Key")
   const entries:{id:string,protocols:Protocol[]}[]=[]
   for(const row of list){
     const value=typeof row==="string"?row:row?.id??row?.name
@@ -54,7 +63,8 @@ export async function requestModelPage(base:string,protocol:Protocol,token:strin
           return
         }
         response.destroy()
-        reject(new AppError(502,"无法获取型号，请核对厂商、协议和 API Key"))
+        // Do not read, store or forward upstream error bodies. They can echo API keys.
+        reject(new ModelCatalogError(response.statusCode??null,"无法获取型号，请核对厂商、协议和 API Key"))
         return
       }
       const chunks:Buffer[]=[]
@@ -63,7 +73,7 @@ export async function requestModelPage(base:string,protocol:Protocol,token:strin
         if(settled)return
         settled=true
         response.destroy()
-        reject(new AppError(502,"型号列表响应无效或超过大小限制"))
+        reject(new ModelCatalogError(200,"型号列表响应无效或超过大小限制"))
       }
       response.on("data",(chunk:Buffer)=>{
         size+=chunk.length
@@ -74,12 +84,12 @@ export async function requestModelPage(base:string,protocol:Protocol,token:strin
         if(settled)return
         settled=true
         try{resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelResponse)}
-        catch{reject(new AppError(502,"型号列表不是有效的 JSON"))}
+        catch{reject(new ModelCatalogError(200,"型号列表不是有效的 JSON"))}
       })
       response.on("error",fail)
       response.on("aborted",fail)
     })
-    request.on("error",()=>reject(new AppError(502,"无法连接型号列表，请检查官网地址和网络")))
+    request.on("error",()=>reject(new ModelCatalogError(null,"无法连接型号列表，请检查官网地址和网络")))
     request.end()
   })
 }

@@ -1,3 +1,4 @@
+import {waiverExplanation,waiverScoringNote,waiverTitle} from "./gpt-waiver-note"
 import {tr,localizedBankLabel} from "./i18n"
 import {DrawingPanel,ToolReport,UsageReport} from "./usage-report"
 import {ClaudeEvidenceReport} from "./claude-evidence"
@@ -6,39 +7,40 @@ import {ChartNoAxesColumn,ChevronDown,ChevronRight,ListChecks,ArrowRight,CheckCi
 import {sectionNames,channelCalculation} from "./chanshui-score"
 import {timestamp} from "./api"
 import {models,protocols} from "./data"
-import {verdicts,version,type CheckBrief,type CheckResult,type Verdict} from "./verification"
+import {displayVerdicts as verdicts,version,type CheckBrief,type CheckResult,type DisplayVerdict as Verdict} from "./verification"
 import {FingerprintReport} from "./fingerprint-report"
-import {scoreTone,targetTone} from "./report-rating"
+import {fingerprintScoringNote,scoreTone,targetTone,reportOutcome,outcomeTone} from "./report-rating"
 import {formatWeight as weight} from "./identity-samples"
 import {BehaviorReport} from "./behavior-report"
 import {DetectorReport} from "./detector-report"
 import {ProtocolReport} from "./protocol-report"
 import {bridgeExplanation,Duration} from "./verification-progress"
 
-const badges={consistent:CheckCircle2,review:TriangleAlert,conflict:ShieldAlert,insufficient:CircleHelp}
+const badges={consistent:CheckCircle2,review:TriangleAlert,conflict:ShieldAlert,insufficient:CircleHelp,questionable:ShieldAlert,quick:FlaskConical}
 export function VerificationEligibility({minChecks}:{minChecks:number}){
   return <>{tr("进入验真通过榜需要最近一次有效公开验真为“{{verdict}}”，所选时段内至少有 {{count}} 份报告。",{verdict:tr(verdicts.consistent),count:minChecks})} {tr("每个分组和型号只统计当前方案的公开报告，从最近一次往前每隔至少 6 小时取一份。证据不足的报告计入总数，个人检测不计入。")}</>
 }
 export function VerdictTag({verdict}:{verdict:Verdict}){
   const Icon=badges[verdict]
-  return <span className={"verdict "+verdict}><Icon size={14}/>{tr(verdicts[verdict])}</span>
+  return <span className={"verdict "+outcomeTone(verdict)}><Icon size={14}/>{tr(verdicts[verdict])}</span>
 }
 export const originLabel=(c:CheckBrief)=>c.private||c.custom?tr("个人检测"):c.origin==="demo"?tr("演示样本"):c.origin==="supplier"?tr("授权探测"):tr("采样端")
 export const scoreText=(value:number|null)=>value==null?"—":String(value)
-type Summary=Pick<CheckBrief,"score"|"scoreKind"|"kind"|"verdict">
+type Summary=Pick<CheckBrief,"gptWaiver"|"score"|"scoreKind"|"kind"|"verdict"|"outcome">
 export function summaryScore(report:Summary){
   const label=report.kind==="quick"?"快测得分":report.scoreKind==="ability"?"能力得分":report.scoreKind==="channel"?"渠道真实度":"检测得分"
-  return tr(label)+" "+scoreText(report.score)
+  return tr(label)+" "+scoreText(report.score)+(report.gptWaiver?" · "+tr("指纹免扣"):"")
 }
 export function CompactScore({report}:{report:Summary}){
-  const Icon=badges[report.verdict]
-  const title=tr(verdicts[report.verdict])+" · "+summaryScore(report)
-  return <span className="compact-score" title={title}><Icon size={14} role="img" aria-label={tr(verdicts[report.verdict])}/><b>{scoreText(report.score)}</b></span>
+  const verdict=reportOutcome(report)
+  const Icon=badges[verdict]
+  const title=tr(verdicts[verdict])+" · "+summaryScore(report)
+  return <span className="compact-score" title={title}><Icon size={14} role="img" aria-label={tr(verdicts[verdict])}/><b>{scoreText(report.score)}</b></span>
 }
 export function Rating({report}:{report:CheckBrief}){
-  return <span className="rating"><b title={summaryScore(report)}>{scoreText(report.score)}</b><VerdictTag verdict={report.verdict}/></span>
+  return <span className="rating"><b title={summaryScore(report)}>{scoreText(report.score)}</b><VerdictTag verdict={reportOutcome(report)}/></span>
 }
-function ChannelFormula({calculation}:{calculation:NonNullable<ReturnType<typeof channelCalculation>>}){
+function ChannelFormula({calculation,waived}:{waived:boolean,calculation:NonNullable<ReturnType<typeof channelCalculation>>}){
   const {items,totalWeight}=calculation
   return <details className="channel-formula">
     <summary>{tr("查看计分过程")}<ChevronDown size={14} aria-hidden="true"/></summary>
@@ -52,7 +54,7 @@ function ChannelFormula({calculation}:{calculation:NonNullable<ReturnType<typeof
       </tr>)}</tbody>
     </table>
     <p>{tr("先按权重分配 100 分，余下分数依小数余数从大到小补齐。各项按原始得分比例折算，取整数后相加。")}</p>
-    <p>{tr("本站采用掺水的数值判定和渠道计分规则。不同部署的厂商专项检查可能不同，请对照报告中的实际计分项。")}</p>
+    {items.some(item=>item.key==="fingerprint"&&item.rawMax===100)&&<p>{tr(waived?waiverScoringNote:fingerprintScoringNote)}</p>}
   </details>
 }
 export function ScoreBreakdown({report}:{report:CheckResult}){
@@ -79,28 +81,27 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
   }
   const identity=d.method==="chanshui"&&e.kind!=="quick"&&!d.abilityOnly
   const modelTone=targetTone(e.numeric)
-  const lowWeight=modelTone==="red"&&e.kind!=="quick"&&!d.abilityOnly&&!e.partial&&e.numeric&&e.numeric.usedSamples>=e.numeric.minimumSamples
-  const questionable=lowWeight&&report.verdict!=="conflict"&&!e.numeric?.replay?.length
-  const Outcome=questionable?ShieldAlert:badges[report.verdict]
-  const fingerprintOnly=identity&&d.items.length===1&&d.items[0].name==="数值指纹"
+  const outcome=reportOutcome(report)
+  const questionable=outcome==="questionable"
+  const Outcome=badges[outcome]
   const familyKnown=!!e.numeric?.winningFamily&&e.numeric.winningFamily!=="unknown"
   const familyOnly=identity&&!e.partial&&familyKnown&&e.numeric?.lowConfidence&&e.numeric.familyAgreement&&(e.numeric.familyWeight??0)>=.6&&e.numeric.usedSamples>=3&&!e.numeric.replay?.length&&report.verdict==="insufficient"
   const second=e.numeric?.candidates[1]
   const noMatch=identity&&!familyOnly&&report.verdict==="insufficient"&&!e.partial&&!!e.numeric?.claimedReferences.length&&e.numeric.usedSamples>=3
   const fpPart=d.items.find(item=>item.name==="数值指纹")
-  const retained=identity&&!closest?.claimed&&!e.partial&&report.verdict!=="consistent"&&fpPart&&fpPart.points===fpPart.max&&e.numeric&&e.numeric.usedSamples>=3&&!e.numeric.replay?.length&&e.numeric.topWeight<.999
+  const legacyFingerprint=identity&&reportVersion!==version&&fpPart?.rawMax!==100
+  const retained=legacyFingerprint&&!closest?.claimed&&!e.partial&&report.verdict!=="consistent"&&fpPart&&fpPart.points===fpPart.max&&e.numeric&&e.numeric.usedSamples>=3&&!e.numeric.replay?.length&&e.numeric.topWeight<.999
   const findings=auditFindings(report)
   const observationsOnly=identity&&report.score===100&&!e.partial
   const scored=d.items.filter(item=>item.max>0)
   const injectionScored=scored.some(item=>item.key==="injection")
   const calculation=identity?channelCalculation(d):undefined
   const losses=calculation?.items.filter(item=>item.points<item.max)??[]
-  const allFull=observationsOnly&&!d.skippedSections?.length&&scored.length>0&&scored.every(item=>item.points===item.max)&&scored.reduce((sum,item)=>sum+item.points,0)===100
-  // The numerical score can reach 100 even when the fingerprint is inconclusive.
+  const weightedTarget=identity&&fpPart?.rawMax===100&&e.numeric?.claimedReferences.length?e.numeric:undefined
   const ringLabel=e.partial?"部分报告":report.score===null?"未评分"
-    :questionable?"型号存疑":report.verdict==="insufficient"?"尚难判断":report.verdict==="review"?"需要复核"
+    :outcome==="quick"?"能力快测":questionable?"型号存疑":report.verdict==="insufficient"?"尚难判断":report.verdict==="review"?"需要复核"
     :report.verdict==="conflict"?"疑似不符":report.score===0?"未通过"
-    :report.score<100||d.skippedSections?.length?"部分通过":"完全匹配"
+    :report.score<100||d.skippedSections?.length?"部分通过":d.gptWaiver?"指纹免扣":"完全匹配"
   const coverage=coverageNote(d)
   const scoringNote=e.kind==="quick"?"本次只评估协议和客观任务，未执行身份对照。"
     :!d.skippedSections?"按适用项目分配 100 分，未完成的计分项得 0 分。"
@@ -113,7 +114,7 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
       <strong>{tr(e.partial==="requested"?"已提前结束":e.partial==="upstream"?"上游限流或拒绝了后续请求":"已达到检测时限")} · {tr("部分报告")}</strong>{" "}
       {tr("保留已收到的结果和已知用量，仅本人查看，不参与排名或热度计算。")}
     </p>}
-    <div className="report-lead" data-outcome={questionable?"conflict":report.verdict} data-identity={identity}>
+    <div className="report-lead" data-outcome={outcomeTone(outcome)} data-identity={identity}>
       <section className="verification-summary">
         <div className="summary-primary">
           <div className="score-figure" data-score-tone={scoreTone(report.score)} data-zero={report.score===0}>
@@ -129,7 +130,7 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
             <span>{scoreLabel(report)}</span>
           </div>
           <div className="score-note">
-            <h2><Outcome size={20}/>{questionable?tr("型号存疑"):noMatch?tr("未能确认 {{model}}",{model:models.find(m=>m.id===report.model)?.name??tr(e.requested)}):tr(familyOnly?"家族吻合，版本待确认":verdicts[report.verdict])}{findings.length>0&&!observationsOnly&&<small className="issue-count">{tr("{{count}} 处疑点",{count:findings.length})}</small>}</h2>
+            <h2><Outcome size={20}/>{outcome==="quick"||questionable?tr(verdicts[outcome]):noMatch?tr("未能确认 {{model}}",{model:models.find(m=>m.id===report.model)?.name??tr(e.requested)}):tr(familyOnly?"家族吻合，版本待确认":verdicts[report.verdict])}{findings.length>0&&!observationsOnly&&<small className="issue-count">{tr("{{count}} 处疑点",{count:findings.length})}</small>}</h2>
             {questionable?<p className="model-caution">{tr("所测型号的参考权重偏低，可能存在能力下降或调用其他型号的情况。建议更换时段复测。")}</p>
               :<p>{shortage?tr("判断型号需要 {{minimum}} 组有效样本，本次取得 {{valid}} 组，还缺 {{missing}} 组。",{minimum:shortage.minimumSamples,valid:shortage.usedSamples,missing:shortage.minimumSamples-shortage.usedSamples}):familyOnly&&closest?tr("家族吻合。首选型号权重为 {{weight}}，低于 60% 的判定线。",{weight:weight(closest.weight)}):tr(d.reason)}</p>}
             {closest&&<dl className="score-comparison">
@@ -150,8 +151,12 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
             </button>}
           </div>
         </div>
+        {d.gptWaiver&&e.numeric&&closest&&<aside className="gpt-waiver-note" role="note">
+          <strong><CheckCircle2 size={16} aria-hidden="true"/>{waiverTitle(d.gptWaiver)}</strong>
+          <p>{waiverExplanation(d.gptWaiver,closest.id,second?.id,e.numeric.targetWeight)}</p>
+          <p>{tr(waiverScoringNote)}</p>
+        </aside>}
         {coverage&&<p className="channel-full-note">{coverage} {d.skippedSections?.map(name=>tr(name)).join(" · ")}</p>}
-        {allFull&&report.verdict==="consistent"&&!questionable&&<p className="channel-full-note">{tr("掺水规则中，本次 {{count}} 个计分项均得满分。候选权重用于判断型号，不代表真品概率。",{count:scored.length})}</p>}
         {findings.length>0&&<div className="finding-group">{observationsOnly&&<h3><CircleHelp size={14}/>{tr("观察项 · 不扣分，不据此判假")}</h3>}<ul className="audit-findings">{findings.map(finding=><li key={finding}>{finding}
           {finding===tr(outputLimitWarning)&&<button type="button" aria-controls="request-details" onClick={()=>inspectDetails("request-details",true)}>{tr("查看明细")}<ChevronRight size={13}/></button>}
         </li>)}</ul></div>}
@@ -170,7 +175,9 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
         {losses.length>0&&<div className="score-deductions">
           {losses.map(item=><div key={item.key}>
             <strong>{tr(item.name)} · {tr("扣 {{points}} 分",{points:item.max-item.points})}</strong>
-            <p>{item.note?tr(item.note):item.key==="tools"&&e.toolCheck?toolConclusion(e.toolCheck):tr("计入总分")+" "+item.points+" / "+item.max}</p>
+            <p>{item.key==="fingerprint"&&weightedTarget?
+              tr("所测型号权重为 {{weight}}，指纹原始分为 {{raw}} / 100，计入总分 {{points}} / {{max}}。",{weight:weight(weightedTarget.targetWeight),raw:item.rawPoints,points:item.points,max:item.max}):
+              item.note?tr(item.note):item.key==="tools"&&e.toolCheck?toolConclusion(e.toolCheck):tr("计入总分")+" "+item.points+" / "+item.max}</p>
           </div>)}
         </div>}
         {provisional?<div className="provisional-formula">
@@ -182,11 +189,11 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
           {e.numeric?.claimedReferences.length&&report.verdict==="review"&&!d.items.some(row=>row.name==="数值指纹")?tr("指纹证据存在分歧，该项未计入总分。"):null}</p>}
         {retained&&closest?<div className="score-explanation" data-uncertain="true">
           <p>{tr("首选型号权重 {{weight}}，未达到 99.9% 的替换判定线，指纹项保留 {{points}} 分。渠道满分也无法确认所测型号。",{weight:weight(closest.weight),points:fpPart.points})}</p>
-        </div>:fingerprintOnly&&e.numeric?.claimedReferences.length&&e.numeric.usedSamples>=3?<div className="score-explanation">
+        </div>:legacyFingerprint&&fpPart&&d.items.length===1&&e.numeric?.claimedReferences.length&&e.numeric.usedSamples>=3?<div className="score-explanation">
           <p>{tr("本次只有数值指纹计分。{{weight}} 是目标型号在候选中的相对权重，与得分分开计算。",{weight:weight(e.numeric.targetWeight)})}</p>
           <p>{tr("至少 3 组有效回复。其他候选权重达到 99.9% 或检测到回放特征时，指纹项计零分。满分不证明型号。")}</p>
         </div>:null}
-        {calculation&&<ChannelFormula calculation={calculation}/>}
+        {calculation&&<ChannelFormula calculation={calculation} waived={!!d.gptWaiver}/>}
         {d.originalVersion?<p className="report-caption historical-score">{tr("渠道得分按 {{current}} 重新计算，检测证据和型号判定保留自 {{original}}。",{original:d.originalVersion,current:reportVersion})}</p>:
           reportVersion.startsWith("RS-ID ")&&reportVersion!==version?<p className="report-caption historical-score">{tr("本报告保留 {{original}} 的评分。再次验真将采用 {{current}}。",{original:reportVersion,current:version})}</p>:null}
         {identity&&((e.numeric&&!shortage)||!!e.calls?.length)&&<div className="evidence-links">

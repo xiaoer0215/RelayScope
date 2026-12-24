@@ -3,24 +3,23 @@ import {useRef,useState,type ReactNode} from "react"
 import {ArrowRight,ShieldCheck} from "lucide-react"
 import {FieldHelp} from "./ui/field-help"
 import {Link,useApp} from "./state"
-import {isReviewAction,messageFor,post,RequestError} from "./api"
+import {ChallengeCancelled,isReviewAction,messageFor,post,RequestError} from "./api"
 import {authPath,useCommunity} from "./community-context"
-import type {ReadChallenge} from "./sign-in-policy"
 
 export const stringField=(data:FormData,key:string)=>String(data.get(key)??"").trim()
-export function useMemberAction(readChallenge?:ReadChallenge){
+export function useMemberAction(){
   const {refresh,refreshStats}=useCommunity()
   const {notify}=useApp()
-  const [busy,wait]=useState(false)
+  const [pendingPath,wait]=useState("")
   const fail=(message:string)=>{if(message)notify(message,"error")}
   const pending=useRef(false)
   async function send<T=unknown>(path:string,input:unknown,success="",reload=true,onError=fail):Promise<T|undefined>{
     if(pending.current)return
     pending.current=true
-    wait(true)
+    wait(path)
     fail("")
     try{
-      const result=await post<T>(path,input,undefined,readChallenge)
+      const result=await post<T>(path,input)
       if(reload){
         const current=await refresh()
         if((path==="account/register"||path==="account/login"||path==="account/email/login")&&!current?.member){
@@ -32,6 +31,7 @@ export function useMemberAction(readChallenge?:ReadChallenge){
       if(success)notify(success)
       return result
     }catch(e){
+      if(e instanceof ChallengeCancelled)return
       const authForm=path==="account/login"||path==="account/register"||path==="account/email/login"
       if(e instanceof RequestError&&!authForm&&(e.status===401||isReviewAction(path)&&[403,409].includes(e.status))){
         const current=await refresh()
@@ -42,9 +42,9 @@ export function useMemberAction(readChallenge?:ReadChallenge){
       }
       onError(messageFor(e))
     }
-    finally{wait(false);pending.current=false}
+    finally{wait("");pending.current=false}
   }
-  return {send,busy,fail}
+  return {send,busy:!!pendingPath,pendingPath,fail}
 }
 export function LoginPrompt({text,next,compact=false}:{text:string,next?:string,compact?:boolean}){
   const {accountError}=useCommunity()
