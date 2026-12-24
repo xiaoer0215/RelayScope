@@ -39,6 +39,6 @@ RelayScope 将型号判断、渠道得分和能力测试分开展示。除了总
 | 官网监测、授权探测、模型资料与搜索收录 | [运营与维护](docs/operations.md) |
 | 更新服务与编码检查 | [Ubuntu 在线更新](docs/ubuntu-update.md) · [编码排查](docs/encoding.md) |
 
-当前源码版本为 `0.0.6`。升级前请备份数据库、安装状态、环境配置和密钥。详见[发布流程](docs/releasing.md)。
+当前源码版本为 `0.0.7`。升级前请备份数据库、安装状态、环境配置和密钥。详见[发布流程](docs/releasing.md)。
 
 验真方法与样本参考了 [Chanshui](https://github.com/kiss-kedaya/chanshui) 和 [Dubias](https://github.com/Ikaleio/dubias)。[参考来源](docs/operations.md#参考来源)列出了使用的具体版本，第三方许可见 [licenses](licenses/)。
