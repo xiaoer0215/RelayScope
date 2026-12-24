@@ -1,9 +1,9 @@
-import {waiverExplanation,waiverScoringNote,waiverTitle} from "./gpt-waiver-note"
+import {similarModelExplanation} from "./gpt-models"
 import {tr,localizedBankLabel} from "./i18n"
 import {DrawingPanel,ToolReport,UsageReport} from "./usage-report"
 import {ClaudeEvidenceReport} from "./claude-evidence"
 import {auditFindings,coverageNote,injectionNote,toolConclusion,outputLimitWarning,prefixMessage,problemName,scoreLabel,tokenizerNote} from "./report-findings"
-import {ChartNoAxesColumn,ChevronDown,ChevronRight,ListChecks,ArrowRight,CheckCircle2,CircleHelp,ShieldAlert,TriangleAlert,FlaskConical,Clock3,Hash,Layers3} from "lucide-react"
+import {ChartNoAxesColumn,ChevronDown,ChevronRight,ListChecks,ArrowRight,CheckCircle2,Info,CircleHelp,ShieldAlert,TriangleAlert,FlaskConical,Clock3,Hash,Layers3} from "lucide-react"
 import {sectionNames,channelCalculation} from "./chanshui-score"
 import {timestamp} from "./api"
 import {models,protocols} from "./data"
@@ -26,10 +26,10 @@ export function VerdictTag({verdict}:{verdict:Verdict}){
 }
 export const originLabel=(c:CheckBrief)=>c.private||c.custom?tr("个人检测"):c.origin==="demo"?tr("演示样本"):c.origin==="supplier"?tr("授权探测"):tr("采样端")
 export const scoreText=(value:number|null)=>value==null?"—":String(value)
-type Summary=Pick<CheckBrief,"gptWaiver"|"score"|"scoreKind"|"kind"|"verdict"|"outcome">
+type Summary=Pick<CheckBrief,"score"|"scoreKind"|"kind"|"verdict"|"outcome">
 export function summaryScore(report:Summary){
   const label=report.kind==="quick"?"快测得分":report.scoreKind==="ability"?"能力得分":report.scoreKind==="channel"?"渠道真实度":"检测得分"
-  return tr(label)+" "+scoreText(report.score)+(report.gptWaiver?" · "+tr("指纹免扣"):"")
+  return tr(label)+" "+scoreText(report.score)
 }
 export function CompactScore({report}:{report:Summary}){
   const verdict=reportOutcome(report)
@@ -54,7 +54,7 @@ function ChannelFormula({calculation,waived}:{waived:boolean,calculation:NonNull
       </tr>)}</tbody>
     </table>
     <p>{tr("先按权重分配 100 分，余下分数依小数余数从大到小补齐。各项按原始得分比例折算，取整数后相加。")}</p>
-    {items.some(item=>item.key==="fingerprint"&&item.rawMax===100)&&<p>{tr(waived?waiverScoringNote:fingerprintScoringNote)}</p>}
+    {!waived&&items.some(item=>item.key==="fingerprint"&&item.rawMax===100)&&<p>{tr(fingerprintScoringNote)}</p>}
   </details>
 }
 export function ScoreBreakdown({report}:{report:CheckResult}){
@@ -101,7 +101,7 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
   const ringLabel=e.partial?"部分报告":report.score===null?"未评分"
     :outcome==="quick"?"能力快测":questionable?"型号存疑":report.verdict==="insufficient"?"尚难判断":report.verdict==="review"?"需要复核"
     :report.verdict==="conflict"?"疑似不符":report.score===0?"未通过"
-    :report.score<100||d.skippedSections?.length?"部分通过":d.gptWaiver?"指纹免扣":"完全匹配"
+    :report.score<100||d.skippedSections?.length?"部分通过":d.gptWaiver?"已通过":"完全匹配"
   const coverage=coverageNote(d)
   const scoringNote=e.kind==="quick"?"本次只评估协议和客观任务，未执行身份对照。"
     :!d.skippedSections?"按适用项目分配 100 分，未完成的计分项得 0 分。"
@@ -151,10 +151,9 @@ export function ScoreBreakdown({report}:{report:CheckResult}){
             </button>}
           </div>
         </div>
-        {d.gptWaiver&&e.numeric&&closest&&<aside className="gpt-waiver-note" role="note">
-          <strong><CheckCircle2 size={16} aria-hidden="true"/>{waiverTitle(d.gptWaiver)}</strong>
-          <p>{waiverExplanation(d.gptWaiver,closest.id,second?.id,e.numeric.targetWeight)}</p>
-          <p>{tr(waiverScoringNote)}</p>
+        {d.gptWaiver==="pair"&&closest&&second&&<aside className="similar-model-note" role="note">
+          <strong><Info size={16} aria-hidden="true"/>{tr("相近型号")}</strong>
+          <p>{similarModelExplanation(closest.id,second.id)}</p>
         </aside>}
         {coverage&&<p className="channel-full-note">{coverage} {d.skippedSections?.map(name=>tr(name)).join(" · ")}</p>}
         {findings.length>0&&<div className="finding-group">{observationsOnly&&<h3><CircleHelp size={14}/>{tr("观察项 · 不扣分，不据此判假")}</h3>}<ul className="audit-findings">{findings.map(finding=><li key={finding}>{finding}

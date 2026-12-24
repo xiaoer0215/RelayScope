@@ -1,34 +1,16 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {randomUUID} from "node:crypto"
 import {admin,browser,instance,member,random} from "./support.mjs"
 import {projectGptReport} from "../server/fingerprint/waiver.ts"
-import {makeEvidence} from "../server/fixtures.ts"
 import {saveService} from "../server/repository.ts"
 import {classifyIdentity,formatWeight} from "../src/identity-samples.ts"
-import {evaluate} from "../src/verification.ts"
 import {channelCalculation} from "../src/chanshui-score.ts"
+import {gptReport as report,targetModel as a,peerModel as b} from "./gpt-report.mjs"
 
-const a="gpt-6.3-astra",b="gpt-6.2-astra",c="gpt-6.2-sol"
+const c="gpt-6.2-sol"
 const rules={revision:1,pairs:[[a,b]],waiveAbove90:false}
 const threshold={revision:1,pairs:[],waiveAbove90:true}
 const endpoint="ops/fingerprints/gpt-rules"
-
-function report(target=.8446308834161497,runnerUp=.14799059372147855,failed=false){
-  const model={alias:a,id:"gpt"}
-  const candidates=[{id:a,weight:target,claimed:true},{id:b,weight:runnerUp,claimed:false}]
-    .map(row=>({...row,label:row.id,family:"gpt",familyName:"OpenAI GPT",similarity:.914075,score:0}))
-  const evidence={...makeEvidence(model,"openai","aligned",0),kind:"full",engine:"chanshui",preset:"deep",
-    vision:{strict:true,recognized:true,score:100},toolCheck:{state:failed?"invalid":"passed",requests:2},
-    cache:{known:false,passed:false,requests:1},reference:[],control:[],trials:[],
-    numeric:{method:"chanshui",bankId:"sample",referenceNumbers:100,minimumSamples:3,usedSamples:10,targetWeight:target,
-      claimedReferences:[a],replay:[],familyAgreement:true,winningFamily:"gpt",familyCovered:true,variantConflict:false,
-      state:"match",topWeight:target,candidates,reason:"首选候选与目标型号一致。",samples:[]}}
-  const details=evaluate(evidence,model,"openai")
-  return {id:randomUUID(),kind:"full",origin:"user",custom:true,private:true,published:false,
-    score:details.score,verdict:details.verdict,scoreKind:"channel",suite:details.version,ability:100,testedAt:Date.now()-1000,
-    service:"自定义接口",group:"",model:model.id,line:"",modelAlias:a,details,evidence}
-}
 
 test("相近 GPT 仅免除已通过核对的指纹项，保留原始权重、覆盖、缺测和其他失分",()=>{
   const raw=report(),copy=structuredClone(raw),adjusted=projectGptReport(raw,rules)

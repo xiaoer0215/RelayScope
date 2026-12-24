@@ -158,21 +158,21 @@
 .group-quote{padding:13px 17px;margin:12px 0;display:grid;grid-template-columns:minmax(200px,1fr) minmax(350px,1.8fr) minmax(150px,auto);gap:18px;border:1px solid #dee5ed;border-radius:.3rem;align-items:center;background:linear-gradient(102deg,#f6f9fd 0%,#fff 72%);font-variant-numeric:tabular-nums}
 .quote-select,.quote-prices>div,.quote-basis{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .quote-select{gap:8px}
-.quote-trigger,.quote-option{display:grid;grid-template-columns:20px minmax(0,1fr) 16px;align-items:center;gap:11px;text-align:start;min-width:0;font-size:14px;line-height:1.5;color:var(--field-ink)}
-.quote-trigger{width:100%;padding:10px 15px;min-height:44px;border:1px solid var(--field-edge);border-radius:.3rem;background:var(--field-paper);font-weight:570}
-.quote-trigger:hover{border-color:var(--field-hover)}
-.quote-trigger[data-popup-open],.quote-trigger:focus-visible{border-color:var(--field-focus);background:var(--field-active);outline:none}
+.quote-trigger,.quote-option{display:grid;grid-template-columns:20px minmax(0,1fr) 16px;align-items:center;gap:11px;text-align:start;min-width:0;font-size:14px;line-height:1.5;color:var(--select-ink)}
+.quote-trigger{width:100%;padding:10px 15px;min-height:44px;border:1px solid var(--select-edge);border-radius:.3rem;background:var(--select-paper);font-weight:570}
+.quote-trigger:hover{border-color:var(--select-hover)}
+.quote-trigger[data-popup-open],.quote-trigger:focus-visible{border-color:var(--select-focus);outline:none}
 .quote-model{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
-.quote-trigger>span:last-child{color:var(--field-hint)}
+.quote-trigger>span:last-child{color:var(--select-muted)}
 .quote-trigger[data-popup-open]>span:last-child svg{transform:rotate(180deg)}
 .quote-positioner{z-index:90;isolation:isolate;max-width:min(var(--available-width),calc(100vw - 20px));width:max(var(--anchor-width),280px)}
-.quote-menu{--row-height:42px;background:var(--field-paper);border:1px solid var(--stroke);border-radius:.35rem;box-shadow:0 8px 30px #233b601f;overflow:hidden}
+.quote-menu{--row-height:42px;background:var(--select-paper);border:1px solid var(--picker-line);border-radius:.35rem;box-shadow:0 8px 24px #17181a1a;overflow:hidden}
 .quote-menu [role=listbox]{max-height:min(calc(8 * var(--row-height) + 12px),calc(var(--available-height) - 2px));padding:6px;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:6px}
 .quote-option{min-height:var(--row-height);padding:10px 9px;border-radius:.25rem;cursor:pointer;overflow-wrap:anywhere;user-select:none}
-.quote-option[data-selected]{font-weight:600}
-.quote-option[data-selected]>svg{color:var(--field-focus)}
-.quote-option[data-highlighted]{background:var(--field-active);outline:none}
-.quote-option:focus-visible{outline:2px solid var(--field-focus);outline-offset:-2px}
+.quote-option[data-highlighted]{background:var(--option-hover);outline:none}
+.quote-option[data-selected]{background:var(--option-selected);font-weight:600}
+.quote-option[data-selected]>svg{color:var(--select-focus)}
+.quote-option:focus-visible{outline:1px solid var(--select-focus);outline-offset:-1px}
 @media(forced-colors:active){.quote-trigger:focus-visible{outline:2px solid Highlight;outline-offset:2px}}
 @media(pointer:coarse){.quote-trigger{min-height:46px}.quote-menu{--row-height:46px}}
 .quote-details,.quote-prices span,.quote-prices small,.quote-basis small{font-size:12px;color:#5a6980;line-height:1.6}

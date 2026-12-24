@@ -1,4 +1,4 @@
-import {waiverExplanation,waiverTitle} from "./gpt-waiver-note"
+import {similarModelExplanation} from "./gpt-models"
 import {rideVerdicts} from "./pelican-review"
 import qrcode from "qrcode-generator"
 import {brandName,tr} from "./i18n"
@@ -12,14 +12,13 @@ import {timestamp} from "./api"
 import {measuredTokens,missingTokenizerUsage} from "./usage"
 
 export function certificateConclusion(r:CheckResult){
-  return tr(verdicts[reportOutcome(r)])+" · "+scoreLabel(r)+" "+(r.score??"—")+"/100"+(r.details.gptWaiver?" · "+tr("指纹免扣"):"")
+  return tr(verdicts[reportOutcome(r)])+" · "+scoreLabel(r)+" "+(r.score??"—")+"/100"
 }
 export function certificateEvidence(r:CheckResult){
   const n=r.evidence.numeric
   const rows=[tr(r.details.reason)]
-  if(r.details.gptWaiver&&n?.candidates[0]){
-    rows.push(waiverTitle(r.details.gptWaiver)+" · "+tr("指纹免扣"),
-      waiverExplanation(r.details.gptWaiver,n.candidates[0].id,n.candidates[1]?.id,n.targetWeight))
+  if(r.details.gptWaiver==="pair"&&n?.candidates[0]&&n.candidates[1]){
+    rows.push(similarModelExplanation(n.candidates[0].id,n.candidates[1].id))
   }
   if(r.details.skippedSections?.length)rows.push(coverageNote(r.details)+" "+r.details.skippedSections.map(name=>tr(name)).join(" · "))
   if(r.evidence.preset)rows.unshift(tr(scheduledPresetLabels[r.evidence.preset]))

@@ -1,5 +1,5 @@
 import {settings} from "./config"
-import {waiverExplanation,waiverScoringNote,waiverTitle} from "./gpt-waiver-note"
+import {similarModelExplanation} from "./gpt-models"
 import {ManualLab} from "./manual-lab"
 import {BrainCircuit} from "lucide-react"
 import {fingerprintScoringNote,scoreTone} from "./report-rating"
@@ -118,9 +118,9 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
         <span>{tr("逐条命中")} <bdi>{result.votes} / {rank.used}</bdi></span>
       </div>
     </div>
-    {result.gptWaiver&&result.weight!==null&&<aside className="gpt-waiver-note" role="note">
-      <strong><CircleCheck size={16} aria-hidden="true"/>{waiverTitle(result.gptWaiver)}</strong>
-      <p>{waiverExplanation(result.gptWaiver,target,rank.candidates[1]?.id,result.weight)}</p>
+    {result.gptWaiver==="pair"&&rank.candidates[1]&&<aside className="similar-model-note" role="note">
+      <strong><Info size={16} aria-hidden="true"/>{tr("相近型号")}</strong>
+      <p>{similarModelExplanation(target,rank.candidates[1].id)}</p>
     </aside>}
     {!progress&&<div className="identity-gates" aria-label={tr("判定条件")}>
       {gates.map(({label,value,limit,ok})=><div key={label} data-ok={ok}>
@@ -138,7 +138,7 @@ function ManualResult({raw,target,checks,series,index,coverage}:{raw:ModelRankin
       <section><h3>{tr("逐条识别")}</h3>
         {selected.map((row,i)=><div key={row.index} className="individual-vote"><span>{tr("样本 {{index}}",{index:row.index+1})}</span>
           <bdi>{display(rank.individual[i])||tr("无法区分")}</bdi></div>)}
-        <p><Info size={14}/>{tr(result.gptWaiver?waiverScoringNote:target?fingerprintScoringNote:"自动识别只显示候选权重，选定目标后可核对指纹。")}</p>
+        {!result.gptWaiver&&<p><Info size={14}/>{tr(target?fingerprintScoringNote:"自动识别只显示候选权重，选定目标后可核对指纹。")}</p>}
       </section>
     </div>
     {raw.used>=3&&(raw.candidates[0]?.weight??1)<.6&&!raw.replay?.length&&<ManualBehavior family={raw.winningFamily}/>}
