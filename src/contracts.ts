@@ -16,6 +16,11 @@ export type PublicIndex={
   revision:number,mode:"live"|"demo",settings:PlatformConfig,services:ServiceRecord[],models:Model[],end:number,
   measurements:Measurement[],checks:CheckBrief[],currentWeb?:Record<string,WebReading>
 }
+// Directory pages do not need long introductions, contact details, or notices.
+// Keep the routing and ranking fields so the existing client can render filters
+// and health rows without downloading the full provider profile.
+export type ServiceSummary=Omit<ServiceRecord,"intro"|"notice"|"contacts"|"announcements">
+export type PublicSummaryIndex=Omit<PublicIndex,"services">&{services:ServiceSummary[]}
 export type Submission={
   suggestedGroups?:SuggestedGroup[],
   id:string,name:string,domain:string,summary:string,group:string,ratio:number|null,detected?:Detection,submittedBy?:string,

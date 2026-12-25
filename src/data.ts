@@ -197,7 +197,12 @@ function extraProvider(index:number):Provider {
 }
 export const providers=[...featured,...Array.from({length:totalProfiles-featured.length},(_,i)=>extraProvider(i+featured.length))]
 const lookup=new Map(providers.map(p=>[p.id,p]))
+// Summary catalogs intentionally omit long-form provider fields. Keep the
+// marker separate from the public Provider shape so old catalog responses
+// remain fully compatible.
+const summaryIds=new Set<string>()
 export const byId=(id:string)=>lookup.get(id)
+export const isCatalogSummary=(id:string)=>summaryIds.has(id)
 export const formatCount = (n:number)=>n.toLocaleString(typeof document==="undefined"?"en-US":document.documentElement.lang||"en-US")
 export let groupCount=providers.reduce((n,p)=>n+p.groups.length,0)
 
@@ -222,7 +227,7 @@ export function hydrateProvider(doc:ServiceRecord,available:Model[]=models):Prov
   return {...profile,profileRevision:revision,groups,models:[...new Set(supported)],protocols:[...new Set(groups.map(g=>g.protocol))]}
 }
 
-export function installCatalog(entries:ServiceRecord[],catalog:Model[]){
+export function installCatalog(entries:ServiceRecord[],catalog:Model[],summary=false){
   models.splice(0,models.length,...catalog)
   families.splice(0,families.length,...new Map(models.map(m=>[m.brand,m])).values())
   modelTerms.clear()
@@ -232,7 +237,22 @@ export function installCatalog(entries:ServiceRecord[],catalog:Model[]){
   providers.splice(0,providers.length,...published)
   lookup.clear()
   for(const p of data)lookup.set(p.id,p)
+  summaryIds.clear()
+  if(summary)for(const p of data)summaryIds.add(p.id)
   groupCount=providers.reduce((n,p)=>n+planCount(p),0)
+}
+
+/** Merge one full provider record into a summary catalog without rebuilding
+ * the monitoring and verification stores loaded by the initial response. */
+export function installCatalogService(entry:ServiceRecord){
+  const provider=hydrateProvider(entry)
+  const previous=lookup.get(provider.id)
+  lookup.set(provider.id,provider)
+  const position=providers.findIndex(item=>item.id===provider.id)
+  if(position>=0)providers[position]=provider
+  if(previous)summaryIds.delete(provider.id)
+  groupCount=providers.reduce((n,p)=>n+planCount(p),0)
+  return provider
 }
 
 export const ratioText=(n:number|null)=>n===null?"未公布":(Number.isInteger(n)?n.toFixed(1):displayFactor(n))+"×"

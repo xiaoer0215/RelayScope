@@ -8,7 +8,7 @@ import {randomUUID} from "node:crypto"
 import {providers,models,serializeProvider,type Model} from "../src/data.ts"
 import {initialConfig,type PlatformConfig} from "../src/config.ts"
 import {normalizeHiddenPages} from "../src/page-visibility.ts"
-import type {ServiceRecord,GroupRecord,Submission,ActivityRecord,PublicIndex} from "../src/contracts.ts"
+import type {ServiceRecord,GroupRecord,Submission,ActivityRecord,PublicIndex,PublicSummaryIndex} from "../src/contracts.ts"
 import {type CheckBrief,type Evidence,type Scenario} from "../src/verification.ts"
 import {defaultSuite,attachSuite} from "./suites.ts"
 import {makeEvidence} from "./fixtures.ts"
@@ -244,4 +244,27 @@ export async function publicSnapshot(tx:Executor):Promise<PublicIndex>{
     for(const item of entries)if(publicIds.has(item.service_id))currentWeb[item.service_id]={...JSON.parse(item.payload),time:end}
   }
   return {revision,mode,settings:{...settings,lines:visible},services,models,end:displayTime(end),measurements,checks,currentWeb}
+}
+
+/**
+ * Build the same public snapshot while leaving long provider profile fields
+ * for the detail endpoint. The directory still receives groups, commerce,
+ * listing and ranking fields required for filtering and sorting.
+ */
+export async function publicSummarySnapshot(tx:Executor):Promise<PublicSummaryIndex>{
+  const snapshot=await publicSnapshot(tx)
+  const services=snapshot.services.map(service=>{
+    const {intro,notice,contacts,announcements,...summary}=service
+    return summary
+  })
+  return {...snapshot,services}
+}
+
+export async function publicServiceDetail(tx:Executor,id:string):Promise<ServiceRecord|undefined>{
+  const {mode}=await configuration(tx)
+  const models=await getModels(tx)
+  const [service]=(await getServices(tx,false,id)).map(item=>publicService(item,models))
+  if(!service)return undefined
+  if(mode==="live"&&service.simulated)return undefined
+  return service
 }

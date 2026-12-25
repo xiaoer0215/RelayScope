@@ -8,13 +8,13 @@ import {emptyCommerce} from "./commerce"
 import {tr} from "./i18n"
 import {useState,type ReactNode} from "react"
 import {ArrowRight,Flame,Globe2,ShieldCheck,Settings2,Gift,Layers3,MessageSquareReply,Activity,Inbox} from "lucide-react"
-import {byId,providers,ratioText,formatCount,type Provider} from "./data"
+import {byId,isCatalogSummary,providers,ratioText,formatCount,type Provider} from "./data"
 import {Link,useApp} from "./state"
 import {useAccountQuery} from "./inbox"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
 import {proofHosts,siteLogoUrl} from "./ownership-host"
-import {bootCatalog,timestamp} from "./api"
+import {bootCatalog,loadCatalogService,timestamp} from "./api"
 import {stageNames,type AccountData,type Claim} from "./community"
 import {SiteMark} from "./visuals"
 import {Official} from "./community-context"
@@ -61,8 +61,27 @@ function SiteBrand({site}:{site:Provider}){
   const [current,update]=useState(site)
   const [contacts,editContacts]=useState(site.contacts??{})
   const [commerce,change]=useState(site.commerce??emptyCommerce)
+  const [detailReady,setDetailReady]=useState(!isCatalogSummary(site.id))
+  const [detailLoading,setDetailLoading]=useState(false)
   const {busy,send,fail}=useMemberAction()
-  const toggle=()=>{editContacts(current.contacts??{});change(current.commerce??emptyCommerce);open(editing?"":"edit")}
+  const toggle=async()=>{
+    let next=current
+    if(!editing&&!detailReady){
+      setDetailLoading(true)
+      try{
+        const detail=await loadCatalogService(site.id)
+        if(detail){
+          next=detail
+          update(detail)
+          editContacts(detail.contacts??{})
+          change(detail.commerce??emptyCommerce)
+          setDetailReady(true)
+        }
+      }catch{/* Keep the compact record usable when detail loading fails. */}
+      finally{setDetailLoading(false)}
+    }
+    editContacts(next.contacts??{});change(next.commerce??emptyCommerce);open(editing?"":"edit")
+  }
   return <article id={"site-"+current.id} className="brand-manager" aria-label={current.name}>
     <header className="owned-site-head">
       <div className="owned-title">
@@ -73,7 +92,7 @@ function SiteBrand({site}:{site:Provider}){
         </div>
       </div>
       <div className="owned-actions">
-        <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy||groups} onClick={toggle}><Settings2/>{editing?tr("取消"):tr("编辑站点资料")}</Button>
+      <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy||groups||detailLoading} onClick={toggle}><Settings2/>{detailLoading?tr("正在加载…"):editing?tr("取消"):tr("编辑站点资料")}</Button>
         <Button type="button" size="sm" variant="outline" aria-expanded={groups} disabled={busy||editing} onClick={()=>open(groups?"":"groups")}><Layers3/>{tr("分组展示")}</Button>
         <Button type="button" size="sm" variant="outline" aria-expanded={heat} disabled={busy||editing||groups} aria-controls={"heat-"+current.id} onClick={()=>open(heat?"":"heat")}><Flame/>{tr("热度明细")}</Button>
       </div>

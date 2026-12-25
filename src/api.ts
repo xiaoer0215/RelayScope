@@ -1,9 +1,9 @@
 import {language,localizedError,tr} from "./i18n.ts"
 import {installConfig,mode} from "./config"
-import {installCatalog} from "./data"
+import {installCatalog,installCatalogService,isCatalogSummary} from "./data"
 import {installMonitoring,snapshot} from "./health"
 import {loadBriefs} from "./verification"
-import type {PublicIndex,SessionStatus} from "./contracts"
+import type {PublicIndex,ServiceRecord,SessionStatus} from "./contracts"
 import {protectedActions,type AuthOptions} from "./sign-in-policy"
 
 let sessionPromise:Promise<SessionStatus>|undefined
@@ -101,21 +101,36 @@ export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,on
   return result
 }
 let catalogTag=""
-export async function bootCatalog(signal?:AbortSignal){
-  const response=await fetch("/api/v1/catalog",{
-    cache:catalogTag?"no-store":"default",credentials:"same-origin",redirect:"error",referrerPolicy:"no-referrer",signal,
-    headers:catalogTag?{"If-None-Match":catalogTag}:{}
+let summaryTag=""
+export type CatalogMode="full"|"summary"
+export async function bootCatalog(signal?:AbortSignal,kind:CatalogMode="full"){
+  const tag=kind==="summary"?summaryTag:catalogTag
+  const endpoint=kind==="summary"?"catalog/summary":"catalog"
+  const response=await fetch("/api/v1/"+endpoint,{
+    cache:tag?"no-store":"default",credentials:"same-origin",redirect:"error",referrerPolicy:"no-referrer",signal,
+    headers:tag?{"If-None-Match":tag}:{}
   })
   if(response.status===304)return false
+  if(!response.ok&&kind==="summary"&&response.status===404)return bootCatalog(signal,"full")
   if(!response.ok)throw new RequestError("未能读取最新评测数据",response.status)
   const catalog=await response.json() as PublicIndex
   signal?.throwIfAborted()
-  installCatalog(catalog.services,catalog.models)
+  installCatalog(catalog.services,catalog.models,kind==="summary")
   installConfig(catalog.settings,catalog.mode)
   installMonitoring(catalog.end,catalog.measurements,catalog.currentWeb)
   loadBriefs(catalog.checks)
-  catalogTag=response.headers.get("etag")??""
+  if(kind==="summary")summaryTag=response.headers.get("etag")??""
+  else catalogTag=response.headers.get("etag")??""
   return true
+}
+const serviceDetails=new Map<string,Promise<ReturnType<typeof installCatalogService>>>()
+export async function loadCatalogService(id:string,signal?:AbortSignal){
+  if(!isCatalogSummary(id))return undefined
+  const existing=serviceDetails.get(id)
+  if(existing)return existing
+  const request=get<ServiceRecord>("catalog/services/"+encodeURIComponent(id),signal).then(installCatalogService)
+  serviceDetails.set(id,request)
+  try{return await request}finally{serviceDetails.delete(id)}
 }
 export const stampLabel=()=>mode==="demo"?"模拟快照":"数据截至"
 export const shortStamp=()=>snapshot.slice(5).replace("-","/")

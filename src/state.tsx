@@ -121,7 +121,12 @@ export function useNavigation(){
       if(document.hidden||busy)return
       busy=true
       try{
-        const changed=await bootCatalog(control.signal)
+        // Navigation can change while the polling effect remains mounted.
+        // Select the payload from the current URL instead of the route captured
+        // when the effect was created.
+        const current=readLocation()
+        const compact=!(["site","report","check"] as Page[]).includes(current.page)
+        const changed=await bootCatalog(control.signal,compact?"summary":"full")
         if(control.signal.aborted)return
         setStale(false)
         if(changed)setRoute(readLocation())

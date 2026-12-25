@@ -108,10 +108,14 @@ function start(){
   if(path==="/ops"){root.render(<ConfirmProvider><ValidationNotice/><Suspense fallback={<PageLoading/>}><Operations/></Suspense></ConfirmProvider>);return}
   if(path==="/supplier"){root.render(<ConfirmProvider><ValidationNotice/><Suspense fallback={<PageLoading/>}><Supplier/></Suspense></ConfirmProvider>);return}
   const controller=startup=new AbortController()
+  // Most public pages only need routing, ranking and health summaries.
+  // Long-form provider fields are fetched for detail and report flows.
+  const detailPath=/^\/(?:site|report|check)\//.test(path)
+  const catalogMode=detailPath?"full":"summary"
   let timedOut=false
   root.render(<div className="boot" role="status"><Brand/><span>{tr("正在加载评测数据…")}</span></div>)
   const timer=window.setTimeout(()=>{timedOut=true;controller.abort()},15000)
-  bootCatalog(controller.signal).then(()=>{
+  bootCatalog(controller.signal,catalogMode).then(()=>{
     if(startup===controller)root.render(<App/>)
   }).catch(e=>{
     if(startup!==controller)return

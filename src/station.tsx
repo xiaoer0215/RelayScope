@@ -16,7 +16,8 @@ import {useWebsitePaused} from "./web-status"
 import {RelatedProviders} from "./related"
 import {OfferList,StationOfferLink} from "./benefits"
 import {DishonestMark,Heat,Official,StarsSummary,ProviderBadge} from "./community-context"
-import {stampLabel} from "./api"
+import {loadCatalogService,stampLabel} from "./api"
+import {isCatalogSummary} from "./data"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
 import {address,apiRoot,groupModel,planCount,publishedGroup,publishedGroups,protocols,ratioText,requestPath,type Group,type Model,type Provider} from "./data"
@@ -239,21 +240,32 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
 
 export function Station({p}:{p:Provider}){
   const {r,patch,go}=useApp()
+  const [loaded,setLoaded]=useState<Provider>()
+  useEffect(()=>{
+    if(!isCatalogSummary(p.id)){setLoaded(p);return}
+    const controller=new AbortController()
+    setLoaded(undefined)
+    loadCatalogService(p.id,controller.signal).then(value=>{
+      if(value) setLoaded(value)
+    }).catch(()=>{/* Keep the compact record usable when detail is unavailable. */})
+    return ()=>controller.abort()
+  },[p.id,p])
+  const site=loaded??p
   const [offers,setOffers]=useState<{service:string,count:number}>()
   const showOffers=!isPageHidden("offers",settings.branding.hiddenPages)
   const showProviders=!isPageHidden("providers",settings.branding.hiddenPages)
-  const raw=p.groups.find(group=>group.id===r.group)
-  const g=publishedGroup(p,r.group,r.probe)
+  const raw=site.groups.find(group=>group.id===r.group)
+  const g=publishedGroup(site,r.group,r.probe)
   const model=g?groupModel(g,r.probe||raw?.models[0]?.id):undefined
   useEffect(()=>{
     if(raw&&g&&model&&raw.id!==g.id&&r.section!=="checks")patch({group:g.id,probe:model.id})
   },[raw,g,model,r.section,patch])
-  const api=useSiteApiOverview(p,r.fixedPeriod?r.period:defaultPeriod.api)
+  const api=useSiteApiOverview(site,r.fixedPeriod?r.period:defaultPeriod.api)
   const measured=r.section==="checks"&&raw&&(!r.probe||raw.models.some(m=>m.id===r.probe))?raw:g
   const measuredModel=measured?groupModel(measured,r.probe||model?.id):undefined
-  const selectedApi=useHistory(p,measured,"api",api.period,measuredModel)
-  const web=useHistory(p,p.groups[0],"web",r.fixedPeriod?r.period:defaultPeriod.web)
-  const details=g&&model?{p,g,model}:null
+  const selectedApi=useHistory(site,measured,"api",api.period,measuredModel)
+  const web=useHistory(site,site.groups[0],"web",r.fixedPeriod?r.period:defaultPeriod.web)
+  const details=g&&model?{p:site,g,model}:null
   const focus=(id:SiteSection)=>requestAnimationFrame(()=>{
     const section=document.getElementById(id)
     section?.focus({preventScroll:true})
@@ -271,21 +283,21 @@ export function Station({p}:{p:Provider}){
     patch({group:group.id,probe:selected.id,target:"api",section:section??"groups"})
     if(section)focus(section)
   }
-  return <SitePricing key={p.id} site={p}><div className="station">
-    <Identity p={p} jump={jump} offerCount={showOffers&&offers?.service===p.id?offers.count:0} tested={!!details&&mode==="live"&&!p.simulated&&api.successful>0}/>
+  return <SitePricing key={site.id} site={site}><div className="station">
+    <Identity p={site} jump={jump} offerCount={showOffers&&offers?.service===site.id?offers.count:0} tested={!!details&&mode==="live"&&!site.simulated&&api.successful>0}/>
     <div className="station-body">
-    <SectionLinks p={p} jump={jump}/>
+    <SectionLinks p={site} jump={jump}/>
     <div className="wrap station-content">
-      {details?<><Performance p={p} api={api} web={web} open={inspect}/>
+      {details?<><Performance p={site} api={api} web={web} open={inspect}/>
       <Plans {...details} choose={choose}/>
-      <IdentityPanel p={p}/>
-      <Evidence p={p} g={measured} model={measuredModel!} h={r.target==="web"?web:r.group||r.probe?selectedApi:api}/>
-      <Access {...details} choose={choose}/></>:<ListingContent p={p} web={web}/>}
-      <PelicanGallery key={"pelican-"+p.id} service={p.id}/>
-      {showOffers&&<OfferList service={p.id} onAvailable={setOffers}/>}
-      {!isPageHidden("verify",settings.branding.hiddenPages)&&<SharedReports key={"shared-"+p.id} service={p.id}/>}
-      <ServiceReviews key={p.id} p={p}/>
-      <RelatedProviders p={p} model={model}/>
+      <IdentityPanel p={site}/>
+      <Evidence p={site} g={measured} model={measuredModel!} h={r.target==="web"?web:r.group||r.probe?selectedApi:api}/>
+      <Access {...details} choose={choose}/></>:<ListingContent p={site} web={web}/>}
+      <PelicanGallery key={"pelican-"+site.id} service={site.id}/>
+      {showOffers&&<OfferList service={site.id} onAvailable={setOffers}/>}
+      {!isPageHidden("verify",settings.branding.hiddenPages)&&<SharedReports key={"shared-"+site.id} service={site.id}/>}
+      <ServiceReviews key={site.id} p={site}/>
+      <RelatedProviders p={site} model={model}/>
       <div className="station-end">
         <Button variant="outline" onClick={()=>{
           if(history.state?.previous)history.back()
