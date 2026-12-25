@@ -143,6 +143,7 @@
 .review-lookup label:has(input[type=checkbox]) { @apply items-start gap-2 text-ops-body; }
 .review-lookup input[type=checkbox] { @apply mt-[3px] flex-none; }
 .review-lookup .detected-profile,.review-lookup>.review-lookup-controls,.review-notices { @apply mt-3; }
+.detected-profile-summary { @apply mt-2 text-sm leading-relaxed text-ops-muted; }
 .review-lookup-controls { @apply flex flex-wrap items-center gap-2; }
 .review-lookup-controls>span,.review-notices time { @apply text-xs text-ops-muted; }
 .review-notices ol { @apply max-h-[300px] list-none overflow-auto px-1.5; }

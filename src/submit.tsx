@@ -117,6 +117,7 @@ export function DetectedProfile({data,catalog=models,supplement}:{data:Detection
   return <section className="detected-profile">
     <header>{data.logoId?<img width="32" height="32" src={"/api/v1/logo/"+data.logoId} alt={tr("识别到的站标")}/>:<Globe2 size={25}/>}
       <div><b>{data.name}</b><p>{data.domain}</p></div><span>{tr(data.platform)}</span></header>
+    {!!data.summary&&<p className="detected-profile-summary">{data.summary}</p>}
     {data.platform==="未识别"&&<p>{tr("未识别到系统，可能为自研平台，请手动填写信息。")}</p>}
     {!!data.paymentMethods?.length&&<p>{tr("支付方式")} · {data.paymentMethods.map(paymentLabel).join(" / ")}</p>}
     {data.rechargeRatio!==undefined&&<p>{tr("充值比例")} <bdi dir="ltr">1 : {data.rechargeRatio}</bdi> · {tr("官网公开配置")}</p>}
