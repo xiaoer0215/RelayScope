@@ -6,7 +6,7 @@ import {ContactFields} from "./contact-ui"
 import {CommerceFields,CommerceSummary} from "./commerce-ui"
 import {emptyCommerce} from "./commerce"
 import {tr} from "./i18n"
-import {useState,type ReactNode} from "react"
+import {useEffect,useState,type ReactNode} from "react"
 import {ArrowRight,Flame,Globe2,ShieldCheck,Settings2,Gift,Layers3,MessageSquareReply,Activity,Inbox} from "lucide-react"
 import {byId,isCatalogSummary,providers,ratioText,formatCount,type Provider} from "./data"
 import {Link,useApp} from "./state"
@@ -14,7 +14,7 @@ import {useAccountQuery} from "./inbox"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
 import {proofHosts,siteLogoUrl} from "./ownership-host"
-import {bootCatalog,loadCatalogService,timestamp} from "./api"
+import {bootCatalog,loadCatalogService,messageFor,timestamp} from "./api"
 import {stageNames,type AccountData,type Claim} from "./community"
 import {SiteMark} from "./visuals"
 import {Official} from "./community-context"
@@ -62,25 +62,34 @@ function SiteBrand({site}:{site:Provider}){
   const [contacts,editContacts]=useState(site.contacts??{})
   const [commerce,change]=useState(site.commerce??emptyCommerce)
   const [detailReady,setDetailReady]=useState(!isCatalogSummary(site.id))
-  const [detailLoading,setDetailLoading]=useState(false)
+  const [detailError,setDetailError]=useState("")
+  const [attempt,retry]=useState(0)
   const {busy,send,fail}=useMemberAction()
-  const toggle=async()=>{
-    let next=current
-    if(!editing&&!detailReady){
-      setDetailLoading(true)
-      try{
-        const detail=await loadCatalogService(site.id)
-        if(detail){
-          next=detail
-          update(detail)
-          editContacts(detail.contacts??{})
-          change(detail.commerce??emptyCommerce)
-          setDetailReady(true)
-        }
-      }catch{/* Keep the compact record usable when detail loading fails. */}
-      finally{setDetailLoading(false)}
-    }
-    editContacts(next.contacts??{});change(next.commerce??emptyCommerce);open(editing?"":"edit")
+  // Deep links and back/forward navigation must load the same complete
+  // profile as the Edit button. Never submit empty defaults after a failure.
+  useEffect(()=>{
+    if(!editing||detailReady)return
+    const controller=new AbortController()
+    const timeout=window.setTimeout(()=>{
+      controller.abort()
+      setDetailError(tr("评测目录加载超时。请检查服务进程和数据库状态后重试。"))
+    },15000)
+    setDetailError("")
+    loadCatalogService(site.id,controller.signal).then(detail=>{
+      if(controller.signal.aborted)return
+      if(!detail){setDetailError(tr("刷新后查看最新资料"));return}
+      update(detail)
+      editContacts(detail.contacts??{})
+      change(detail.commerce??emptyCommerce)
+      setDetailReady(true)
+    }).catch(error=>{if(!controller.signal.aborted)setDetailError(messageFor(error))})
+      .finally(()=>window.clearTimeout(timeout))
+    return ()=>{window.clearTimeout(timeout);controller.abort()}
+  },[editing,detailReady,site.id,site.domain,site.profileRevision,attempt])
+  const toggle=()=>{
+    editContacts(current.contacts??{})
+    change(current.commerce??emptyCommerce)
+    open(editing?"":"edit")
   }
   return <article id={"site-"+current.id} className="brand-manager" aria-label={current.name}>
     <header className="owned-site-head">
@@ -92,13 +101,16 @@ function SiteBrand({site}:{site:Provider}){
         </div>
       </div>
       <div className="owned-actions">
-      <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy||groups||detailLoading} onClick={toggle}><Settings2/>{detailLoading?tr("正在加载…"):editing?tr("取消"):tr("编辑站点资料")}</Button>
+      <Button type="button" size="sm" variant="outline" aria-expanded={editing} disabled={busy||groups} onClick={toggle}><Settings2/>{editing?tr("取消"):tr("编辑站点资料")}</Button>
         <Button type="button" size="sm" variant="outline" aria-expanded={groups} disabled={busy||editing} onClick={()=>open(groups?"":"groups")}><Layers3/>{tr("分组展示")}</Button>
         <Button type="button" size="sm" variant="outline" aria-expanded={heat} disabled={busy||editing||groups} aria-controls={"heat-"+current.id} onClick={()=>open(heat?"":"heat")}><Flame/>{tr("热度明细")}</Button>
       </div>
     </header>
     {groups&&<GroupVisibility site={current} close={revision=>{if(revision)update({...current,profileRevision:revision});open("")}}/>}
-    {editing?<form className="member-form site-profile-form" onSubmit={async e=>{
+    {editing&&!detailReady&&(detailError?<div role="alert" className="flex items-center gap-2">
+      {detailError}<Button type="button" variant="outline" size="sm" onClick={()=>retry(value=>value+1)}>{tr("重试")}</Button>
+    </div>:<div role="status">{tr("正在加载…")}</div>)}
+    {editing&&detailReady?<form className="member-form site-profile-form" onSubmit={async e=>{
       e.preventDefault()
       const fields=new FormData(e.currentTarget)
       const url=stringField(fields,"url")
@@ -122,7 +134,7 @@ function SiteBrand({site}:{site:Provider}){
       <ContactFields value={contacts} change={editContacts} domain={current.domain}/>
       <footer><Button type="button" variant="outline" disabled={busy} onClick={toggle}>{tr("取消")}</Button>
         <Button type="submit" disabled={busy}>{tr("保存")}</Button></footer>
-    </form>:!groups&&<CommerceSummary value={current.commerce} site={current}/>}
+    </form>:!editing&&!groups&&<CommerceSummary value={current.commerce} site={current}/>}
     <div id={"heat-"+current.id} hidden={!heat} className="mt-4 border-t border-slate-200 pt-4">
       {heat&&<SiteHeatLog service={current.id}/>}
     </div>
@@ -183,7 +195,7 @@ export function ClaimPage({data}:{data:AccountData}){
   const owned=data.owned.flatMap(id=>byId(id)??[]).sort((a,b)=>Number(b.id===r.group)-Number(a.id===r.group))
   return <div className="owner-workspace owner-sites">
     {!!owned.length&&<MemberBlock title={tr("已认证站点")+" · "+formatCount(owned.length)} action={<Link className="read-link" to="submit">{tr("提交收录")}<ArrowRight size={14}/></Link>}>
-      {owned.map(site=><SiteBrand key={site.id} site={site}/>)}
+      {owned.map(site=><SiteBrand key={site.id+"/"+site.domain} site={site}/>)}
     </MemberBlock>}
     <details className="member-panel claim-more" open={!data.owned.length||!!requested}>
       <summary><Globe2 size={17}/><h2>{data.owned.length?tr("认领其他站点"):tr("认领站点")}</h2><ArrowRight size={15}/></summary>

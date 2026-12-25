@@ -13,7 +13,8 @@ export type ServiceRecord=Omit<Provider,"models"|"groups"|"protocols">&{
 // The directory summary uses model indexes into the catalog-level `models`
 // array. Keeping the references numeric avoids repeating long model IDs for
 // every provider while leaving the full service endpoint unchanged.
-export type SummaryGroupRecord=Omit<GroupRecord,"modelIds">&{modelRefs:number[]}
+// Custom use text remains searchable. The detail endpoint supplies limits.
+export type SummaryGroupRecord=Pick<GroupRecord,"id"|"name"|"protocol"|"ratio"|"planId">&{modelRefs:number[],use?:string}
 export type SummaryListingDetails=Omit<NonNullable<Provider["listing"]>,"modelIds">&{modelRefs:number[]}
 export type ServiceSummary=Omit<ServiceRecord,"intro"|"notice"|"contacts"|"announcements"|"groups"|"listing">&{
   groups:SummaryGroupRecord[],listing?:SummaryListingDetails
@@ -24,8 +25,18 @@ export type PublicIndex={
   revision:number,mode:"live"|"demo",settings:PlatformConfig,services:ServiceRecord[],models:Model[],end:number,
   measurements:Measurement[],checks:CheckBrief[],currentWeb?:Record<string,WebReading>
 }
-export type PublicMeasurements=Pick<PublicIndex,"end"|"measurements"|"currentWeb">
+export type PublicMeasurements=Pick<PublicIndex,"revision"|"end"|"measurements"|"currentWeb">
 export type PublicSummaryIndex=Omit<PublicIndex,"services">&{services:ServiceSummary[]}
+// The compact wire format shares identical route labels and ordered model
+// sets across sites. Keep the multiplier and plan link local to each site.
+export type RouteLabel=[id:string,name:string,protocol:Group["protocol"],use?:string]
+export type RouteRef=[label:number,modelSet:number,ratio:number|null,planId?:string]
+export type CompactService=Omit<ServiceSummary,"groups"|"listing">&{
+  routes:RouteRef[],listing?:SummaryListingDetails|Pick<SummaryListingDetails,"website">
+}
+export type CompactCatalog=Omit<PublicSummaryIndex,"services">&{
+  services:CompactService[],routeLabels:RouteLabel[],modelSets:number[][]
+}
 export type Submission={
   suggestedGroups?:SuggestedGroup[],
   id:string,name:string,domain:string,summary:string,group:string,ratio:number|null,detected?:Detection,submittedBy?:string,

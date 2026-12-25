@@ -1,9 +1,10 @@
 import {language,localizedError,tr} from "./i18n.ts"
-import {installConfig,mode} from "./config"
-import {installCatalog,installCatalogService,isCatalogSummary} from "./data"
+import {activeLine,installConfig,mode} from "./config"
+import {byId,installCatalog,installCatalogService,isCatalogSummary} from "./data"
+import {decodeCatalogSummary} from "./catalog-codec"
 import {installMonitoring,snapshot} from "./health"
 import {loadBriefs} from "./verification"
-import type {PublicIndex,PublicMeasurements,ServiceRecord,SessionStatus} from "./contracts"
+import type {CompactCatalog,PublicMeasurements,ServiceRecord,SessionStatus} from "./contracts"
 import {protectedActions,type AuthOptions} from "./sign-in-policy"
 
 let sessionPromise:Promise<SessionStatus>|undefined
@@ -100,47 +101,163 @@ export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,on
   }
   return result
 }
-let catalogTag=""
+export const catalogEvents=new EventTarget()
 let summaryTag=""
+let summarySequence=0
+let installedSequence=0
+let history:PublicMeasurements|undefined
 let measurementsComplete=false
-export type CatalogMode="full"|"summary"
-export async function bootCatalog(signal?:AbortSignal,kind:CatalogMode="full"){
-  const tag=kind==="summary"?summaryTag:catalogTag
-  const endpoint=kind==="summary"?"catalog/summary":"catalog"
-  const response=await fetch("/api/v1/"+endpoint,{
-    cache:tag?"no-store":"default",credentials:"same-origin",redirect:"error",referrerPolicy:"no-referrer",signal,
-    headers:tag?{"If-None-Match":tag}:{}
+const measuredSites=new Set<string>()
+let previousSites=new Set<string>()
+export const hasSiteMeasurements=(id:string)=>!!byId(id)&&(measurementsComplete||measuredSites.has(id)||previousSites.has(id))
+const directoryPages=new Set(["home","providers","saved","status","reports","ranking","model"])
+export async function bootCatalog(signal?:AbortSignal){
+  const sequence=++summarySequence
+  const response=await fetch("/api/v1/catalog/summary?format=compact",{
+    cache:summaryTag?"no-store":"default",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",signal,
+    headers:summaryTag?{"If-None-Match":summaryTag}:{}
   })
+  signal?.throwIfAborted()
   if(response.status===304)return false
-  if(!response.ok&&kind==="summary"&&response.status===404)return bootCatalog(signal,"full")
   if(!response.ok)throw new RequestError("未能读取最新评测数据",response.status)
-  const catalog=await response.json() as PublicIndex
+  const payload=await response.json() as CompactCatalog
   signal?.throwIfAborted()
-  installCatalog(catalog.services,catalog.models,kind==="summary")
+  if(sequence<installedSequence)return false
+  const catalog=decodeCatalogSummary(payload)
+  const compatible=mode===catalog.mode&&activeLine===catalog.settings.lines[0].id
+  if(compatible&&history?.revision===catalog.revision&&history.end===catalog.end){
+    installedSequence=sequence
+    summaryTag=response.headers.get("etag")??""
+    return false
+  }
+  // On refresh display the previous samples only for the very same site,
+  // mode and monitoring location while the new history is in flight.
+  previousSites=new Set(compatible?catalog.services.filter(site=>
+    hasSiteMeasurements(site.id)&&byId(site.id)?.domain===site.domain).map(site=>site.id):[])
+  const previous=history?.measurements.filter(row=>previousSites.has(row.service))??[]
+  installCatalog(catalog.services,catalog.models,true)
   installConfig(catalog.settings,catalog.mode)
-  installMonitoring(catalog.end,catalog.measurements,catalog.currentWeb)
+  measurementsComplete=false
+  measuredSites.clear()
+  history={revision:catalog.revision,end:catalog.end,measurements:previous,currentWeb:catalog.currentWeb}
+  installMonitoring(catalog.end,previous,catalog.currentWeb)
   loadBriefs(catalog.checks)
-  measurementsComplete=kind==="full"
-  if(kind==="summary")summaryTag=response.headers.get("etag")??""
-  else catalogTag=response.headers.get("etag")??""
+  installedSequence=sequence
+  summaryTag=response.headers.get("etag")??""
+  catalogEvents.dispatchEvent(new Event("change"))
   return true
 }
-export async function loadCatalogMeasurements(signal?:AbortSignal){
-  if(measurementsComplete)return false
-  const catalog=await get<PublicMeasurements>("catalog/measurements",signal)
+
+const measurementPath=(id?:string)=>id?"catalog/services/"+encodeURIComponent(id)+"/measurements":"catalog/measurements"
+const readCatalog=<T,>(path:string,signal?:AbortSignal,reload=false)=>
+  send<T>(path,{signal,credentials:"omit",cache:reload?"reload":"default"})
+
+// Start the independent history request alongside the directory. Keep this
+// separate from installation until the route and the snapshot are known.
+let initialHistory:{id?:string,request:Promise<PublicMeasurements|undefined>,cancel:()=>void}|undefined
+export function preloadCatalogMeasurements(path:string,signal:AbortSignal){
+  initialHistory?.cancel()
+  initialHistory=undefined
+  const [page,slug]=path.split("?")[0].split("/")
+  const id=(page==="site"||page==="report")&&slug&&/^[a-z0-9_-]{1,70}$/.test(slug)?slug:undefined
+  if(!id&&!directoryPages.has(page||"home"))return
+  const controller=new AbortController()
+  const cancel=()=>controller.abort()
+  if(signal.aborted)return
+  signal.addEventListener("abort",cancel,{once:true})
+  const request=readCatalog<PublicMeasurements>(measurementPath(id),controller.signal)
+    .catch(()=>undefined) // The active page will retry a failed speculative request.
+    .finally(()=>signal.removeEventListener("abort",cancel))
+  initialHistory={id,request,cancel}
+}
+export async function loadCatalogMeasurements(signal?:AbortSignal,id?:string){
   signal?.throwIfAborted()
-  installMonitoring(catalog.end,catalog.measurements,catalog.currentWeb)
-  measurementsComplete=true
+  const target=history
+  if(!target||measurementsComplete||id&&measuredSites.has(id))return false
+  const warm=initialHistory?.id===id?initialHistory:undefined
+  if(initialHistory&&!warm)initialHistory.cancel()
+  initialHistory=undefined
+  const path=measurementPath(id)
+  let data:PublicMeasurements|undefined
+  if(warm){
+    signal?.addEventListener("abort",warm.cancel,{once:true})
+    try{data=await warm.request}finally{signal?.removeEventListener("abort",warm.cancel)}
+    signal?.throwIfAborted()
+  }
+  data??=await readCatalog<PublicMeasurements>(path,signal)
+  signal?.throwIfAborted()
+  if(history!==target)return false
+  // The summary and history are cached independently at the edge. Revalidate
+  // an older response once, and never mix two versions of the directory.
+  if(data.revision<target.revision||data.end<target.end){
+    data=await readCatalog<PublicMeasurements>(path,signal,true)
+    signal?.throwIfAborted()
+    if(history!==target)return false
+  }
+  if(data.revision!==target.revision||data.end!==target.end){
+    if((data.revision>target.revision||data.end>target.end)&&await bootCatalog(signal))return false
+    throw new RequestError("未能读取最新评测数据",409)
+  }
+  if(measurementsComplete)return false
+  if(id){
+    if(measuredSites.has(id))return false
+    target.measurements=target.measurements.filter(row=>row.service!==id).concat(data.measurements.filter(row=>row.service===id))
+    if(data.currentWeb?.[id])target.currentWeb={...target.currentWeb,[id]:data.currentWeb[id]}
+    measuredSites.add(id)
+  }else{
+    target.measurements=data.measurements
+    target.currentWeb=data.currentWeb??target.currentWeb
+    measurementsComplete=true
+    previousSites.clear()
+    measuredSites.clear()
+  }
+  installMonitoring(target.end,target.measurements,target.currentWeb)
   return true
 }
-const serviceDetails=new Map<string,Promise<ReturnType<typeof installCatalogService>>>()
 export async function loadCatalogService(id:string,signal?:AbortSignal){
-  if(!isCatalogSummary(id))return undefined
-  const existing=serviceDetails.get(id)
-  if(existing)return existing
-  const request=get<ServiceRecord>("catalog/services/"+encodeURIComponent(id),signal).then(installCatalogService)
-  serviceDetails.set(id,request)
-  try{return await request}finally{serviceDetails.delete(id)}
+  signal?.throwIfAborted()
+  const site=byId(id)
+  if(!site||!isCatalogSummary(id))return site
+  const path="catalog/services/"+encodeURIComponent(id)
+  const matches=(entry:ServiceRecord)=>entry.id===id&&entry.domain===site.domain&&entry.revision===site.profileRevision
+  let entry=await readCatalog<ServiceRecord>(path,signal)
+  signal?.throwIfAborted()
+  if(!matches(entry)){
+    entry=await readCatalog<ServiceRecord>(path,signal,true)
+    signal?.throwIfAborted()
+  }
+  if(byId(id)!==site)return isCatalogSummary(id)?undefined:byId(id)
+  if(!matches(entry))throw new RequestError("未能读取最新评测数据",409)
+  return installCatalogService(entry)
+}
+
+type CatalogRoute={page:string,site?:{id:string},account?:string}
+export function pageCatalogReady(route:CatalogRoute,owned:string[]=[]){
+  const {page,site}=route
+  if(directoryPages.has(page))return measurementsComplete
+  if((page==="site"||page==="report")&&site)
+    return (measurementsComplete||measuredSites.has(site.id))&&(page==="report"||!isCatalogSummary(site.id))
+  if(page==="account"&&route.account==="merchant")
+    return measurementsComplete||owned.every(id=>!byId(id)||measuredSites.has(id))
+  return true
+}
+export async function loadPageCatalog(route:CatalogRoute,owned:string[]=[],signal?:AbortSignal){
+  const {page,site}=route
+  if(directoryPages.has(page))return loadCatalogMeasurements(signal)
+  const requests:Promise<unknown>[]=[]
+  if((page==="site"||page==="report")&&site){
+    requests.push(loadCatalogMeasurements(signal,site.id))
+    if(page==="site"&&isCatalogSummary(site.id))requests.push(loadCatalogService(site.id,signal))
+  }
+  if(page==="account"&&route.account==="merchant"){
+    for(const id of new Set(owned))if(byId(id))requests.push(loadCatalogMeasurements(signal,id))
+  }
+  // Keep the page's cancellation deadline in force for every request,
+  // including profiles that can finish after a failed monitoring request.
+  const results=await Promise.allSettled(requests)
+  const failure=results.find(item=>item.status==="rejected")
+  if(failure)throw failure.reason
+  return results.some(item=>item.status==="fulfilled"&&item.value)
 }
 export const stampLabel=()=>mode==="demo"?"模拟快照":"数据截至"
 export const shortStamp=()=>snapshot.slice(5).replace("-","/")

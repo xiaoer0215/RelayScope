@@ -273,7 +273,7 @@ function NewArrivals(){
   </section>
 }
 
-function FurtherReading(){
+function FurtherReading({generation}:{generation:number}){
   const {r}=useApp()
   const alerts=useMemo(()=>{
     const rows:ReportRow[]=[]
@@ -283,7 +283,7 @@ function FurtherReading(){
       if(rows.length===3)break
     }
     return rows
-  },[r.line,catalogRevision])
+  },[r.line,catalogRevision,generation])
   const reportsVisible=!isPageHidden("reports",settings.branding.hiddenPages)
   return <section className="further">
     {reportsVisible&&<article>
@@ -382,7 +382,7 @@ export function Directory(){
         {showProviders&&<Link to={more}>{tr("查看全部")}<ArrowUpRight size={14}/></Link>}
       </div>:<Pager info={info}/>}
       </>:<NoResults reset={()=>patch(reset)}/>}
-      {home&&<><NewArrivals/><PelicanGallery/><FurtherReading/></>}
+      {home&&<><NewArrivals/><PelicanGallery/><FurtherReading generation={generation}/></>}
     </section>
   </>
 }

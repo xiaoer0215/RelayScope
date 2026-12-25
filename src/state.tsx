@@ -1,5 +1,5 @@
 import {createContext,useContext,useEffect,useLayoutEffect,useState,type AnchorHTMLAttributes} from "react"
-import {bootCatalog} from "./api"
+import {bootCatalog,catalogEvents,loadPageCatalog,messageFor,pageCatalogReady} from "./api"
 import {toolCategories,toolsDescription,type ToolCategory} from "./tool-catalog"
 import {byId,defaults,families,models,orders,protocols,topics,type Query,type Protocol} from "./data"
 
@@ -114,33 +114,40 @@ export function useNavigation(){
   }
   const [scroll,setScroll]=useState<number|null>(r.section?0:null)
   const [stale,setStale]=useState(false)
+  const [catalogCycle,nextCycle]=useState(0)
+  const refreshRoute=()=>setRoute(readLocation())
   useEffect(()=>{
-    const control=new AbortController()
-    let busy=false
+    let pending:AbortController|undefined
+    const changed=()=>{
+      refreshRoute()
+      nextCycle(value=>value+1)
+    }
     async function sync(){
-      if(document.hidden||busy)return
-      busy=true
+      if(document.hidden||pending)return
+      const control=pending=new AbortController()
+      const timeout=window.setTimeout(()=>control.abort(),15000)
       try{
-        // Navigation can change while the polling effect remains mounted.
-        // Select the payload from the current URL instead of the route captured
-        // when the effect was created.
-        const current=readLocation()
-        const compact=!(["site","report","check"] as Page[]).includes(current.page)
-        const changed=await bootCatalog(control.signal,compact?"summary":"full")
+        const updated=await bootCatalog(control.signal)
         if(control.signal.aborted)return
         setStale(false)
-        if(changed)setRoute(readLocation())
+        // An unchanged directory can still have a failed history request.
+        if(!updated)catalogEvents.dispatchEvent(new Event("retry"))
       }catch{
-        if(control.signal.aborted)return
-        setStale(true)
-      }finally{busy=false}
+        if(pending===control)setStale(true)
+      }finally{
+        window.clearTimeout(timeout)
+        pending=undefined
+      }
     }
     const timer=window.setInterval(sync,60000)
+    catalogEvents.addEventListener("change",changed)
     document.addEventListener("visibilitychange",sync)
     window.addEventListener("online",sync)
     return ()=>{
-      control.abort()
+      pending?.abort()
+      pending=undefined
       window.clearInterval(timer)
+      catalogEvents.removeEventListener("change",changed)
       document.removeEventListener("visibilitychange",sync)
       window.removeEventListener("online",sync)
     }
@@ -159,17 +166,7 @@ export function useNavigation(){
     if(location.hash.startsWith("#/")||r.page==="site"&&r.site&&pathParts(location.pathname).path!==siteRoute(r.site)){
       history.replaceState(history.state,"",pageUrl(r.page==="account"?currentRoute():urlFor(r)))
     }
-    if(scroll===null)return
-    const target=!scroll&&r.section?document.getElementById(r.section):null
-    if(target){
-      target.focus({preventScroll:true})
-      target.scrollIntoView({block:"start"})
-    }else{
-      window.scrollTo(0,scroll)
-      if(!scroll)document.querySelector<HTMLElement>("main")?.focus({preventScroll:true})
-    }
-    setScroll(null)
-  },[scroll,r])
+  },[r])
   useEffect(()=>{
     const b=settings.branding
     const origin=document.querySelector<HTMLMetaElement>('meta[name="public-origin"]')?.content
@@ -301,13 +298,73 @@ export function useNavigation(){
     }else history.replaceState({...history.state,y:window.scrollY},"",destination)
     setRoute(isPageHidden(destination,settings.branding.hiddenPages)?readLocation():next)
   }
-  return {r,go,patch,notice,notify,stale}
+  return {r,go,patch,notice,notify,stale,catalogCycle,refreshRoute,scroll,setScroll}
 }
 export const Scope=createContext<ReturnType<typeof useNavigation>|null>(null)
 export function useApp(){
   const context=useContext(Scope)
   if(!context) throw Error(tr("缺少导航上下文"))
   return context
+}
+
+// Wait for the lazy page and its first data set before resolving section
+// anchors or restoring the scroll offset of the previous history entry.
+export function RoutePosition(){
+  const {r,scroll,setScroll}=useApp()
+  useLayoutEffect(()=>{
+    if(scroll===null)return
+    const target=!scroll&&r.section?document.getElementById(r.section):null
+    if(target){
+      target.focus({preventScroll:true})
+      target.scrollIntoView({block:"start"})
+    }else{
+      window.scrollTo(0,scroll)
+      if(!scroll)document.querySelector<HTMLElement>("main")?.focus({preventScroll:true})
+    }
+    setScroll(null)
+  },[scroll,r,setScroll])
+  return null
+}
+
+export function usePageCatalog(owned:string[]=[]){
+  const {r,catalogCycle,refreshRoute}=useApp()
+  const sites=r.page==="account"&&r.account==="merchant"?owned.join(","):""
+  const key=[r.page,r.site?.id,r.account,sites].join("/")
+  const [attempt,retry]=useState(0)
+  const [result,setResult]=useState<{key:string,error:string}>()
+  const ready=pageCatalogReady(r,owned)
+  const current=result?.key===key?result:undefined
+  useEffect(()=>{
+    if(!current?.error)return
+    const repeat=()=>retry(value=>value+1)
+    catalogEvents.addEventListener("retry",repeat)
+    return ()=>catalogEvents.removeEventListener("retry",repeat)
+  },[current?.error])
+  useEffect(()=>{
+    if(ready){
+      setResult({key,error:""})
+      return
+    }
+    const controller=new AbortController()
+    const timeout=window.setTimeout(()=>controller.abort(),15000)
+    let active=true
+    loadPageCatalog(r,owned,controller.signal).then(()=>{
+      if(!active)return
+      setResult({key,error:""})
+      refreshRoute()
+    }).catch(error=>{
+      if(!active)return
+      setResult({key,error:controller.signal.aborted?tr("评测目录加载超时。请检查服务进程和数据库状态后重试。"):messageFor(error)})
+    }).finally(()=>window.clearTimeout(timeout))
+    return ()=>{
+      active=false
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
+  },[key,catalogCycle,attempt])
+  // A merchant can still edit a site while its official link is withheld
+  // until the monitoring status is known.
+  return {pending:!ready&&!current&&r.page!=="account",error:current?.error,retry:()=>retry(value=>value+1)}
 }
 export function Link({to,children,newTab=false,...props}:Omit<AnchorHTMLAttributes<HTMLAnchorElement>,"href">&{to:string,newTab?:boolean}){
   const {go}=useApp()

@@ -60,15 +60,18 @@ export async function migrateSampleDays(db:Database,suffix:string){
 }
 
 // Keep only runs of actual measurements. Gaps remain missing, even at midnight or the edge of a rolling period.
-export async function snapshotMeasurements(tx:Executor,services:ServiceRecord[],line:string,end:number):Promise<Measurement[]>{
+export async function snapshotMeasurements(tx:Executor,services:Pick<ServiceRecord,"id"|"groups">[],line:string,end:number):Promise<Measurement[]>{
+  if(!services.length)return []
+  const scope=services.length===1?[services[0].id]:[]
   const start=end-retentionWindow
   const valid=new Set<string>()
   for(const p of services){
     valid.add(p.id+"//")
-    for(const g of p.groups)for(const id of g.modelIds)valid.add([p.id,g.id,id].join("/"))
+    for(const g of p.groups)if(!g.hidden)for(const id of g.modelIds)valid.add([p.id,g.id,id].join("/"))
   }
   const results=new Map<string,Measurement>()
-  const days=await tx.rows<Row>("SELECT d.*,h.valid_from FROM sample_days d LEFT JOIN target_history h ON h.service_id=d.service_id AND h.group_id=d.group_id AND h.model_id=d.model_id WHERE d.line_id=? AND d.day_at>=? AND d.day_at<? ORDER BY d.day_at,d.service_id,d.group_id,d.model_id",[line,startOfDay(start),end])
+  const days=await tx.rows<Row>("SELECT d.*,h.valid_from FROM sample_days d LEFT JOIN target_history h ON h.service_id=d.service_id AND h.group_id=d.group_id AND h.model_id=d.model_id WHERE d.line_id=? AND d.day_at>=? AND d.day_at<?"+
+    (scope.length?" AND d.service_id=?":"")+" ORDER BY d.day_at,d.service_id,d.group_id,d.model_id",[line,startOfDay(start),end,...scope])
   for(const row of days){
     const {service_id:service,group_id:group,model_id:model}=row
     const id=[service,group,model].join("/")
@@ -93,10 +96,11 @@ export async function snapshotMeasurements(tx:Executor,services:ServiceRecord[],
   // Plans are compact series of [first slot, interval, count]. A policy change
   // closes the preceding period without changing historical denominators.
   const plans=await tx.rows<{service:string,gid:string,model:string,firstRun:number,revokedAt:number|null,website:number}>(
-    "SELECT s.service_id AS service,s.group_id AS gid,s.model_id AS model,p.first_run AS firstRun,s.revoked_at AS revokedAt,p.has_website AS website FROM probe_schedule p JOIN supplier_consent s ON p.grant_id=s.grant_id WHERE s.line_id=? AND p.first_run<? AND (s.revoked_at IS NULL OR s.revoked_at>=?)",[line,end,start])
+    "SELECT s.service_id AS service,s.group_id AS gid,s.model_id AS model,p.first_run AS firstRun,s.revoked_at AS revokedAt,p.has_website AS website FROM probe_schedule p JOIN supplier_consent s ON p.grant_id=s.grant_id WHERE s.line_id=? AND p.first_run<? AND (s.revoked_at IS NULL OR s.revoked_at>=?)"+
+    (scope.length?" AND s.service_id=?":""),[line,end,start,...scope])
   if(plans.length){
     const periods=await tx.rows<{active_from:number,interval_hours:number}>("SELECT active_from,interval_hours FROM probe_periods WHERE active_from<? ORDER BY revision",[end])
-    const changes=await tx.rows<{service_id:string,group_id:string,model_id:string,valid_from:number}>("SELECT service_id,group_id,model_id,valid_from FROM target_history WHERE valid_from>=?",[start])
+    const changes=await tx.rows<{service_id:string,group_id:string,model_id:string,valid_from:number}>("SELECT service_id,group_id,model_id,valid_from FROM target_history WHERE valid_from>=?"+(scope.length?" AND service_id=?":""),[start,...scope])
     const resets=new Map(changes.map(row=>[[row.service_id,row.group_id,row.model_id].join("/"),Number(row.valid_from)]))
     const slot=(t:number)=>Math.floor(t/slotMs)*slotMs
     for(const plan of plans){

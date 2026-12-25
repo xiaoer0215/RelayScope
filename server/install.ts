@@ -7,6 +7,8 @@ import limiter from "@fastify/rate-limit"
 import {z} from "zod"
 import {languages,pathParts,publicPath} from "../src/public-paths.ts"
 import {createApp,security} from "./app.ts"
+import {frontendAssets,withPageStyle} from "./frontend-assets.ts"
+import {sendDocument,versionedAsset} from "./http-content.ts"
 import {createOwner,digest,freshId,matchText,rate} from "./auth.ts"
 import {wizardPolicy} from "./install-access.ts"
 import {openRateStore} from "./rate-store.ts"
@@ -37,22 +39,23 @@ async function inspectDatabase(env:NodeJS.ProcessEnv,probe=false){
 }
 
 function wizardAssets(app:FastifyInstance){
-  const template=readFileSync(new URL("../dist/index.html",import.meta.url),"utf8")
+  const template=withPageStyle(readFileSync(new URL("../dist/index.html",import.meta.url),"utf8"),"setup")
     .replace("<!--metadata-->",'<meta name="robots" content="noindex,nofollow"><title>RelayScope</title>')
     .replace('id="root"','id="root" data-install')
-  for(const [name,type] of [["site.css","text/css"],["client.js","application/javascript"]]){
-    const file=readFileSync(new URL("../dist/assets/"+name,import.meta.url))
-    app.get("/assets/"+name,async(_,reply)=>reply.type(type+"; charset=utf-8").send(file))
-  }
+  frontendAssets(app,{installer:true})
   for(const lang of Object.keys(languages)){
-    app.get("/locales/"+lang+".json",async(_,reply)=>reply.type("application/json; charset=utf-8")
-      .send(readFileSync(new URL("../dist/locales/"+lang+".json",import.meta.url))))
+    let asset:ReturnType<typeof versionedAsset>|undefined
+    app.get("/locales/"+lang+".json",{config:rate(180)},(req,reply)=>{
+      asset??=versionedAsset(readFileSync(new URL("../dist/locales/"+lang+".json",import.meta.url)),"application/json")
+      return asset(req,reply)
+    })
   }
   app.get("/*",async(req,reply)=>{
     const {lang,path}=pathParts(req.url.split("?")[0])
     if(path==="api"||path.startsWith("api/"))throw new AppError(503,"请先完成安装")
+    if(path.startsWith("assets/")||path.startsWith("locales/"))return reply.code(404).type("text/plain").send("Not found")
     if(path!=="setup")return reply.redirect(publicPath("setup",lang))
-    return reply.type("text/html; charset=utf-8").send(template.replace('lang="zh-CN"','lang="'+lang+'"'))
+    return sendDocument(req,reply,"text/html",template.replace('lang="zh-CN"','lang="'+lang+'" dir="'+(lang==="ar"?"rtl":"ltr")+'"'))
   })
 }
 

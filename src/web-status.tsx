@@ -5,14 +5,14 @@ import type {Provider} from "./data"
 import type {WebReading} from "./contracts"
 import {activeLine,mode} from "./config"
 import {monitorPoint} from "./grant-summary"
-import {post,messageFor,timestamp} from "./api"
+import {hasSiteMeasurements,post,messageFor,timestamp} from "./api"
 import {StatusDot} from "./monitor"
 import {onWebChange,webAccessPaused,rememberWeb,type History,type Sample} from "./health"
 import {isWebsiteReading,normalizeWebsite,verySlowWebsiteMs} from "./sample-series"
 import {useApp} from "./state"
 
 export function useWebsitePaused(site:Provider){
-  return useSyncExternalStore(onWebChange,()=>webAccessPaused(site))
+  return useSyncExternalStore(onWebChange,()=>hasSiteMeasurements(site.id)?webAccessPaused(site):null)
 }
 
 export function useWebsiteReading(site:Provider,h:History){

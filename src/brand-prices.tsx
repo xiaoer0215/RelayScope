@@ -149,7 +149,7 @@ export function BrandPrices({p}:{p:Provider}){
               {price&&!official&&<small>{tr("基价")} <PricePair amount={convertedBase} currency={currency}/></small>}</td>
             <td data-label={tr("对比官方价")}><PriceDifference model={model} ratio={ratio}/></td>
             <td data-label={tr("对比市场价")} title={market?tr("同型号可比同行 {{count}} 家",{count:market.peers}):undefined}><Difference value={market?.saving}/></td>
-            <td>{!model||!groupId||!canVerify?"—":paused?
+            <td>{!model||!groupId||!canVerify||paused===null?"—":paused?
               <button type="button" disabled className="inline-flex cursor-not-allowed items-center gap-1 text-[var(--soft)]" title={tr("官网连续异常，暂不可验真")}><ScanLine size={14}/>{tr("暂停")}</button>:
               <Link className="read-link" to={verifyLink(p.id,groupId,model.id)}><ScanLine size={14}/>{tr("验真")}</Link>}</td>
           </tr>

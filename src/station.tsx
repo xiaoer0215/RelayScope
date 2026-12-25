@@ -16,8 +16,7 @@ import {useWebsitePaused} from "./web-status"
 import {RelatedProviders} from "./related"
 import {OfferList,StationOfferLink} from "./benefits"
 import {DishonestMark,Heat,Official,StarsSummary,ProviderBadge} from "./community-context"
-import {loadCatalogMeasurements,loadCatalogService,stampLabel} from "./api"
-import {isCatalogSummary} from "./data"
+import {stampLabel} from "./api"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
 import {address,apiRoot,groupModel,planCount,publishedGroup,publishedGroups,protocols,ratioText,requestPath,type Group,type Model,type Provider} from "./data"
@@ -115,7 +114,7 @@ function Identity({p,jump,tested,offerCount}:{p:Provider,jump:Jump,tested:boolea
   </header>
 }
 
-function GroupLine({p,routes,group,model,active,paused,choose,inspect}:{p:Provider,routes:Group[],group:Group,model:Model,active:boolean,paused:boolean,choose:SelectGroup,inspect:()=>void}){
+function GroupLine({p,routes,group,model,active,paused,choose,inspect}:{p:Provider,routes:Group[],group:Group,model:Model,active:boolean,paused:boolean|null,choose:SelectGroup,inspect:()=>void}){
   const {r}=useApp()
   const [opened,open]=useState(false)
   const expanded=active&&opened
@@ -143,10 +142,10 @@ function GroupLine({p,routes,group,model,active,paused,choose,inspect}:{p:Provid
         <span><StatusDot status={h.latest.status}/>{percent(h.uptime)}</span>
         <small>{model.name}</small>
       </button>
-      <button className="plan-setup disabled:cursor-not-allowed disabled:text-[var(--soft)]!" disabled={paused}
-        title={paused?tr("官网连续异常，暂不可接入"):undefined} onClick={()=>choose(group,model,"access")}
+      <button className="plan-setup disabled:cursor-not-allowed disabled:text-[var(--soft)]!" disabled={paused!==false}
+        title={paused===null?tr("未能读取最新评测数据"):paused?tr("官网连续异常，暂不可接入"):undefined} onClick={()=>choose(group,model,"access")}
         aria-label={paused?name+" · "+tr("暂停接入"):tr("查看 ")+name+tr(" 接入说明")}>
-        {paused?tr("暂停"):tr("接入")}{!paused&&<ArrowDown size={13}/>}
+        {paused?tr("暂停"):tr("接入")}{paused===false&&<ArrowDown size={13}/>}
       </button>
     </div>
     {expanded&&<div className="plan-choices">
@@ -223,7 +222,7 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
       <div><h2>{tr("接入说明")}</h2><span>{planName} · {tr(ratioText(g.ratio))}</span></div>
       <Link newTab className="read-link" to={"guide/"+g.protocol}><BookOpen size={15}/>{protocol.tool} {tr("指南")}<ArrowUpRight size={14}/></Link>
     </header>
-    {paused?<p className="plan-hint"><Info size={14}/>{tr("官网已连续至少 24 小时未通过在线检测，暂时无法接入或发起验真。检测恢复后将自动开放。")}</p>:<div className="setup-box">
+    {paused!==false?<p className="plan-hint"><Info size={14}/>{paused===null?tr("未能读取最新评测数据"):tr("官网已连续至少 24 小时未通过在线检测，暂时无法接入或发起验真。检测恢复后将自动开放。")}</p>:<div className="setup-box">
       <div className="connection-info">
         <h3><ModelIcon model={model} size={19}/>{model.name}<span>{tr(protocol.title)}</span></h3>
         <p>{tr("在客户端选择 {{protocol}} 协议，使用「{{group}}」对应的密钥。客户端自动拼接路径时只填写 Base URL。",{protocol:tr(protocol.title),group:planName})}</p>
@@ -238,19 +237,8 @@ function Access({p,g,model,choose}:FocusedService&{choose:SelectGroup}){
   </section>
 }
 
-export function Station({p}:{p:Provider}){
+export function Station({p:site}:{p:Provider}){
   const {r,patch,go}=useApp()
-  const [loaded,setLoaded]=useState<Provider>()
-  useEffect(()=>{
-    if(!isCatalogSummary(p.id)){setLoaded(p);return}
-    const controller=new AbortController()
-    setLoaded(undefined)
-    Promise.all([loadCatalogService(p.id,controller.signal),loadCatalogMeasurements(controller.signal)]).then(([value])=>{
-      if(value) setLoaded(value)
-    }).catch(()=>{/* Keep the compact record usable when detail is unavailable. */})
-    return ()=>controller.abort()
-  },[p.id,p])
-  const site=loaded??p
   const [offers,setOffers]=useState<{service:string,count:number}>()
   const showOffers=!isPageHidden("offers",settings.branding.hiddenPages)
   const showProviders=!isPageHidden("providers",settings.branding.hiddenPages)

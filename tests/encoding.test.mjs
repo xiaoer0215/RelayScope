@@ -23,13 +23,16 @@ test("站点资料通过管理接口写入数据库后，普通与压缩目录�
     const response=await app.inject({url:"/api/v1/catalog",headers:encoding?{"accept-encoding":encoding}:{}})
     assert.equal(response.statusCode,200)
     assert.match(response.headers["content-type"],/^application\/json; charset=utf-8$/)
-    assert.equal(response.headers["cache-control"],"public, max-age=30, stale-while-revalidate=300")
+    assert.equal(response.headers["cache-control"],"public, max-age=15, stale-while-revalidate=30")
     assert.equal(response.headers["content-encoding"],encoding)
     const bytes=encoding?gunzipSync(response.rawPayload):response.rawPayload
     const text=new TextDecoder("utf-8",{fatal:true}).decode(bytes)
     const site=JSON.parse(text).services.find(value=>value.id===profile.id)
     for(const field of ["name","summary","intro","notice"])assert.equal(site[field],profile[field],field)
   }
+  const summary=await app.inject("/api/v1/catalog/summary?format=compact")
+  assert.equal(summary.headers["cache-control"],"public, max-age=30, stale-while-revalidate=300")
+  assert.equal(summary.headers["set-cookie"],undefined)
   const first=await app.inject("/api/v1/catalog")
   const unchanged=await app.inject({url:"/api/v1/catalog",headers:{"if-none-match":first.headers.etag}})
   assert.equal(unchanged.statusCode,304)

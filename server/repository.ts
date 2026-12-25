@@ -225,7 +225,19 @@ export async function saveCheck(tx:Executor,scope:{service:string,group:string,m
   await recordChange(tx,actor,viewerHash?"个人模型验真":"发布模型验真",scope.service,scope.group+" · "+scope.model+" · "+id,!viewerHash)
   return id
 }
-export async function publicSnapshot(tx:Executor):Promise<PublicIndex>{
+async function currentWebsiteReadings(tx:Executor,sites:{id:string,simulated?:boolean}[],line:string,end:number){
+  const currentWeb:NonNullable<PublicIndex["currentWeb"]>={}
+  const ids=new Set(sites.filter(site=>!site.simulated).map(site=>site.id))
+  if(!ids.size)return currentWeb
+  const scope=sites.length===1?[sites[0].id]:[]
+  const entries=await tx.rows<{service_id:string,payload:string}>(
+    "SELECT m.service_id,m.payload FROM measurements m LEFT JOIN target_history h ON h.service_id=m.service_id AND h.group_id='' AND h.model_id='' WHERE m.line_id=? AND m.measured_at=? AND m.group_id='' AND m.model_id='' AND (h.valid_from IS NULL OR m.measured_at>=h.valid_from)"+
+    (scope.length?" AND m.service_id=?":""),[line,end,...scope])
+  for(const item of entries)if(ids.has(item.service_id))currentWeb[item.service_id]={...JSON.parse(item.payload),time:end}
+  return currentWeb
+}
+
+async function publicDirectory(tx:Executor){
   const {revision,settings,mode}=await configuration(tx)
   const models=await getModels(tx)
   const services=(await getServices(tx)).map(p=>publicService(p,models))
@@ -235,15 +247,14 @@ export async function publicSnapshot(tx:Executor):Promise<PublicIndex>{
   const end=mode==="demo"?demoEnd:slotOf(Date.now())
   const summaries=(await loadChecks(tx,services,models,lines,false,undefined,mode==="demo"?demoEnd:Date.now())).summaries
   const checks=mode==="live"?summaries.filter(check=>check.origin!=="demo"):summaries
-  const measurements=await snapshotMeasurements(tx,services,visible[0].id,end)
-  const currentWeb:NonNullable<PublicIndex["currentWeb"]>={}
-  if(mode==="live"){
-    const entries=await tx.rows<{service_id:string,payload:string}>(
-      "SELECT m.service_id,m.payload FROM measurements m LEFT JOIN target_history h ON h.service_id=m.service_id AND h.group_id='' AND h.model_id='' WHERE m.line_id=? AND m.measured_at=? AND m.group_id='' AND m.model_id='' AND (h.valid_from IS NULL OR m.measured_at>=h.valid_from)",[visible[0].id,end])
-    const publicIds=new Set(services.filter(service=>!service.simulated).map(service=>service.id))
-    for(const item of entries)if(publicIds.has(item.service_id))currentWeb[item.service_id]={...JSON.parse(item.payload),time:end}
-  }
-  return {revision,mode,settings:{...settings,lines:visible},services,models,end:displayTime(end),measurements,checks,currentWeb}
+  const currentWeb=mode==="live"?await currentWebsiteReadings(tx,services,visible[0].id,end):{}
+  return {revision,mode,settings:{...settings,lines:visible},services,models,end,checks,currentWeb}
+}
+
+export async function publicSnapshot(tx:Executor):Promise<PublicIndex>{
+  const index=await publicDirectory(tx)
+  const measurements=await snapshotMeasurements(tx,index.services,index.settings.lines[0].id,index.end)
+  return {...index,end:displayTime(index.end),measurements}
 }
 
 /**
@@ -251,12 +262,14 @@ export async function publicSnapshot(tx:Executor):Promise<PublicIndex>{
  * service endpoint remains unchanged for detail pages and older clients.
  */
 export async function publicSummarySnapshot(tx:Executor):Promise<PublicSummaryIndex>{
-  const snapshot=await publicSnapshot(tx)
+  const snapshot=await publicDirectory(tx)
   const modelIndex=new Map(snapshot.models.map((model,index)=>[model.id,index]))
   const refs=(ids:string[])=>ids.map(id=>modelIndex.get(id)).filter((index):index is number=>index!==undefined)
   const services=snapshot.services.map(service=>{
     const {intro,notice,contacts,announcements,groups,listing,...summary}=service
-    const compactGroups=groups.map(({modelIds,...group})=>({...group,modelRefs:refs(modelIds)}))
+    const compactGroups=groups.map(({id,name,protocol,ratio,planId,modelIds,use})=>({
+      id,name,protocol,ratio,planId,modelRefs:refs(modelIds),use:use!==name?use:undefined
+    }))
     const compactListing=listing?(()=>{
       const {modelIds,...details}=listing
       return {...details,modelRefs:refs(modelIds)}
@@ -266,12 +279,38 @@ export async function publicSummarySnapshot(tx:Executor):Promise<PublicSummaryIn
   // Historical runs and probe schedules are loaded by the measurements
   // endpoint when a detail page needs them. The directory summary carries no
   // measurement payload at all.
-  return {...snapshot,services,measurements:[]}
+  return {...snapshot,end:displayTime(snapshot.end),services,measurements:[]}
 }
 
-export async function publicMeasurementsSnapshot(tx:Executor):Promise<PublicMeasurements>{
-  const snapshot=await publicSnapshot(tx)
-  return {end:snapshot.end,measurements:snapshot.measurements,currentWeb:snapshot.currentWeb}
+export async function publicMeasurementsSnapshot(tx:Executor,id?:string):Promise<PublicMeasurements>{
+  const {mode,revision,settings}=await configuration(tx)
+  const end=mode==="demo"?demoEnd:slotOf(Date.now())
+  const line=settings.lines[0].id
+  // Only active services and visible model routes can own public history.
+  // Do not build the model catalog, report scores or directory metadata here.
+  const filter=id?" WHERE active=1 AND service_id=?":" WHERE active=1"
+  const args=id?[id]:[]
+  const sites=await tx.rows<{service_id:string,simulated:number|string|null}>(
+    "SELECT service_id,JSON_EXTRACT(profile,'$.simulated') AS simulated FROM services"+filter,args)
+  const services=new Map<string,{id:string,simulated:boolean,groups:GroupRecord[]}>()
+  for(const site of sites){
+    const simulated=Number(site.simulated)===1||site.simulated==="true"
+    if(simulated&&mode==="live")continue
+    services.set(site.service_id,{id:site.service_id,simulated,groups:[]})
+  }
+  if(id&&!services.has(id))throw new AppError(404,"未找到服务商")
+  const groups=await tx.rows<{service_id:string,profile:string}>(
+    "SELECT service_id,profile FROM service_groups"+(id?" WHERE service_id=?":""),args)
+  for(const row of groups){
+    const service=services.get(row.service_id)
+    if(!service)continue
+    const group=JSON.parse(row.profile) as GroupRecord
+    if(!group.hidden)service.groups.push(group)
+  }
+  const visible=[...services.values()]
+  const measurements=await snapshotMeasurements(tx,visible,line,end)
+  const currentWeb=mode==="live"?await currentWebsiteReadings(tx,visible,line,end):{}
+  return {revision,end:displayTime(end),measurements,currentWeb}
 }
 
 export async function publicServiceDetail(tx:Executor,id:string):Promise<ServiceRecord|undefined>{
@@ -280,5 +319,6 @@ export async function publicServiceDetail(tx:Executor,id:string):Promise<Service
   const [service]=(await getServices(tx,false,id)).map(item=>publicService(item,models))
   if(!service)return undefined
   if(mode==="live"&&service.simulated)return undefined
+  await projectDirectoryMetadata(tx,[service])
   return service
 }

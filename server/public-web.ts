@@ -1,5 +1,6 @@
 import {publicAnnouncement,recentAnnouncements} from "./announcements.ts"
 import {builtResource} from "./preview.ts"
+import {withPageStyle} from "./frontend-assets.ts"
 import {sendDocument,versionedAsset} from "./http-content.ts"
 import {readFileSync} from "node:fs"
 import type {FastifyInstance} from "fastify"
@@ -25,6 +26,13 @@ const legacyPages=new Map([["sitemap.php","sitemap.xml"],["robots.php","robots.t
 const slugs=Object.keys(publicPages).map(key=>key==="home"?"":key)
 const isPrivate=(key:string)=>Object.hasOwn(privatePages,key)
 const isPublic=(key:string)=>Object.hasOwn(publicPages,key)
+const pageModules:Record<string,string>={
+  home:"discovery",providers:"discovery",saved:"discovery",site:"station",status:"monitor",
+  ranking:"leaderboard",model:"pages",models:"pages",report:"reports",reports:"reports",
+  verify:"verify",check:"verify",login:"account",register:"account",account:"account",
+  announcements:"messages",guide:"resources",tools:"tools",offers:"benefits",submit:"submit",
+  ops:"ops/index",supplier:"supplier"
+}
 const tidy=(str:string)=>str.replace(/\s+/g," ").trim().slice(0,200)
 type Dictionary=Record<string,string>
 type Site=Pick<ServiceRecord,"id"|"name"|"domain"|"summary"|"updated"|"simulated">
@@ -101,7 +109,10 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     }
     const keys=new Map(Object.entries(dictionaries.get(defaultLanguage)!).map(([key,value])=>[value,key]))
     const assets=new Map<Language,ReturnType<typeof versionedAsset>>()
-    return {template,files,dictionaries,keys,assets}
+    const entries=JSON.parse(readFileSync(new URL("../dist/entries.json",import.meta.url),"utf8")) as {
+      modules:Record<string,string>,localeVersions:Record<Language,string>
+    }
+    return {template,files,dictionaries,keys,assets,entries}
   },preview)
   for(const code of localeCodes){
     app.get("/locales/"+code+".json",{config:rate(180)},(req,reply)=>{
@@ -152,7 +163,8 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     const {path,lang}=pathParts(url.pathname)
     if(path==="setup")return reply.redirect(publicPath("ops",lang))
     const params=url.searchParams
-    const {keys,dictionaries,template}=resources()
+    const {keys,dictionaries,template:source,entries}=resources()
+    const template=withPageStyle(source,path)
     const dict=dictionaries.get(lang)!
     // Locale files use English source strings as keys while older server code
     // also passes the default-language value. Support both forms so the
@@ -260,6 +272,13 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       '<meta property="og:description" content="'+escape(description)+'">',
       '<meta property="og:locale" content="'+lang.replace("-","_")+'">'
     ]
+    for(const code of new Set([defaultLanguage,lang])){
+      head.push('<link rel="preload" as="fetch" crossorigin href="/locales/'+code+'.json?v='+entries.localeVersions[code]+'">')
+    }
+    for(const name of ["main",pageModules[key]]){
+      const module=name&&entries.modules["src/"+name+".tsx"]
+      if(module)head.push('<link rel="modulepreload" href="'+escape(module)+'">')
+    }
     if(key==="supplier")head.push('<meta name="hidden-pages" content="'+escape(b.hiddenPages.join(" "))+'">')
     if(canIndex){
       head.push('<link rel="canonical" href="'+escape(canonical)+'">','<meta property="og:url" content="'+escape(canonical)+'">')

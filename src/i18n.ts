@@ -27,9 +27,12 @@ export async function initializeLanguage(){
     if(!result.ok)throw new Error("Locale "+result.status)
     return await result.json() as Record<string,string>
   }
-  defaultDictionary=await loadDictionary(defaultLanguage)
+  const [base,selected]=await Promise.all([
+    loadDictionary(defaultLanguage),language===defaultLanguage?undefined:loadDictionary(language)
+  ])
+  defaultDictionary=base
   keys=new Map(Object.entries(defaultDictionary).map(([key,source])=>[source,key]))
-  const dictionary=language===defaultLanguage?defaultDictionary:await loadDictionary(language)
+  const dictionary=selected??defaultDictionary
   await i18next.use(initReactI18next).init({
     lng:language,load:"currentOnly",fallbackLng:defaultLanguage,
     resources:{[defaultLanguage]:{translation:defaultDictionary},[language]:{translation:dictionary}},

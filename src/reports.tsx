@@ -1,14 +1,14 @@
 import {tr} from "./i18n"
-import {useMemo,useState} from "react"
+import {useMemo,useState,useSyncExternalStore} from "react"
 import {ArrowRight,ArrowUpRight,ChevronRight,Clock3,Fingerprint,Info} from "lucide-react"
 import {protocols,requestPath,sitePath,formatCount,defaults,type Provider,type Group,type Model} from "./data"
-import {historyFor,lastApiRecord,snapshot,dateTime,end,lengths,interval,rangeLabel} from "./health"
+import {lastApiRecord,snapshot,dateTime,end,lengths,interval,rangeLabel,onWebChange,monitorRevision} from "./health"
 import {inBeijing,slotMs} from "./sample-series"
 import {monitorPath,paginate,reportPath,reportResults} from "./catalog"
 import {SearchBox} from "./pages"
 import {Pager} from "./pagination"
 import {CopyButton,NoResults} from "./shared"
-import {StatusDot} from "./monitor"
+import {StatusDot,useHistory} from "./monitor"
 import {activeLine,mode,settings} from "./config"
 import {useResource} from "./verify"
 import {checkRevision} from "./verification"
@@ -24,7 +24,8 @@ export function Reports(){
   const {r,patch,go}=useApp()
   const showLab=!isPageHidden("verify",settings.branding.hiddenPages)
   const filtered=!!(r.q.trim()||r.topic||r.family||r.variant||r.protocol||r.health&&r.health!=="unknown")
-  const records=useMemo(()=>Array.from(reportResults(r.health==="unknown"?{...r,health:""}:r)).sort((a,b)=>b.record.time-a.record.time),[r])
+  const generation=useSyncExternalStore(onWebChange,()=>monitorRevision)
+  const records=useMemo(()=>Array.from(reportResults(r.health==="unknown"?{...r,health:""}:r)).sort((a,b)=>b.record.time-a.record.time),[r,generation])
   const info=paginate(records,r.num,r.size)
   return <section className="wrap page reports">
     <div className="simple-head">
@@ -72,7 +73,7 @@ function ProbeResult({p,g,model}:{p:Provider,g:Group,model:Model}){
   const [retry,refresh]=useState(0)
   const last=r.bucket===-1?lastApiRecord(p,g,model):undefined
   const period=last&&last.time<end-lengths[r.period]*interval*60000?"month":r.period
-  const h=useMemo(()=>historyFor(p,g,"api",period,model),[p,g,model,period,r.line])
+  const h=useHistory(p,g,"api",period,model)
   const index=h.buckets[r.bucket]?r.bucket:Math.max(0,h.buckets.findLastIndex(b=>b.slices.some(s=>s.status!=="unknown")))
   const samples=h.buckets[index].slices
   const offset=last?Math.max(0,samples.length-1-samples.findIndex(s=>s.time===last.time)):r.sample>=0&&r.sample<samples.length?r.sample:0

@@ -1,11 +1,12 @@
 import {badgePath} from "../src/ownership-badge.ts"
-import {appVersion} from "../src/version.ts"
+import {catalogRoutes,publicCatalogPaths} from "./catalog-routes.ts"
 import {builtResource,localPreview} from "./preview.ts"
 import {chanshuiBytes} from "./fingerprint/chanshui.ts"
 import {installFingerprints} from "./fingerprint/repository.ts"
 import {registerFingerprints} from "./fingerprint/routes.ts"
 import {registerPelicans} from "./probe/pelican.ts"
 import {publicWeb} from "./public-web.ts"
+import {frontendAssets} from "./frontend-assets.ts"
 import {registerDirectoryJobs} from "./directory-jobs.ts"
 import {ensureMemberCards} from "./community-v2.ts"
 import {installCatalogModels} from "./model-catalog.ts"
@@ -28,7 +29,7 @@ import {registerReviewGovernance} from "./review-governance.ts"
 import {registerWallet} from "./wallet.ts"
 import {registerOffers} from "./offers.ts"
 import Fastify,{type FastifyInstance} from "fastify"
-import {readFileSync,readdirSync} from "node:fs"
+import {readFileSync} from "node:fs"
 import {randomBytes} from "node:crypto"
 import {content,versionedAsset} from "./http-content.ts"
 import {ZodError} from "zod"
@@ -36,7 +37,7 @@ import {installAuth,checkOrigin,rate} from "./auth.ts"
 import {AppError} from "./validation.ts"
 import {openDatabase,type Database} from "./database.ts"
 import {migrate} from "./schema.ts"
-import {configuration,initialize,publicSnapshot,publicMeasurementsSnapshot,publicServiceDetail,publicSummarySnapshot,slotOf} from "./repository.ts"
+import {configuration,initialize} from "./repository.ts"
 import {registerManagement} from "./management.ts"
 import {registerUpdates} from "./updates.ts"
 import {registerProbeRoutes} from "./probe/service.ts"
@@ -46,124 +47,22 @@ import {startWorker} from "./probe/worker.ts"
 function frontend(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const preview=localPreview(app,env)
   publicWeb(app,db,env,preview)
-  const chunks=builtResource(()=>{
-    const resources=new Map<string,ReturnType<typeof content>>()
-    const directory=new URL("../dist/assets/chunks/",import.meta.url)
-    let files:string[]=[]
-    try{files=readdirSync(directory)}catch{/* A development build may not have split chunks yet. */}
-    for(const filename of files){
-      if(!/^[A-Za-z0-9_-]+\.js$/.test(filename))continue
-      resources.set(filename,content(readFileSync(new URL(filename,directory)),"application/javascript; charset=utf-8"))
-    }
-    return resources
-  },preview)
-  app.get("/assets/chunks/:filename",{config:rate(300)},(req,reply)=>{
-    const filename=(req.params as {filename?:string}).filename??""
-    const asset=chunks().get(filename)
-    if(!asset)return reply.code(404).type("text/plain; charset=utf-8").send("Not found")
-    return asset(req,reply.header("Cache-Control","public, max-age=31536000, immutable"))
-  })
+  frontendAssets(app,{preview})
   const iq=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/iq-worker.js",import.meta.url)),"application/javascript"),preview)
   app.get("/assets/iq-worker.js",{config:rate(90)},(req,reply)=>iq()(req,reply
     .header("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")))
   const wasm=content(chanshuiBytes(),"application/wasm")
   app.get("/assets/chanshui.wasm",{config:rate(45)},(req,reply)=>wasm(req,reply.header("Cache-Control","public, max-age=86400")))
-  const font=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/public-sans.woff2",import.meta.url)),"font/woff2"),preview)
-  app.get("/assets/public-sans.woff2",{config:rate(300)},(req,reply)=>font()(req,reply))
   const worker=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/identity-worker.js",import.meta.url)),"application/javascript"),preview)
   app.get("/assets/identity-worker.js",{config:rate(90)},(req,reply)=>worker()(req,reply
     .header("Content-Security-Policy","default-src 'none'; script-src 'self'; connect-src 'self'")))
-  for(const [filename,type] of [["site.css","text/css"],["client.js","application/javascript"]]){
-    const asset=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/"+filename,import.meta.url)),type),preview)
-    app.get("/assets/"+filename,{config:rate(300)},(req,reply)=>asset()(req,reply))
-  }
 }
 
-function catalogRoutes(app:FastifyInstance,db:Database){
-  const version="catalog-v19-"+appVersion
-  let cached:{key:string,respond:ReturnType<typeof content>}|undefined
-  const pending=new Map<string,Promise<NonNullable<typeof cached>>>()
-  let summaryCached:{key:string,respond:ReturnType<typeof content>}|undefined
-  const summaryPending=new Map<string,Promise<NonNullable<typeof summaryCached>>>()
-  let measurementsCached:{key:string,respond:ReturnType<typeof content>}|undefined
-  const measurementsPending=new Map<string,Promise<NonNullable<typeof measurementsCached>>>()
-  app.get("/api/v1/catalog",async(req,reply)=>{
-    const {mode,revision}=await configuration(db)
-    const key='"'+[version,mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
-    reply.header("ETag",key).header("Cache-Control","public, max-age=30, stale-while-revalidate=300").header("Vary","Accept-Encoding")
-    if(req.headers["if-none-match"]===key)return reply.code(304).send()
-    if(cached?.key!==key){
-      let building=pending.get(key)
-      if(!building){
-        building=db.transaction(publicSnapshot).then(snapshot=>({key:'"'+[version,snapshot.mode,snapshot.revision,snapshot.mode==="demo"?0:snapshot.end-28800000].join("-")+'"',respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")})).finally(()=>pending.delete(key))
-        pending.set(key,building)
-      }
-      cached=await building
-    }
-    reply.header("ETag",cached.key)
-    return cached.respond(req,reply)
-  })
-  app.get("/api/v1/catalog/summary",async(req,reply)=>{
-    const {mode,revision}=await configuration(db)
-    const key='"'+[version+"-summary",mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
-    reply.header("ETag",key).header("Cache-Control","public, max-age=30, stale-while-revalidate=300").header("Vary","Accept-Encoding")
-    if(req.headers["if-none-match"]===key)return reply.code(304).send()
-    if(summaryCached?.key!==key){
-      let building=summaryPending.get(key)
-      if(!building){
-        building=db.transaction(publicSummarySnapshot).then(snapshot=>({
-          key:'"'+[version+"-summary",snapshot.mode,snapshot.revision,snapshot.mode==="demo"?0:snapshot.end-28800000].join("-")+'"',
-          respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")
-        })).finally(()=>summaryPending.delete(key))
-        summaryPending.set(key,building)
-      }
-      summaryCached=await building
-    }
-    reply.header("ETag",summaryCached.key)
-    return summaryCached.respond(req,reply)
-  })
-  app.get("/api/v1/catalog/measurements",async(req,reply)=>{
-    const {mode,revision}=await configuration(db)
-    const key='"'+[version+"-measurements",mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
-    reply.header("ETag",key).header("Cache-Control","public, max-age=30, stale-while-revalidate=300").header("Vary","Accept-Encoding")
-    if(req.headers["if-none-match"]===key)return reply.code(304).send()
-    if(measurementsCached?.key!==key){
-      let building=measurementsPending.get(key)
-      if(!building){
-        building=db.transaction(publicMeasurementsSnapshot).then(snapshot=>({
-          key:'"'+[version+"-measurements",mode,revision,mode==="demo"?0:snapshot.end-28800000].join("-")+'"',
-          respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")
-        })).finally(()=>measurementsPending.delete(key))
-        measurementsPending.set(key,building)
-      }
-      measurementsCached=await building
-    }
-    reply.header("ETag",measurementsCached.key)
-    return measurementsCached.respond(req,reply)
-  })
-  const detailCache=new Map<string,{key:string,respond:ReturnType<typeof content>}>()
-  app.get("/api/v1/catalog/services/:id",async(req,reply)=>{
-    const id=(req.params as {id?:string}).id??""
-    if(!/^[a-z0-9_-]{1,50}$/.test(id))return reply.code(404).send({error:"找不到该服务商"})
-    const service=await db.transaction(tx=>publicServiceDetail(tx,id))
-    if(!service)return reply.code(404).send({error:"找不到该服务商"})
-    const key='"'+[version+"-detail",id,service.revision].join("-")+'"'
-    reply.header("ETag",key).header("Cache-Control","public, max-age=60, stale-while-revalidate=300").header("Vary","Accept-Encoding")
-    if(req.headers["if-none-match"]===key)return reply.code(304).send()
-    let cachedDetail=detailCache.get(id)
-    if(!cachedDetail||cachedDetail.key!==key){
-      cachedDetail={key,respond:content(Buffer.from(JSON.stringify(service)),"application/json; charset=utf-8")}
-      detailCache.set(id,cachedDetail)
-    }
-    reply.header("ETag",cachedDetail.key)
-    return cachedDetail.respond(req,reply)
-  })
-}
 export function security(app:FastifyInstance,env:NodeJS.ProcessEnv,scope:"site"|"installer"="site"){
   app.addHook("onRequest",async(req,reply)=>{
     // Setup has no device analytics. Leave its signed session as the only cookie.
     const route=req.routeOptions.url??""
-    const reusable=route.startsWith("/assets/")||route.startsWith("/locales/")||route==="/api/v1/catalog"||route==="/api/v1/catalog/summary"||route==="/api/v1/catalog/measurements"||route==="/api/v1/catalog/services/:id"
+    const reusable=route.startsWith("/assets/")||route.startsWith("/locales/")||publicCatalogPaths.has(route)
     if(scope==="site"&&!reusable&&route!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
     reply.header("X-Frame-Options","DENY").header("X-Content-Type-Options","nosniff")
       .header("Referrer-Policy","no-referrer").header("Cache-Control","no-store")

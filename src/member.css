@@ -1,8 +1,6 @@
-.user-link,.login-prompt,.member-form footer,.review-existing,.member-panel>header,.panel-actions,.member-row,.member-item>header,.inline-member,.detected-profile>header,.exit-link,.review-item header,.star-picker,.review-editor footer,.review-empty,.offer-card header,.offer-card header a,.offer-card header>span,.voucher-code{display:flex;align-items:center;gap:10px}
-.user-link,.exit-link{font-size:13px;color:var(--text);gap:5px}
-.user-link:hover,.exit-link:hover,.member-login a,.text-action,.review-item button:not([data-slot]),.review-item header a,.voucher-code button:not([data-slot]),.panel-actions a:not(.primary-link){color:var(--hot)}
-.user-link span{max-width:86px;overflow:hidden;text-overflow:ellipsis}
-.user-link svg{stroke-width:1.9}
+.login-prompt,.member-form footer,.review-existing,.member-panel>header,.panel-actions,.member-row,.member-item>header,.inline-member,.detected-profile>header,.exit-link,.review-item header,.star-picker,.review-editor footer,.review-empty,.offer-card header,.offer-card header a,.offer-card header>span,.voucher-code{display:flex;align-items:center;gap:10px}
+.exit-link{font-size:13px;color:var(--text);gap:5px}
+.exit-link:hover,.member-login a,.text-action,.review-item button:not([data-slot]),.review-item header a,.voucher-code button:not([data-slot]),.panel-actions a:not(.primary-link){color:var(--hot)}
 .login-page{min-height:630px;display:grid;place-items:center;padding:50px var(--pad);background:linear-gradient(180deg,#fffbf9,white)}
 .login-page.login-embedded{min-height:0;display:block;padding:0;background:transparent}
 .login-embedded .member-login{max-width:480px;box-shadow:none}
@@ -11,7 +9,7 @@
 .member-login{max-width:405px;width:100%;padding:31px 34px;border:1px solid var(--stroke);background:white;border-radius:7px;box-shadow:0 8px 36px #30231d06}
 .login-symbol,.user-avatar{color:var(--hot);background:#fff0e8;border-radius:6px;display:grid;place-items:center;width:42px;height:42px}
 .member-login h1{font-size:23px;margin-top:15px}
-.member-login>p,.member-panel>header p,.member-form>p,.member-item p,.member-narrow>p,.login-prompt p,.submission-received p,.benefits-empty p,.detected-profile p,.review-existing,.empty-line,.review-empty,.offer-card p,.offer-card small{font-size:13px;line-height:1.75;color:var(--soft);margin-top:5px}
+.member-login>p,.member-panel>header p,.member-form>p,.member-item p,.member-narrow>p,.login-prompt p,.submission-received p,.benefits-empty p,.detected-profile p,.review-existing,.review-empty,.offer-card p,.offer-card small{font-size:13px;line-height:1.75;color:var(--soft);margin-top:5px}
 .member-login>p:last-of-type{text-align:center;margin-top:18px}
 .member-login>small{text-align:center;display:block;color:var(--soft);margin-top:11px}
 .member-login form{margin-top:22px}
@@ -80,7 +78,7 @@
 .member-panel>header h2{font-size:16px}
 .member-panel>header p{font-size:12.5px;margin-top:2px}
 .member-panel>header>a{flex:none}
-.member-panel>.member-form,.member-panel>.inline-member,.member-panel>.panel-actions,.empty-line{margin:18px 21px}
+.member-panel>.member-form,.member-panel>.inline-member,.member-panel>.panel-actions{margin:18px 21px}
 .member-panel>.member-error,.member-panel>.probe-advice,.member-panel>[role=alert]{margin:15px 21px}
 .member-panel:has(>.personal-review-list){overflow:hidden}
 .member-record-count{font-size:12px;color:var(--soft);font-variant-numeric:tabular-nums}
@@ -291,19 +289,13 @@
 .participation .member-check{font-size:12px}
 .trial-answer{background:#f8fafc;font-size:13px;padding:13px;border-radius:5px}
 .voucher-code{flex-wrap:wrap;font-size:13px}
-.board-bar+.rank-meta{margin-top:13px}
-@media(max-width:1120px) and (min-width:821px){
- .mast-row .user-link span{max-width:46px}
- .mast-row>nav{gap:14px}
-}
 @media(max-width:970px){
  .offer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
- .mast-row .user-link span{display:none}
 }
 @media(max-width:760px){
  .member-narrow h1{font-size:23px}
  .member-form .panel-pair,.panel-pair,.offer-grid{grid-template-columns:minmax(0,1fr);gap:12px}
- .member-panel>.member-form,.member-panel>.inline-member,.member-panel>.panel-actions,.member-panel>.member-error,.empty-line,.member-panel>.probe-advice{margin:14px}
+ .member-panel>.member-form,.member-panel>.inline-member,.member-panel>.panel-actions,.member-panel>.member-error,.member-panel>.probe-advice{margin:14px}
  .member-row,.member-item,.member-panel>header,.review-editor,.review-existing,.login-prompt,.appeal-form{padding:14px}
  .member-panel>header{align-items:flex-start;flex-wrap:wrap}
  .member-panel>header h2{font-size:15px}
@@ -331,12 +323,9 @@
  .review-item time{margin-left:0}
  .login-prompt{gap:10px}
  .member-login{padding:20px}
- .mast-row .user-link{width:23px;height:28px;justify-content:center}
- .mast-row .user-link svg{width:18px;height:18px}
 }
 @media(max-width:360px){
  .star-picker span{display:none}
- .mast-row .brand{font-size:15px}
  .review-editor footer small{font-size:10.5px}
 }
 .offers-page{padding-top:26px}

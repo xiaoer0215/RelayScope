@@ -1,12 +1,14 @@
 import {createRoot} from "react-dom/client"
-import {lazy,Suspense} from "react"
+import {lazy,Suspense,useLayoutEffect,useState} from "react"
 import { CircleAlert, CircleCheck, Plus, X } from "lucide-react"
 import {CommunityProvider,useCommunity} from "./community-context"
-import {Scope,useNavigation,useApp,Link} from "./state"
-import {bootCatalog,loadCatalogMeasurements,messageFor} from "./api"
+import {Scope,useNavigation,useApp,Link,currentRoute,RoutePosition,usePageCatalog} from "./state"
+import {bootCatalog,preloadCatalogMeasurements,messageFor} from "./api"
+import {byId} from "./data"
 import {LanguageMenu} from "./language-menu"
 import {tr} from "./i18n"
 import {pathParts} from "./public-paths"
+import {ensurePageStyles,pageStyle} from "./page-styles"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
 import {Brand} from "./visuals"
@@ -61,6 +63,27 @@ function Header(){
   </header>
 }
 function View(){
+  const {account}=useCommunity()
+  const {pending,error,retry}=usePageCatalog(account?.owned)
+  const style=pageStyle(currentRoute())
+  const [active,setActive]=useState(style)
+  const [failed,setFailed]=useState(false)
+  useLayoutEffect(()=>{
+    let current=true
+    setFailed(false)
+    ensurePageStyles(currentRoute()).then(()=>{
+      if(current)setActive(style)
+    }).catch(()=>{if(current)setFailed(true)})
+    return ()=>{current=false}
+  },[style])
+  if(failed)return <div className="boot" role="alert"><Button onClick={()=>location.reload()}>{tr("页面加载失败，点击重试")}</Button></div>
+  if(pending||style!==active)return <PageLoading/>
+  return <>
+    {error&&<div className="catalog-stale" role="alert">{error} <Button size="sm" variant="outline" onClick={retry}>{tr("重试")}</Button></div>}
+    <Page/><RoutePosition/>
+  </>
+}
+function Page(){
   const {r}=useApp()
   switch(r.page){
     case "home":case "providers":case "saved":return <Directory/>
@@ -69,7 +92,7 @@ function View(){
     case "check":return <VerificationReport/>
     case "reports":return <Reports/>
     case "report":return <ProbeReport p={r.site!}/>
-    case "site":return <Station key={r.site!.id} p={r.site!}/>
+    case "site":return <Station key={r.site!.id} p={byId(r.site!.id)??r.site!}/>
     case "status":return <Monitor/>
     case "models":return <ModelCatalog/>
     case "model":return <ModelPage model={r.model!}/>
@@ -108,22 +131,19 @@ function start(){
   if(path==="/ops"){root.render(<ConfirmProvider><ValidationNotice/><Suspense fallback={<PageLoading/>}><Operations/></Suspense></ConfirmProvider>);return}
   if(path==="/supplier"){root.render(<ConfirmProvider><ValidationNotice/><Suspense fallback={<PageLoading/>}><Supplier/></Suspense></ConfirmProvider>);return}
   const controller=startup=new AbortController()
-  // Most public pages only need routing, ranking and health summaries.
-  // Long-form provider fields are fetched for detail and report flows.
-  const detailPath=/^\/(?:site|report|check)\//.test(path)
-  const catalogMode=detailPath?"full":"summary"
   let timedOut=false
   root.render(<div className="boot" role="status"><Brand/><span>{tr("正在加载评测数据…")}</span></div>)
   const timer=window.setTimeout(()=>{timedOut=true;controller.abort()},15000)
-  bootCatalog(controller.signal,catalogMode).then(()=>{
-    if(startup===controller){
-      root.render(<App/>)
-      if(catalogMode==="summary")loadCatalogMeasurements().catch(()=>{/* The compact directory remains usable without history. */})
-    }
+  preloadCatalogMeasurements(currentRoute(),controller.signal)
+  bootCatalog(controller.signal).then(()=>{
+    if(startup===controller)root.render(<App/>)
   }).catch(e=>{
     if(startup!==controller)return
     const message=timedOut?tr("评测目录加载超时。请检查服务进程和数据库状态后重试。"):messageFor(e)
     root.render(<div className="boot" role="alert"><Brand/><span>{message}</span><Button onClick={start}>{tr("重新加载")}</Button></div>)
   }).finally(()=>window.clearTimeout(timer))
 }
+// The server links the first page in the HTML. Check it here as well for
+// old hash links and for a failed initial stylesheet request.
+await ensurePageStyles(currentRoute())
 start()

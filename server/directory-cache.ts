@@ -20,7 +20,9 @@ export async function recordPublicRate(tx:Executor,id:string,domain:string,price
 // Full notices can be larger than services.profile. Keep them off both the
 // catalog response and editor payloads. Only a service's current domain qualifies.
 export async function projectDirectoryMetadata(tx:Executor,sites:ServiceRecord[],now=Date.now()){
-  const summaries=await tx.rows<Stored>("SELECT service_id,domain,notice_count,payment_methods,methods_at FROM directory_metadata")
+  if(!sites.length)return
+  const scope=sites.length===1?[sites[0].id]:[]
+  const summaries=await tx.rows<Stored>("SELECT service_id,domain,notice_count,payment_methods,methods_at FROM directory_metadata"+(scope.length?" WHERE service_id=?":""),scope)
   const byId=new Map(summaries.map(summary=>[summary.service_id,summary]))
   for(const site of sites){
     const row=byId.get(site.id)

@@ -6,17 +6,6 @@
 .payment-icons svg.pay-icon,.commerce-picks button svg.pay-icon{width:18px;height:18px;flex:none;display:block}
 .commerce-picks button svg.pay-icon{margin-inline-end:3px}
 .commerce-summary dd .pay-icon{color:#405572}
-.outbound-dialog{margin:auto;padding:24px;width:min(460px,94vw);background:white;border:1px solid #e4e9ee;border-radius:7px;box-shadow:0 20px 75px #111d3433;color:var(--ink)}
-.outbound-dialog::backdrop{background:#101e325c;backdrop-filter:blur(2px)}
-.outbound-dialog header,.outbound-dialog footer,.outbound-dialog label,.exit-target{display:flex;align-items:center;gap:10px}
-.outbound-dialog header>svg{color:#ce6016}
-.outbound-dialog header h2{font-size:18px;font-weight:650;flex:1}
-.exit-target{background:#f6f8fb;padding:12px 14px;margin:18px 0;border:1px solid #e9edf3;border-radius:.3rem}
-.exit-target>div{min-width:0;overflow-wrap:anywhere}
-.exit-target bdi{display:block;color:#465875;font:13px/1.6 ui-monospace,monospace}
-.outbound-dialog p{font-size:13px;line-height:1.8;margin:10px 0;color:var(--text)}
-.outbound-dialog label{cursor:pointer;font-size:12px;color:var(--soft);margin-top:18px}
-.outbound-dialog footer{border-top:1px solid #eaedf2;margin-top:18px;padding-top:16px;justify-content:end}
 
 .commerce-summary dt{gap:5px;color:var(--soft);flex-shrink:0;line-height:inherit}
 .commerce-summary svg{width:15px;height:15px;color:#75859b;align-self:center}
@@ -77,10 +66,6 @@
 .identity>.commerce-summary .contact-quick button{gap:9px;padding:0;border:0;background:transparent}
 .identity>.commerce-summary .contact-quick button:hover{background:transparent}
 .commerce-summary .payment-more{display:inline-flex;align-items:center;justify-content:center;min-height:25px;padding-inline:5px;color:#355679;font-size:12px;font-weight:600;border:1px solid var(--stroke);border-radius:.3rem}
-.payment-details[data-slot=popover-content]{width:max-content;max-width:min(340px,calc(100vw - 24px));padding:14px;gap:10px}
-.payment-details ul{display:grid;gap:10px 16px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.payment-details li{display:flex;align-items:center;gap:6px;font-size:12px;overflow-wrap:anywhere}
-.payment-details .pay-icon{width:18px;height:18px}
 @container identity (min-width:1000px){
  .identity>.commerce-summary .contact-quick{border-inline-start:1px solid var(--stroke);padding-inline-start:clamp(12px,1.7cqi,25px)}
 }
@@ -104,10 +89,6 @@
 @container identity (max-width:339px){
  .identity>.commerce-summary dt svg{display:none}
 }
-.heat-rules{margin:15px 0;border-block:1px solid var(--stroke)}
-.heat-rules>div{display:grid;grid-template-columns:minmax(85px,18%) minmax(0,1fr);gap:15px;padding:13px 0;color:#48566a;font-size:14px;line-height:1.75}
-.heat-rules>div+div{border-top:1px solid var(--stroke)}
-.heat-rules dt{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
 .site-profile-form{margin:14px 0}
 .site-profile-form small{font-size:12px;color:var(--soft);font-weight:400}
 .site-profile-form input[readonly]{background:#f4f6fa;color:#657188}
@@ -231,7 +212,6 @@
  .manual-modes [data-slot=button]{padding-inline:9px;gap:4px;min-width:0;height:auto;min-height:34px;font-size:12px;white-space:normal}
  .manual-modes [data-slot=button] svg{width:14px;height:14px}
  .identity-gates{padding:12px 15px}
- .heat-rules>div{font-size:13px;gap:10px}
 }
 
 .visibility-options{background:#f8fafd;border:1px solid var(--line);padding:16px;border-radius:.3rem;margin:10px 0}

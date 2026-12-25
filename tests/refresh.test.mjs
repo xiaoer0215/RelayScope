@@ -23,7 +23,7 @@ test("刷新只复用内容版本匹配的前端资源，公开目录每次复�
   const ops=(await app.inject("/ops")).body
   assert.doesNotMatch(ops,/rel="preload" as="fetch" crossorigin href="\/api\/v1\/session"/)
   assert.doesNotMatch(ops,/\/api\/v1\/(catalog|ops\/dashboard)/)
-  const urls=Array.from(html.matchAll(/["'](\/assets\/(?:client\.js|site\.css)\?v=[0-9a-f]+)["']/g),m=>m[1])
+  const urls=Array.from(html.matchAll(/["'](\/assets\/(?:client\.js|styles\/base\.css)\?v=[0-9a-f]+)["']/g),m=>m[1])
   assert.equal(urls.length,2)
   const locale=await app.inject("/locales/en.json")
   urls.push("/locales/en.json?v="+createHash("sha256").update(locale.rawPayload).digest("hex").slice(0,16))
@@ -45,7 +45,7 @@ test("刷新只复用内容版本匹配的前端资源，公开目录每次复�
   assert.equal(chunkResponse.statusCode,200)
   assert.match(chunkResponse.headers["cache-control"],/public, max-age=31536000, immutable/)
   const catalog=await read("/api/v1/catalog")
-  assert.equal(catalog.headers["cache-control"],"public, max-age=30, stale-while-revalidate=300")
+  assert.equal(catalog.headers["cache-control"],"public, max-age=15, stale-while-revalidate=30")
   const validate={"if-none-match":catalog.headers.etag}
   const same=await read("/api/v1/catalog",validate)
   assert.equal(same.statusCode,304)

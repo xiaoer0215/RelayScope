@@ -1,6 +1,6 @@
 import type {Contacts} from "./contact.ts"
 import {displayFactor,type Commerce,type ModelPrice} from "./commerce.ts"
-import type {ServiceRecord,ServiceSummary,GroupRecord} from "./contracts.ts"
+import type {ServiceRecord,ServiceSummary} from "./contracts.ts"
 import {tools} from "./tool-catalog.ts"
 // Model identifiers are shared by the catalog, monitoring and verification records.
 export const models:Model[] = [
@@ -215,15 +215,21 @@ type CatalogServiceRecord=ServiceRecord|ServiceSummary
 export function hydrateProvider(doc:CatalogServiceRecord,available:Model[]=models):Provider{
   const {groups:stored,active,revision,...profile}=doc
   const groups=stored.map(item=>{
-    const {modelIds,modelRefs,...g}=item as GroupRecord&{modelRefs?:number[]}
-    const ids=modelIds??modelRefs?.map(index=>available[index]?.id).filter((id):id is string=>!!id)??[]
-    const plan=g.planId&&stored.find(base=>base.id===g.planId)
-    const models=ids.map(id=>{
+    const plan=item.planId&&stored.find(base=>base.id===item.planId)
+    const name=plan?plan.name:item.name
+    if("modelRefs" in item){
+      const {modelRefs,...g}=item
+      const models=modelRefs.map(index=>available[index])
+      if(models.some(model=>!model))throw Error("未找到分组对应的型号")
+      return {...g,name,use:g.use??name,concurrency:null,rpm:null,models}
+    }
+    const {modelIds,...g}=item
+    const models=modelIds.map(id=>{
       const model=available.find(m=>m.id===id)
       if(!model)throw Error("未找到分组对应的型号")
       return model
     })
-    return {...g,name:plan?plan.name:g.name,models}
+    return {...g,name,models}
   })
   const listing=profile.listing&&("modelIds" in profile.listing?profile.listing:{...profile.listing,modelIds:profile.listing.modelRefs.map(index=>available[index]?.id).filter((id):id is string=>!!id)})
   const declared=groups.length?[]:listing?.modelIds??[]

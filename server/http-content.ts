@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto"
 import {promisify} from "node:util"
-import {brotliCompress,brotliCompressSync,constants,gzip,gzipSync} from "node:zlib"
+import {brotliCompress,constants,gzip} from "node:zlib"
 import type {FastifyReply,FastifyRequest} from "fastify"
 
 const compress=promisify(gzip)
@@ -17,19 +17,28 @@ const acceptsGzip=(req:FastifyRequest)=>accepts(req,"gzip")
 // Only public, reusable bytes belong in this closure. The catalog itself
 // still validates its revision on every request.
 export function content(data:Buffer,type:string){
-  const compressed=gzipSync(data,{level:5})
-  const brotli=brotliCompressSync(data,{params:{[constants.BROTLI_PARAM_QUALITY]:5}})
-  return (req:FastifyRequest,reply:FastifyReply)=>{
+  // Cache only requested encodings. Concurrent misses share one compression
+  // job off the main thread, including when a catalog revision changes.
+  let compressed:Promise<Buffer>|undefined, brotli:Promise<Buffer>|undefined
+  return async(req:FastifyRequest,reply:FastifyReply)=>{
     reply.type(type).header("Vary","Accept-Encoding")
-    if(accepts(req,"br"))return reply.header("Content-Encoding","br").send(brotli)
-    if(accepts(req,"gzip"))return reply.header("Content-Encoding","gzip").send(compressed)
+    if(accepts(req,"br")){
+      brotli??=compressBrotli(data,{params:{[constants.BROTLI_PARAM_QUALITY]:5}}).catch(error=>{brotli=undefined;throw error})
+      const body=await brotli
+      return reply.header("Content-Encoding","br").send(body)
+    }
+    if(acceptsGzip(req)){
+      compressed??=compress(data,{level:5}).catch(error=>{compressed=undefined;throw error})
+      const body=await compressed
+      return reply.header("Content-Encoding","gzip").send(body)
+    }
     return reply.send(data)
   }
 }
 
 export function versionedAsset(data:Buffer,type:string){
   const version=createHash("sha256").update(data).digest("hex").slice(0,16)
-  const respond=content(data,type+"; charset=utf-8")
+  const respond=content(data,type.startsWith("font/")?type:type+"; charset=utf-8")
   return (req:FastifyRequest,reply:FastifyReply)=>{
     // An older tab can ask a newly deployed server for a superseded version.
     // Never make the replacement bytes immutable under the old URL.

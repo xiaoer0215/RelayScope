@@ -36,6 +36,11 @@ jobs:
           set -euo pipefail
           previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # A stable release can appear after checkout completed. Fetch only
+          # its missing tag, without replacing any existing checkout ref.
+          if ! git show-ref --verify --quiet "refs/tags/$previous"; then
+            git fetch --no-tags origin "refs/tags/$previous:refs/tags/$previous"
+          fi
           published=$(git rev-parse --verify "refs/tags/$previous^{commit}")
           [[ "$(git show "$published:VERSION")" == "${previous#v}" ]]
           if git merge-base --is-ancestor "$GITHUB_SHA" "$published"; then
@@ -45,7 +50,9 @@ jobs:
           git merge-base --is-ancestor "$published" "$GITHUB_SHA"
           tag=$(node scripts/release-version.mjs --from "$previous")
           git add VERSION package.json src/version.ts README.md
-          git diff --cached --check
+          # v0.0.11 includes CRLF manifests. Keep their original line endings
+          # while still rejecting spaces and tabs at the end of changed lines.
+          git -c core.whitespace=cr-at-eol diff --cached --check
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"

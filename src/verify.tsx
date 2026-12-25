@@ -51,7 +51,7 @@ export function IdentityPanel({p}:{p:Provider}){
   return <section id="identity" tabIndex={-1} className="identity-block public-report-browser">
     <header className="station-heading">
       <div><h2>{tr("模型验真")}</h2><span>{tr("服务商授权探测")}</span></div>
-      {paused?
+      {paused===null?null:paused?
         <button type="button" className="cursor-not-allowed text-sm text-[var(--soft)]" disabled title={tr("官网连续异常，暂不可验真")}>{tr("暂停验真")}</button>:
         <Link className="read-link" to={"verify?service="+encodeURIComponent(p.id)}>{tr("发起验真")}<ArrowRight size={15}/></Link>}
     </header>

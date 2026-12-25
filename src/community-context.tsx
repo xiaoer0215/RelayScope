@@ -6,7 +6,7 @@ import {Button} from "./ui/button"
 import {createPortal} from "react-dom"
 import {ArrowUpRight,Star,Globe2,PauseCircle,Power,ShieldAlert,X} from "lucide-react"
 import {onWebChange,webAccessStatus} from "./health"
-import {get,messageFor,post,RequestError,sessionEvents,sessionInfo} from "./api"
+import {get,hasSiteMeasurements,messageFor,post,RequestError,sessionEvents,sessionInfo} from "./api"
 import {emptyEngagement,type AccountData,type DirectoryStats,type MessageSummary} from "./community"
 import {byId,formatCount,providers,type Provider} from "./data"
 import {currentRoute,useApp} from "./state"
@@ -215,7 +215,8 @@ export function StarsSummary({p,label=false}:{p:Provider,label?:boolean}){
 export function Official({p,children,primary=false,contact}:{p:Provider,children?:ReactNode,primary?:boolean,contact?:ContactKind}){
   const {visit}=useCommunity(),{notify}=useApp()
   const modal=useRef<HTMLDialogElement>(null)
-  const status=useSyncExternalStore(onWebChange,()=>contact?"open":webAccessStatus(p))
+  const status=useSyncExternalStore(onWebChange,()=>contact?"open":hasSiteMeasurements(p.id)?webAccessStatus(p):null)
+  if(status===null)return null
   if(status!=="open"){
     const stopped=status==="stopped"
     return <Popover>

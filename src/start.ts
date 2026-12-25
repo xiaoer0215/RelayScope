@@ -1,4 +1,5 @@
 import {initializeLanguage,language} from "./i18n"
+import {ensurePageStyles} from "./page-styles"
 import type {Language} from "./public-paths"
 
 declare const LOCALE_RETRY:Record<Language,string>
@@ -6,7 +7,10 @@ declare const LOCALE_RETRY:Record<Language,string>
 async function boot(){
   try{
     if(!await initializeLanguage())return
-    if(document.getElementById("root")?.hasAttribute("data-install"))await import("./install")
+    if(document.getElementById("root")?.hasAttribute("data-install")){
+      await ensurePageStyles("setup")
+      await import("./install")
+    }
     else await import("./main")
   }catch(error){
     console.error("Application startup failed",error instanceof Error?error.name:"Error")
