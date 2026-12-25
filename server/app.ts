@@ -28,7 +28,7 @@ import {registerReviewGovernance} from "./review-governance.ts"
 import {registerWallet} from "./wallet.ts"
 import {registerOffers} from "./offers.ts"
 import Fastify,{type FastifyInstance} from "fastify"
-import {readFileSync} from "node:fs"
+import {readFileSync,readdirSync} from "node:fs"
 import {randomBytes} from "node:crypto"
 import {content,versionedAsset} from "./http-content.ts"
 import {ZodError} from "zod"
@@ -46,11 +46,30 @@ import {startWorker} from "./probe/worker.ts"
 function frontend(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const preview=localPreview(app,env)
   publicWeb(app,db,env,preview)
+  const chunks=builtResource(()=>{
+    const resources=new Map<string,ReturnType<typeof content>>()
+    const directory=new URL("../dist/assets/chunks/",import.meta.url)
+    let files:string[]=[]
+    try{files=readdirSync(directory)}catch{/* A development build may not have split chunks yet. */}
+    for(const filename of files){
+      if(!/^[A-Za-z0-9_-]+\.js$/.test(filename))continue
+      resources.set(filename,content(readFileSync(new URL(filename,directory)),"application/javascript; charset=utf-8"))
+    }
+    return resources
+  },preview)
+  app.get("/assets/chunks/:filename",{config:rate(300)},(req,reply)=>{
+    const filename=(req.params as {filename?:string}).filename??""
+    const asset=chunks().get(filename)
+    if(!asset)return reply.code(404).type("text/plain; charset=utf-8").send("Not found")
+    return asset(req,reply.header("Cache-Control","public, max-age=31536000, immutable"))
+  })
   const iq=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/iq-worker.js",import.meta.url)),"application/javascript"),preview)
   app.get("/assets/iq-worker.js",{config:rate(90)},(req,reply)=>iq()(req,reply
     .header("Content-Security-Policy","default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")))
   const wasm=content(chanshuiBytes(),"application/wasm")
   app.get("/assets/chanshui.wasm",{config:rate(45)},(req,reply)=>wasm(req,reply.header("Cache-Control","public, max-age=86400")))
+  const font=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/public-sans.woff2",import.meta.url)),"font/woff2"),preview)
+  app.get("/assets/public-sans.woff2",{config:rate(300)},(req,reply)=>font()(req,reply))
   const worker=builtResource(()=>versionedAsset(readFileSync(new URL("../dist/assets/identity-worker.js",import.meta.url)),"application/javascript"),preview)
   app.get("/assets/identity-worker.js",{config:rate(90)},(req,reply)=>worker()(req,reply
     .header("Content-Security-Policy","default-src 'none'; script-src 'self'; connect-src 'self'")))
@@ -67,7 +86,7 @@ function catalogRoutes(app:FastifyInstance,db:Database){
   app.get("/api/v1/catalog",async(req,reply)=>{
     const {mode,revision}=await configuration(db)
     const key='"'+[version,mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
-    reply.header("ETag",key).header("Cache-Control","private, no-cache").header("Vary","Accept-Encoding")
+    reply.header("ETag",key).header("Cache-Control","public, max-age=30, stale-while-revalidate=300").header("Vary","Accept-Encoding")
     if(req.headers["if-none-match"]===key)return reply.code(304).send()
     if(cached?.key!==key){
       let building=pending.get(key)
@@ -84,7 +103,9 @@ function catalogRoutes(app:FastifyInstance,db:Database){
 export function security(app:FastifyInstance,env:NodeJS.ProcessEnv,scope:"site"|"installer"="site"){
   app.addHook("onRequest",async(req,reply)=>{
     // Setup has no device analytics. Leave its signed session as the only cookie.
-    if(scope==="site"&&req.routeOptions.url!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
+    const route=req.routeOptions.url??""
+    const reusable=route.startsWith("/assets/")||route.startsWith("/locales/")||route==="/api/v1/catalog"
+    if(scope==="site"&&!reusable&&route!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
     reply.header("X-Frame-Options","DENY").header("X-Content-Type-Options","nosniff")
       .header("Referrer-Policy","no-referrer").header("Cache-Control","no-store")
       .header("Permissions-Policy","camera=(), microphone=(), geolocation=()")

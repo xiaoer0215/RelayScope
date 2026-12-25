@@ -260,7 +260,6 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
       '<meta property="og:description" content="'+escape(description)+'">',
       '<meta property="og:locale" content="'+lang.replace("-","_")+'">'
     ]
-    if(key!=="supplier")head.push('<link rel="preload" as="fetch" crossorigin href="/api/v1/'+(key==="ops"?"session":"catalog")+'">')
     if(key==="supplier")head.push('<meta name="hidden-pages" content="'+escape(b.hiddenPages.join(" "))+'">')
     if(canIndex){
       head.push('<link rel="canonical" href="'+escape(canonical)+'">','<meta property="og:url" content="'+escape(canonical)+'">')

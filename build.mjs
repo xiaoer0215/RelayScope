@@ -1,5 +1,5 @@
-import {readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync} from "node:fs"
-import {dirname, join, resolve} from "node:path"
+import {readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync} from "node:fs"
+import {dirname, join, resolve, relative} from "node:path"
 import {createHash} from "node:crypto"
 import {fileURLToPath} from "node:url"
 import {build,transform} from "esbuild"
@@ -8,7 +8,10 @@ import {Scanner} from "@tailwindcss/oxide"
 
 const root=dirname(fileURLToPath(import.meta.url))
 process.chdir(root)
+const target=resolve(root,"dist")
 const read=path=>readFileSync(path,"utf-8")
+const fontPath="node_modules/@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2"
+const fontBytes=readFileSync(fontPath)
 const uri=(path,type)=>"data:"+type+";base64,"+readFileSync(path).toString("base64")
 const icons={}
 for(const file of [
@@ -36,17 +39,20 @@ const iqWorker=await build({entryPoints:["src/iq-worker.ts"],platform:"browser",
   write:false,format:"iife",minify:true,legalComments:"inline"})
 const iqJS=iqWorker.outputFiles[0].text
 const bundle=await build({
-  entryPoints:["src/start.ts"],platform:"browser",target:"es2022",bundle:true,write:false,format:"iife",
+  entryPoints:["src/start.ts"],platform:"browser",target:"es2022",bundle:true,write:false,format:"esm",splitting:true,
+  outdir:join(target,"assets"),entryNames:"client",chunkNames:"chunks/[name]-[hash]",
   jsx:"automatic",define:{ "process.env.NODE_ENV":'"production"',MODEL_ICONS:JSON.stringify(icons),IDENTITY_WORKER_VERSION:JSON.stringify(fingerprint(workerJS)),IQ_WORKER_VERSION:JSON.stringify(fingerprint(iqJS)),LOCALE_VERSIONS:JSON.stringify(localeVersions),LOCALE_RETRY:JSON.stringify(localeRetry) },
   metafile:true,minify:true,legalComments:"inline"
 })
-const js=bundle.outputFiles[0].text
+const entryFile=bundle.outputFiles.find(file=>file.path.endsWith("client.js"))
+if(!entryFile)throw Error("Missing client entry output")
+const js=entryFile.text
 const input=Object.keys(bundle.metafile.inputs).filter(p=>p.startsWith("src/")&&p.endsWith(".tsx"))
 const scanner=new Scanner({sources:[]})
 const candidates=scanner.scanFiles(input.map(path=>({content:read(path),extension:"tsx"})))
 const cssSource=["styles","pages","monitor","responsive","discovery","search","station","product","product-mobile","test-lab","ops","community","member","workbench","international","directory-ui","verification-ui","reference-library","manual-identity","commerce","report-layout","audit","behavior-report","profiles","governance","rulebook","sign-in","merchant-probe","install","workspace","personal-workspace","owner-workspace","catalog-workspace","admin-workspace","account-records","field-help","support","controls"].map(n=>read("src/"+n+".css")).join("\n")
 const compiler=await compile('@import "tailwindcss" source(none);\n'+cssSource,{base:root,onDependency(){}})
-const font=uri("node_modules/@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2","font/woff2")
+const font="/assets/public-sans.woff2?v="+fingerprint(fontBytes)
 const styles=compiler.build(candidates).replace("PUBLIC_SANS_FILE",font)
 const css=(await transform(styles,{loader:"css",minify:true,target:"es2022",legalComments:"inline"})).code
 const licenses=["shadcn","lobehub","tool-icons","chanshui","dubias","modeltrace"].map(n=>n+"\n"+read("licenses/"+n+".txt"))
@@ -72,7 +78,7 @@ const html=[
   '<meta name="theme-color" content="#ffffff"><!--metadata-->',
   '<link rel="icon" href="'+favicon+'">',
   '<link rel="stylesheet" href="/assets/site.css?v='+fingerprint(css)+'"></head><body><div id="root"><!--initial--></div>',
-  '<script src="/assets/client.js?v='+fingerprint(js)+'" defer></script>',
+  '<script type="module" src="/assets/client.js?v='+fingerprint(js)+'"></script>',
   '<!-- Third-party notices\n'+licenses.join("\n\n").replaceAll("-->","-- >")+'\n-->',
   '</body></html>'
 ].join("\n")
@@ -83,10 +89,15 @@ for(const code of Object.keys(languages)){
   if(missing.length||Object.keys(strings).length!==Object.keys(reference).length)
     throw Error("Incomplete locale "+code+" "+missing.slice(0,6).join(", "))
 }
-const target=resolve(root,"dist")
 mkdirSync(join(target,"assets"),{recursive:true})
 writeFileSync(join(target,"assets/site.css"),css)
-writeFileSync(join(target,"assets/client.js"),js)
+writeFileSync(join(target,"assets/public-sans.woff2"),fontBytes)
+rmSync(join(target,"assets/chunks"),{recursive:true,force:true})
+for(const file of bundle.outputFiles){
+  const destination=join(target,"assets",relative(join(target,"assets"),file.path))
+  mkdirSync(dirname(destination),{recursive:true})
+  writeFileSync(destination,file.contents)
+}
 writeFileSync(join(target,"assets/identity-worker.js"),workerJS)
 writeFileSync(join(target,"assets/iq-worker.js"),iqJS)
 const localeDir=join(target,"locales")

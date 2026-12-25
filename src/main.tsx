@@ -1,8 +1,6 @@
 import {createRoot} from "react-dom/client"
+import {lazy,Suspense} from "react"
 import { CircleAlert, CircleCheck, Plus, X } from "lucide-react"
-import {AccountPage,AccountMobileMenu,SignIn} from "./account"
-import {Submit} from "./submit"
-import {OfferList} from "./benefits"
 import {CommunityProvider,useCommunity} from "./community-context"
 import {Scope,useNavigation,useApp,Link} from "./state"
 import {bootCatalog,messageFor} from "./api"
@@ -11,25 +9,38 @@ import {tr} from "./i18n"
 import {pathParts} from "./public-paths"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
-import {Verification,VerificationReport} from "./verify"
-import {Leaderboard} from "./leaderboard"
-import {Operations} from "./ops/index"
-import {Supplier} from "./supplier"
 import {Brand} from "./visuals"
-import {ModelCatalog,ModelPage} from "./pages"
-import {Directory} from "./discovery"
-import {Reports,ProbeReport} from "./reports"
-import {Station} from "./station"
-import {Monitor} from "./monitor"
-import {Guide} from "./resources"
-import {Tools} from "./tools"
 import {Rulebook,Footer} from "./rulebook"
 import {Button} from "./ui/button"
-import {Announcements} from "./messages"
 import {AccountButton,MainNavigation,SiteNotices} from "./header-actions"
 import {NotFound} from "./not-found"
 import {ConfirmProvider} from "./ui/confirm"
 import {ValidationNotice} from "./ui/validation-notice"
+
+const AccountPage=lazy(()=>import("./account").then(module=>({default:module.AccountPage})))
+const AccountMobileMenu=lazy(()=>import("./account").then(module=>({default:module.AccountMobileMenu})))
+const SignIn=lazy(()=>import("./account").then(module=>({default:module.SignIn})))
+const Submit=lazy(()=>import("./submit").then(module=>({default:module.Submit})))
+const OfferList=lazy(()=>import("./benefits").then(module=>({default:module.OfferList})))
+const Verification=lazy(()=>import("./verify").then(module=>({default:module.Verification})))
+const VerificationReport=lazy(()=>import("./verify").then(module=>({default:module.VerificationReport})))
+const Leaderboard=lazy(()=>import("./leaderboard").then(module=>({default:module.Leaderboard})))
+const Operations=lazy(()=>import("./ops/index").then(module=>({default:module.Operations})))
+const Supplier=lazy(()=>import("./supplier").then(module=>({default:module.Supplier})))
+const ModelCatalog=lazy(()=>import("./pages").then(module=>({default:module.ModelCatalog})))
+const ModelPage=lazy(()=>import("./pages").then(module=>({default:module.ModelPage})))
+const Directory=lazy(()=>import("./discovery").then(module=>({default:module.Directory})))
+const Reports=lazy(()=>import("./reports").then(module=>({default:module.Reports})))
+const ProbeReport=lazy(()=>import("./reports").then(module=>({default:module.ProbeReport})))
+const Station=lazy(()=>import("./station").then(module=>({default:module.Station})))
+const Monitor=lazy(()=>import("./monitor").then(module=>({default:module.Monitor})))
+const Guide=lazy(()=>import("./resources").then(module=>({default:module.Guide})))
+const Tools=lazy(()=>import("./tools").then(module=>({default:module.Tools})))
+const Announcements=lazy(()=>import("./messages").then(module=>({default:module.Announcements})))
+
+function PageLoading(){
+  return <div className="boot" role="status"><Brand/><span>{tr("正在加载评测数据…")}</span></div>
+}
 
 function Header(){
   const {r}=useApp()
@@ -78,7 +89,7 @@ function App(){
   const nav=useNavigation()
   return <ConfirmProvider><ValidationNotice/><Scope.Provider value={nav}>
     <a className="skip" href="#main" onClick={e=>{e.preventDefault();document.getElementById("main")?.focus()}}>{tr("跳到内容")}</a>
-    <CommunityProvider><Header/>{!isPageHidden("announcements",settings.branding.hiddenPages)&&<SiteNotices/>}
+    <Suspense fallback={<PageLoading/>}><CommunityProvider><Header/>{!isPageHidden("announcements",settings.branding.hiddenPages)&&<SiteNotices/>}
     {nav.stale&&<div className="catalog-stale" role="status">{tr("暂时无法更新数据，正在显示上次结果。恢复连接后将自动重试。")}</div>}
     <main id="main" tabIndex={-1}><View/></main>
     <Footer/></CommunityProvider>
@@ -87,15 +98,15 @@ function App(){
       <span>{nav.notice.message}</span>
       <Button variant="ghost" size="icon-sm" aria-label={tr("关闭提示")} onClick={()=>nav.notify("")}><X size={14}/></Button>
     </div>}
-  </Scope.Provider></ConfirmProvider>
+  </Suspense></Scope.Provider></ConfirmProvider>
 }
 const root=createRoot(document.getElementById("root")!)
 let startup:AbortController|undefined
 function start(){
   startup?.abort()
   const path="/"+pathParts(location.pathname).path
-  if(path==="/ops"){root.render(<ConfirmProvider><ValidationNotice/><Operations/></ConfirmProvider>);return}
-  if(path==="/supplier"){root.render(<ConfirmProvider><ValidationNotice/><Supplier/></ConfirmProvider>);return}
+  if(path==="/ops"){root.render(<ConfirmProvider><ValidationNotice/><Suspense fallback={<PageLoading/>}><Operations/></Suspense></ConfirmProvider>);return}
+  if(path==="/supplier"){root.render(<ConfirmProvider><ValidationNotice/><Suspense fallback={<PageLoading/>}><Supplier/></Suspense></ConfirmProvider>);return}
   const controller=startup=new AbortController()
   let timedOut=false
   root.render(<div className="boot" role="status"><Brand/><span>{tr("正在加载评测数据…")}</span></div>)

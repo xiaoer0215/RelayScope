@@ -8,6 +8,7 @@ import {byId} from "../src/data.ts"
 import {initialConfig,installConfig} from "../src/config.ts"
 import {end,installMonitoring,totalsFor,overviewFor} from "../src/health.ts"
 import {slotMs} from "../src/sample-series.ts"
+import {readdirSync} from "node:fs"
 
 test("刷新只复用内容版本匹配的前端资源，公开目录每次复核版本和导航设置",async t=>{
   const {app,db}=await createApp({env:testEnv("live","refresh_public"),worker:false})
@@ -17,9 +18,10 @@ test("刷新只复用内容版本匹配的前端资源，公开目录每次复�
   assert.equal(page.headers["content-encoding"],"gzip")
   assert.match(page.headers["cache-control"],/no-store/)
   const html=gunzipSync(page.rawPayload).toString("utf8")
-  assert.match(html,/rel="preload" as="fetch" crossorigin href="\/api\/v1\/catalog"/)
+  assert.match(html,/<script type="module" src="\/assets\/client\.js\?v=[0-9a-f]+"><\/script>/)
+  assert.doesNotMatch(html,/rel="preload" as="fetch" crossorigin href="\/api\/v1\/catalog"/)
   const ops=(await app.inject("/ops")).body
-  assert.match(ops,/rel="preload" as="fetch" crossorigin href="\/api\/v1\/session"/)
+  assert.doesNotMatch(ops,/rel="preload" as="fetch" crossorigin href="\/api\/v1\/session"/)
   assert.doesNotMatch(ops,/\/api\/v1\/(catalog|ops\/dashboard)/)
   const urls=Array.from(html.matchAll(/["'](\/assets\/(?:client\.js|site\.css)\?v=[0-9a-f]+)["']/g),m=>m[1])
   assert.equal(urls.length,2)
@@ -29,6 +31,7 @@ test("刷新只复用内容版本匹配的前端资源，公开目录每次复�
     const compressed=await read(url)
     assert.equal(compressed.statusCode,200)
     assert.equal(compressed.headers["content-encoding"],"gzip")
+    assert.match(compressed.headers["cache-control"],/public, max-age=31536000, immutable/)
     assert.match(compressed.headers["cache-control"],/immutable/)
     assert.match(compressed.headers.vary,/Accept-Encoding/)
     const stale=await read(url.split("?")[0]+"?v=obsolete",{"accept-encoding":"gzip;q=0, identity"})
@@ -36,8 +39,13 @@ test("刷新只复用内容版本匹配的前端资源，公开目录每次复�
     assert.equal(stale.headers["content-encoding"],undefined)
     assert.deepEqual(gunzipSync(compressed.rawPayload),stale.rawPayload)
   }
+  const chunk=readdirSync("dist/assets/chunks").find(name=>name.endsWith(".js"))
+  assert.ok(chunk)
+  const chunkResponse=await read("/assets/chunks/"+chunk)
+  assert.equal(chunkResponse.statusCode,200)
+  assert.match(chunkResponse.headers["cache-control"],/public, max-age=31536000, immutable/)
   const catalog=await read("/api/v1/catalog")
-  assert.match(catalog.headers["cache-control"],/private, no-cache/)
+  assert.equal(catalog.headers["cache-control"],"public, max-age=30, stale-while-revalidate=300")
   const validate={"if-none-match":catalog.headers.etag}
   const same=await read("/api/v1/catalog",validate)
   assert.equal(same.statusCode,304)

@@ -2,11 +2,11 @@ import i18next from "i18next"
 import {initReactI18next} from "react-i18next"
 import {defaultLanguage,isLanguage,pathParts,publicPath,type Language} from "./public-paths.ts"
 import {defaultBranding,settings} from "./config.ts"
-import zh from "./locales/zh-CN.json" with {type:"json"}
 
 declare const LOCALE_VERSIONS:Record<Language,string>
 export const language=typeof location==="undefined"?defaultLanguage:pathParts(location.pathname).lang
-const keys=new Map(Object.entries(zh).map(([key,source])=>[source as string,key]))
+let defaultDictionary:Record<string,string>={}
+let keys=new Map<string,string>()
 const storageKey="relayscope.locale"
 export function languageHref(lang:Language){
   return publicPath(pathParts(location.pathname).path,lang)+location.search+location.hash
@@ -21,16 +21,18 @@ export async function initializeLanguage(){
     location.replace(languageHref(preferred))
     return false
   }
-  let dictionary:Record<string,string>=zh
-  if(language!==defaultLanguage){
-    const version=typeof LOCALE_VERSIONS==="undefined"?"":"?v="+LOCALE_VERSIONS[language]
-    const result=await fetch("/locales/"+language+".json"+version,{signal:AbortSignal.timeout(10000)})
+  const loadDictionary=async(code:Language)=>{
+    const version=typeof LOCALE_VERSIONS==="undefined"?"":"?v="+LOCALE_VERSIONS[code]
+    const result=await fetch("/locales/"+code+".json"+version,{signal:AbortSignal.timeout(10000)})
     if(!result.ok)throw new Error("Locale "+result.status)
-    dictionary=await result.json()
+    return await result.json() as Record<string,string>
   }
+  defaultDictionary=await loadDictionary(defaultLanguage)
+  keys=new Map(Object.entries(defaultDictionary).map(([key,source])=>[source,key]))
+  const dictionary=language===defaultLanguage?defaultDictionary:await loadDictionary(language)
   await i18next.use(initReactI18next).init({
     lng:language,load:"currentOnly",fallbackLng:defaultLanguage,
-    resources:{[defaultLanguage]:{translation:zh},[language]:{translation:dictionary}},
+    resources:{[defaultLanguage]:{translation:defaultDictionary},[language]:{translation:dictionary}},
     nsSeparator:false,keySeparator:false,interpolation:{escapeValue:false},
     returnNull:false,returnEmptyString:false,initAsync:false
   })
