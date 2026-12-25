@@ -1,6 +1,6 @@
 import type {Contacts} from "./contact.ts"
 import {displayFactor,type Commerce,type ModelPrice} from "./commerce.ts"
-import type {ServiceRecord} from "./contracts.ts"
+import type {ServiceRecord,ServiceSummary,GroupRecord} from "./contracts.ts"
 import {tools} from "./tool-catalog.ts"
 // Model identifiers are shared by the catalog, monitoring and verification records.
 export const models:Model[] = [
@@ -211,23 +211,32 @@ export function serializeProvider(p:Provider):ServiceRecord{
   return {...profile,active:true,revision:1,groups:groups.map(({models,...g})=>({...g,modelIds:models.map(m=>m.id)}))}
 }
 
-export function hydrateProvider(doc:ServiceRecord,available:Model[]=models):Provider{
+type CatalogServiceRecord=ServiceRecord|ServiceSummary
+export function hydrateProvider(doc:CatalogServiceRecord,available:Model[]=models):Provider{
   const {groups:stored,active,revision,...profile}=doc
-  const groups=stored.map(({modelIds,...g})=>{
+  const groups=stored.map(item=>{
+    const {modelIds,modelRefs,...g}=item as GroupRecord&{modelRefs?:number[]}
+    const ids=modelIds??modelRefs?.map(index=>available[index]?.id).filter((id):id is string=>!!id)??[]
     const plan=g.planId&&stored.find(base=>base.id===g.planId)
-    const models=modelIds.map(id=>{
+    const models=ids.map(id=>{
       const model=available.find(m=>m.id===id)
       if(!model)throw Error("未找到分组对应的型号")
       return model
     })
     return {...g,name:plan?plan.name:g.name,models}
   })
-  const declared=groups.length?[]:profile.listing?.modelIds??[]
+  const listing=profile.listing&&("modelIds" in profile.listing?profile.listing:{...profile.listing,modelIds:profile.listing.modelRefs.map(index=>available[index]?.id).filter((id):id is string=>!!id)})
+  const declared=groups.length?[]:listing?.modelIds??[]
   const supported=[...groups.flatMap(g=>g.models),...available.filter(m=>declared.includes(m.id))]
-  return {...profile,profileRevision:revision,groups,models:[...new Set(supported)],protocols:[...new Set(groups.map(g=>g.protocol))]}
+  return {
+    ...profile,
+    intro:"intro" in profile?profile.intro:"",
+    notice:"notice" in profile?profile.notice:"",
+    listing,profileRevision:revision,groups,models:[...new Set(supported)],protocols:[...new Set(groups.map(g=>g.protocol))]
+  }
 }
 
-export function installCatalog(entries:ServiceRecord[],catalog:Model[],summary=false){
+export function installCatalog(entries:(ServiceRecord|ServiceSummary)[],catalog:Model[],summary=false){
   models.splice(0,models.length,...catalog)
   families.splice(0,families.length,...new Map(models.map(m=>[m.brand,m])).values())
   modelTerms.clear()

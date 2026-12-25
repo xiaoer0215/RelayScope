@@ -3,7 +3,7 @@ import {installConfig,mode} from "./config"
 import {installCatalog,installCatalogService,isCatalogSummary} from "./data"
 import {installMonitoring,snapshot} from "./health"
 import {loadBriefs} from "./verification"
-import type {PublicIndex,ServiceRecord,SessionStatus} from "./contracts"
+import type {PublicIndex,PublicMeasurements,ServiceRecord,SessionStatus} from "./contracts"
 import {protectedActions,type AuthOptions} from "./sign-in-policy"
 
 let sessionPromise:Promise<SessionStatus>|undefined
@@ -102,6 +102,7 @@ export async function post<T>(path:string,payload:unknown,signal?:AbortSignal,on
 }
 let catalogTag=""
 let summaryTag=""
+let measurementsComplete=false
 export type CatalogMode="full"|"summary"
 export async function bootCatalog(signal?:AbortSignal,kind:CatalogMode="full"){
   const tag=kind==="summary"?summaryTag:catalogTag
@@ -119,8 +120,17 @@ export async function bootCatalog(signal?:AbortSignal,kind:CatalogMode="full"){
   installConfig(catalog.settings,catalog.mode)
   installMonitoring(catalog.end,catalog.measurements,catalog.currentWeb)
   loadBriefs(catalog.checks)
+  measurementsComplete=kind==="full"
   if(kind==="summary")summaryTag=response.headers.get("etag")??""
   else catalogTag=response.headers.get("etag")??""
+  return true
+}
+export async function loadCatalogMeasurements(signal?:AbortSignal){
+  if(measurementsComplete)return false
+  const catalog=await get<PublicMeasurements>("catalog/measurements",signal)
+  signal?.throwIfAborted()
+  installMonitoring(catalog.end,catalog.measurements,catalog.currentWeb)
+  measurementsComplete=true
   return true
 }
 const serviceDetails=new Map<string,Promise<ReturnType<typeof installCatalogService>>>()

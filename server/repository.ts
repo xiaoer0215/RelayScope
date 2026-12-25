@@ -8,7 +8,7 @@ import {randomUUID} from "node:crypto"
 import {providers,models,serializeProvider,type Model} from "../src/data.ts"
 import {initialConfig,type PlatformConfig} from "../src/config.ts"
 import {normalizeHiddenPages} from "../src/page-visibility.ts"
-import type {ServiceRecord,GroupRecord,Submission,ActivityRecord,PublicIndex,PublicSummaryIndex} from "../src/contracts.ts"
+import type {ServiceRecord,GroupRecord,Submission,ActivityRecord,PublicIndex,PublicSummaryIndex,ServiceSummary,PublicMeasurements} from "../src/contracts.ts"
 import {type CheckBrief,type Evidence,type Scenario} from "../src/verification.ts"
 import {defaultSuite,attachSuite} from "./suites.ts"
 import {makeEvidence} from "./fixtures.ts"
@@ -247,17 +247,31 @@ export async function publicSnapshot(tx:Executor):Promise<PublicIndex>{
 }
 
 /**
- * Build the same public snapshot while leaving long provider profile fields
- * for the detail endpoint. The directory still receives groups, commerce,
- * listing and ranking fields required for filtering and sorting.
+ * Build the public directory snapshot with compact model references. The full
+ * service endpoint remains unchanged for detail pages and older clients.
  */
 export async function publicSummarySnapshot(tx:Executor):Promise<PublicSummaryIndex>{
   const snapshot=await publicSnapshot(tx)
+  const modelIndex=new Map(snapshot.models.map((model,index)=>[model.id,index]))
+  const refs=(ids:string[])=>ids.map(id=>modelIndex.get(id)).filter((index):index is number=>index!==undefined)
   const services=snapshot.services.map(service=>{
-    const {intro,notice,contacts,announcements,...summary}=service
-    return summary
+    const {intro,notice,contacts,announcements,groups,listing,...summary}=service
+    const compactGroups=groups.map(({modelIds,...group})=>({...group,modelRefs:refs(modelIds)}))
+    const compactListing=listing?(()=>{
+      const {modelIds,...details}=listing
+      return {...details,modelRefs:refs(modelIds)}
+    })():undefined
+    return {...summary,groups:compactGroups,...(compactListing?{listing:compactListing}:{})} satisfies ServiceSummary
   })
-  return {...snapshot,services}
+  // Historical runs and probe schedules are loaded by the measurements
+  // endpoint when a detail page needs them. The directory summary carries no
+  // measurement payload at all.
+  return {...snapshot,services,measurements:[]}
+}
+
+export async function publicMeasurementsSnapshot(tx:Executor):Promise<PublicMeasurements>{
+  const snapshot=await publicSnapshot(tx)
+  return {end:snapshot.end,measurements:snapshot.measurements,currentWeb:snapshot.currentWeb}
 }
 
 export async function publicServiceDetail(tx:Executor,id:string):Promise<ServiceRecord|undefined>{

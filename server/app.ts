@@ -36,7 +36,7 @@ import {installAuth,checkOrigin,rate} from "./auth.ts"
 import {AppError} from "./validation.ts"
 import {openDatabase,type Database} from "./database.ts"
 import {migrate} from "./schema.ts"
-import {configuration,initialize,publicSnapshot,publicServiceDetail,publicSummarySnapshot,slotOf} from "./repository.ts"
+import {configuration,initialize,publicSnapshot,publicMeasurementsSnapshot,publicServiceDetail,publicSummarySnapshot,slotOf} from "./repository.ts"
 import {registerManagement} from "./management.ts"
 import {registerUpdates} from "./updates.ts"
 import {registerProbeRoutes} from "./probe/service.ts"
@@ -85,6 +85,8 @@ function catalogRoutes(app:FastifyInstance,db:Database){
   const pending=new Map<string,Promise<NonNullable<typeof cached>>>()
   let summaryCached:{key:string,respond:ReturnType<typeof content>}|undefined
   const summaryPending=new Map<string,Promise<NonNullable<typeof summaryCached>>>()
+  let measurementsCached:{key:string,respond:ReturnType<typeof content>}|undefined
+  const measurementsPending=new Map<string,Promise<NonNullable<typeof measurementsCached>>>()
   app.get("/api/v1/catalog",async(req,reply)=>{
     const {mode,revision}=await configuration(db)
     const key='"'+[version,mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
@@ -120,6 +122,25 @@ function catalogRoutes(app:FastifyInstance,db:Database){
     reply.header("ETag",summaryCached.key)
     return summaryCached.respond(req,reply)
   })
+  app.get("/api/v1/catalog/measurements",async(req,reply)=>{
+    const {mode,revision}=await configuration(db)
+    const key='"'+[version+"-measurements",mode,revision,mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
+    reply.header("ETag",key).header("Cache-Control","public, max-age=30, stale-while-revalidate=300").header("Vary","Accept-Encoding")
+    if(req.headers["if-none-match"]===key)return reply.code(304).send()
+    if(measurementsCached?.key!==key){
+      let building=measurementsPending.get(key)
+      if(!building){
+        building=db.transaction(publicMeasurementsSnapshot).then(snapshot=>({
+          key:'"'+[version+"-measurements",mode,revision,mode==="demo"?0:snapshot.end-28800000].join("-")+'"',
+          respond:content(Buffer.from(JSON.stringify(snapshot)),"application/json; charset=utf-8")
+        })).finally(()=>measurementsPending.delete(key))
+        measurementsPending.set(key,building)
+      }
+      measurementsCached=await building
+    }
+    reply.header("ETag",measurementsCached.key)
+    return measurementsCached.respond(req,reply)
+  })
   const detailCache=new Map<string,{key:string,respond:ReturnType<typeof content>}>()
   app.get("/api/v1/catalog/services/:id",async(req,reply)=>{
     const id=(req.params as {id?:string}).id??""
@@ -142,7 +163,7 @@ export function security(app:FastifyInstance,env:NodeJS.ProcessEnv,scope:"site"|
   app.addHook("onRequest",async(req,reply)=>{
     // Setup has no device analytics. Leave its signed session as the only cookie.
     const route=req.routeOptions.url??""
-    const reusable=route.startsWith("/assets/")||route.startsWith("/locales/")||route==="/api/v1/catalog"||route==="/api/v1/catalog/summary"||route==="/api/v1/catalog/services/:id"
+    const reusable=route.startsWith("/assets/")||route.startsWith("/locales/")||route==="/api/v1/catalog"||route==="/api/v1/catalog/summary"||route==="/api/v1/catalog/measurements"||route==="/api/v1/catalog/services/:id"
     if(scope==="site"&&!reusable&&route!==badgePath&&!/^[0-9a-f]{48}$/.test(req.cookies?.rs_device??"")&&typeof reply.setCookie==="function")reply.setCookie("rs_device",randomBytes(24).toString("hex"),{httpOnly:true,sameSite:"strict",secure:env.PUBLIC_ORIGIN?.startsWith("https://")??false,path:"/",maxAge:365*86400})
     reply.header("X-Frame-Options","DENY").header("X-Content-Type-Options","nosniff")
       .header("Referrer-Policy","no-referrer").header("Cache-Control","no-store")

@@ -16,7 +16,7 @@ import {useWebsitePaused} from "./web-status"
 import {RelatedProviders} from "./related"
 import {OfferList,StationOfferLink} from "./benefits"
 import {DishonestMark,Heat,Official,StarsSummary,ProviderBadge} from "./community-context"
-import {loadCatalogService,stampLabel} from "./api"
+import {loadCatalogMeasurements,loadCatalogService,stampLabel} from "./api"
 import {isCatalogSummary} from "./data"
 import {mode,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
@@ -245,7 +245,7 @@ export function Station({p}:{p:Provider}){
     if(!isCatalogSummary(p.id)){setLoaded(p);return}
     const controller=new AbortController()
     setLoaded(undefined)
-    loadCatalogService(p.id,controller.signal).then(value=>{
+    Promise.all([loadCatalogService(p.id,controller.signal),loadCatalogMeasurements(controller.signal)]).then(([value])=>{
       if(value) setLoaded(value)
     }).catch(()=>{/* Keep the compact record usable when detail is unavailable. */})
     return ()=>controller.abort()

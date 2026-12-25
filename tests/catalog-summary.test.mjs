@@ -11,6 +11,13 @@ test("catalog summary omits long provider profile fields and detail endpoint res
   assert.ok(index.services.length>0)
   const site=index.services[0]
   for(const field of ["intro","notice","contacts","announcements"])assert.equal(Object.hasOwn(site,field),false,field)
+  assert.ok(site.groups.length>0)
+  for(const group of site.groups){
+    assert.equal(Object.hasOwn(group,"modelIds"),false)
+    assert.ok(Array.isArray(group.modelRefs))
+    assert.ok(group.modelRefs.every(index=>Number.isInteger(index)&&index>=0))
+  }
+  assert.deepEqual(index.measurements,[])
   const unchanged=await app.inject({url:"/api/v1/catalog/summary",headers:{"if-none-match":summary.headers.etag}})
   assert.equal(unchanged.statusCode,304)
 
@@ -20,9 +27,16 @@ test("catalog summary omits long provider profile fields and detail endpoint res
   assert.equal(full.id,site.id)
   assert.equal(typeof full.intro,"string")
   assert.equal(typeof full.notice,"string")
+  assert.ok(full.groups[0].modelIds?.length)
   assert.equal(detail.headers["cache-control"],"public, max-age=60, stale-while-revalidate=300")
   const detailUnchanged=await app.inject({url:"/api/v1/catalog/services/"+encodeURIComponent(site.id),headers:{"if-none-match":detail.headers.etag}})
   assert.equal(detailUnchanged.statusCode,304)
+
+  const measurements=await app.inject("/api/v1/catalog/measurements")
+  assert.equal(measurements.statusCode,200)
+  assert.ok(Array.isArray(measurements.json().measurements))
+  const measurementsUnchanged=await app.inject({url:"/api/v1/catalog/measurements",headers:{"if-none-match":measurements.headers.etag}})
+  assert.equal(measurementsUnchanged.statusCode,304)
 })
 
 test("catalog detail rejects unknown or malformed service ids",async t=>{

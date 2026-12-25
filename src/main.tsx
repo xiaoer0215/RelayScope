@@ -3,7 +3,7 @@ import {lazy,Suspense} from "react"
 import { CircleAlert, CircleCheck, Plus, X } from "lucide-react"
 import {CommunityProvider,useCommunity} from "./community-context"
 import {Scope,useNavigation,useApp,Link} from "./state"
-import {bootCatalog,messageFor} from "./api"
+import {bootCatalog,loadCatalogMeasurements,messageFor} from "./api"
 import {LanguageMenu} from "./language-menu"
 import {tr} from "./i18n"
 import {pathParts} from "./public-paths"
@@ -116,7 +116,10 @@ function start(){
   root.render(<div className="boot" role="status"><Brand/><span>{tr("正在加载评测数据…")}</span></div>)
   const timer=window.setTimeout(()=>{timedOut=true;controller.abort()},15000)
   bootCatalog(controller.signal,catalogMode).then(()=>{
-    if(startup===controller)root.render(<App/>)
+    if(startup===controller){
+      root.render(<App/>)
+      if(catalogMode==="summary")loadCatalogMeasurements().catch(()=>{/* The compact directory remains usable without history. */})
+    }
   }).catch(e=>{
     if(startup!==controller)return
     const message=timedOut?tr("评测目录加载超时。请检查服务进程和数据库状态后重试。"):messageFor(e)

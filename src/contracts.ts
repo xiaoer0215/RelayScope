@@ -10,16 +10,21 @@ export type SuggestedGroup=Pick<GroupRecord,"name"|"protocol"|"ratio"|"modelIds"
 export type ServiceRecord=Omit<Provider,"models"|"groups"|"protocols">&{
   groups:GroupRecord[],active:boolean,revision:number
 }
+// The directory summary uses model indexes into the catalog-level `models`
+// array. Keeping the references numeric avoids repeating long model IDs for
+// every provider while leaving the full service endpoint unchanged.
+export type SummaryGroupRecord=Omit<GroupRecord,"modelIds">&{modelRefs:number[]}
+export type SummaryListingDetails=Omit<NonNullable<Provider["listing"]>,"modelIds">&{modelRefs:number[]}
+export type ServiceSummary=Omit<ServiceRecord,"intro"|"notice"|"contacts"|"announcements"|"groups"|"listing">&{
+  groups:SummaryGroupRecord[],listing?:SummaryListingDetails
+}
 export type WebReading=Sample&{checkedAt?:number}
 export type Measurement={line:string,service:string,group:string,model:string,sample:Sample,spans?:number[],schedule?:number[]}
 export type PublicIndex={
   revision:number,mode:"live"|"demo",settings:PlatformConfig,services:ServiceRecord[],models:Model[],end:number,
   measurements:Measurement[],checks:CheckBrief[],currentWeb?:Record<string,WebReading>
 }
-// Directory pages do not need long introductions, contact details, or notices.
-// Keep the routing and ranking fields so the existing client can render filters
-// and health rows without downloading the full provider profile.
-export type ServiceSummary=Omit<ServiceRecord,"intro"|"notice"|"contacts"|"announcements">
+export type PublicMeasurements=Pick<PublicIndex,"end"|"measurements"|"currentWeb">
 export type PublicSummaryIndex=Omit<PublicIndex,"services">&{services:ServiceSummary[]}
 export type Submission={
   suggestedGroups?:SuggestedGroup[],

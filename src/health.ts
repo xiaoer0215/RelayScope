@@ -182,6 +182,7 @@ export function installMonitoring(time:number,list:Measurement[],current:Record<
     lastSamples.set(key,reading)
     if(!schedules.has(key))schedules.set(key,[])
   }
+  for(const listener of subscribers)listener()
 }
 function records(p:Provider,g:Group|undefined,target:Target,period:Period,model:Model|undefined):Sample[]{
   const plan=mode==="demo"&&p.simulated?samplePlan(p,g,target,model):null
