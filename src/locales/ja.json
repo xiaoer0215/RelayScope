@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "「{{plan}}」で {{model}} を今すぐチェックします。サイトのクレジットを消費する場合があります。次回の定期チェックの時刻は変わりません。",
   "The earlier record has no failure details. Run the probe again.": "以前の記録には失敗の原因が残っていません。もう一度チェックしてください。",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "初回のみ Ubuntu サーバーに更新サービスをインストールしてください。以降はここから安定版をインストールできます。",
-  "Check update service": "更新サービスを確認"
+  "Check update service": "更新サービスを確認",
+  "API and model discovery test": "API とモデル一覧の取得テスト",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "他のサイトの公開 API の HTTPS アドレスを入力すると、対応するプロトコルでモデル一覧の取得を試みます。API キーは保存されません。",
+  "API address": "API アドレス",
+  "Protocol": "プロトコル",
+  "API Key (optional)": "API キー（任意）",
+  "Fill this when authentication is required": "認証が必要な場合に入力",
+  "Read API and models": "API を確認してモデルを取得",
+  "Catalog protocol": "一覧取得プロトコル",
+  "Read {{count}} models": "取得したモデル {{count}} 件",
+  "{{count}} already in catalog": "登録済み {{count}} 件",
+  "{{count}} not in catalog": "未登録 {{count}} 件",
+  "The API responded, but no recognizable models were returned.": "API から応答がありましたが、識別可能なモデルは返されませんでした。",
+  "Please enter an HTTPS API address to read.": "取得先の API の HTTPS アドレスを入力してください。",
+  "Only show models listed on the website": "公式サイトに掲載されているモデルのみ表示"
 }

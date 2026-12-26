@@ -107,7 +107,7 @@ function GroupModels({data,actions}:{data:Detection,actions:ModelSupplement}){
 
 export function DetectedProfile({data,catalog=models,supplement}:{data:Detection,catalog?:Model[],supplement?:ModelSupplement}){
   const hasGroups=!!(data.groups.length||data.accountRead?.groups||data.accountRead?.unlinked?.length)
-  const showEmpty=!hasGroups&&!data.unmatched.length&&data.platform!=="未识别"
+  const showEmpty=!hasGroups&&!data.unmatched.length
   const missingModels=data.accountRead?.unlinked?.filter(g=>!g.models.length).length??0
   const sources=data.accountRead?.sources
   const modelSource=data.accountRead?.modelSource
@@ -116,9 +116,9 @@ export function DetectedProfile({data,catalog=models,supplement}:{data:Detection
   const detectedGroups=data.groups.filter(group=>!/^待核对$|^未命名分组$/.test(group.name.trim()))
   return <section className="detected-profile">
     <header>{data.logoId?<img width="32" height="32" src={"/api/v1/logo/"+data.logoId} alt={tr("识别到的站标")}/>:<Globe2 size={25}/>}
-      <div><b>{data.name}</b><p>{data.domain}</p></div><span>{tr(data.platform)}</span></header>
-    {!!data.summary&&<p className="detected-profile-summary">{data.summary}</p>}
-    {data.platform==="未识别"&&<p>{tr("未识别到系统，可能为自研平台，请手动填写信息。")}</p>}
+      <div><bdi className="font-semibold">{data.name}</bdi><p dir="ltr">{data.domain}</p></div>
+      <span>{tr(data.platform==="未识别"?"未识别平台":data.platform)}</span></header>
+    {!!data.summary&&<p className="wrap-anywhere" dir="auto">{data.summary}</p>}
     {!!data.paymentMethods?.length&&<p>{tr("支付方式")} · {data.paymentMethods.map(paymentLabel).join(" / ")}</p>}
     {data.rechargeRatio!==undefined&&<p>{tr("充值比例")} <bdi dir="ltr">1 : {data.rechargeRatio}</bdi> · {tr("官网公开配置")}</p>}
     {data.accountRead&&<p className="account-detect-result"><ShieldCheck size={15}/>{tr("账号分组")} · {tr("共 {{count}} 个分组，{{rates}} 个有倍率。",{count:data.accountRead.groups,rates:data.accountRead.rates})}</p>}
@@ -175,13 +175,13 @@ function SupplementGroups({data,groups,update,index,select,busy}:SupplementProps
     </div>
     <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,.7fr)]">
       <label>{tr("分组名称")}<Input value={group.name} readOnly={!!source} maxLength={32} onChange={e=>change({name:e.target.value})}/></label>
-      <label>{tr("接口协议")}<NativeSelect className="[&_select]:h-[37px]" value={group.protocol} disabled={!!source?.protocol} onChange={e=>change({protocol:e.target.value as Protocol})}>
+      <label>{tr("接口协议")}<NativeSelect value={group.protocol} disabled={!!source?.protocol} onChange={e=>change({protocol:e.target.value as Protocol})}>
         <option value="" disabled>{tr("请选择接口协议")}</option>
         {Object.entries(protocols).map(([id,p])=><option key={id} value={id}>{tr(p.title)}</option>)}
       </NativeSelect></label>
       <label>{tr("分组倍率")}<Input type="number" min={0} max={999} step="any" readOnly={source?.ratio!=null} placeholder={tr("未公布")} value={group.ratio??""} onChange={e=>change({ratio:e.target.value===""?null:Number(e.target.value)})}/></label>
     </div>
-    <GroupModelFields key={group.id} catalog={models} value={group} change={change}/>
+    <GroupModelFields key={group.id} catalog={models} value={group} change={change} publicModelIds={data.publicModelIds}/>
     {groups.length>1&&<p>{tr("只需勾选已确认支持的型号，其余已读取的分组将交由平台核对。")}</p>}
   </fieldset>
 }

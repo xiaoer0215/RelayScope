@@ -1,5 +1,6 @@
 import {useCallback,useLayoutEffect,useRef,useState} from "react"
-import {accountChanges,messageFor,post,RequestError} from "./api"
+import {accountChanges,post,RequestError} from "./api"
+import {modelListError} from "./model-list-error"
 import {baseAddress,inferProtocol} from "./endpoint"
 import {selectTokenModel} from "./verification-plan"
 import {tr} from "./i18n"
@@ -106,16 +107,9 @@ export function useTokenModels(initialAlias:string,address:string,protocol:Proto
         }
       }catch(error){
         if(controller.signal.aborted)return
-        let notice=messageFor(error)
+        const notice=modelListError(error)
         if(error instanceof RequestError&&error.upstreamStatus!==undefined){
-          const status=error.upstreamStatus
-          showFailure({status})
-          if(status===401)notice=tr("认证失败，请检查 API Key 是否正确或已过期。")
-          else if(status===403)notice=tr("上游拒绝访问，请核对令牌权限和 IP 限制。")
-          else if(status===404||status===405)notice=tr("请核对 API 地址，并确认上游支持读取模型列表。")
-          else if(status===429)notice=tr("请求被限流，请稍后重试。")
-          else if(status&&status>=500)notice=tr("上游服务暂时不可用，请稍后重试。")
-          else if(status&&status>=300)notice=tr("无法获取型号，请检查接口地址和令牌是否填写正确。")
+          showFailure({status:error.upstreamStatus})
         }
         setList({...empty,status:"manual",alias:preferred,notice})
       }finally{

@@ -29,6 +29,7 @@ export type SiteNotice={text:string,publishedAt?:number}
 export type DeclaredModels={name:string,aliases:string[]}
 export type ModelReadStatus="available"|"disabled"|"denied"|"unavailable"|"empty"|"oversized"
 export type Detection={
+  publicModelIds?:string[],
   name:string,domain:string,summary:string,platform:"New API"|"Sub2API"|"未识别",access:string,logoId?:string,
   rechargeRatio?:number,paymentMethods?:import("./commerce.ts").Commerce["methods"],checkedAt?:number,
   groups:GroupRecord[],unmatched:string[],info:string[],announcements?:string[],announcementTimes?:(number|null)[],

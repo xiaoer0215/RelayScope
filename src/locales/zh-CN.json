@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "立即按「{{plan}}」探测 {{model}}，可能消耗站点额度。下次定时探测时间不变。",
   "The earlier record has no failure details. Run the probe again.": "旧记录未保存失败原因，请重新探测。",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "首次使用时，请在 Ubuntu 服务器上安装更新服务。以后可直接在此安装正式版。",
-  "Check update service": "检查更新服务"
+  "Check update service": "检查更新服务",
+  "API and model discovery test": "接口与模型读取测试",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "输入其他站点的公开 HTTPS API 地址，按通用协议尝试读取接口和模型列表。不会保存 API Key。",
+  "API address": "API 地址",
+  "Protocol": "协议",
+  "API Key (optional)": "API Key（可选）",
+  "Fill this when authentication is required": "需要鉴权时填写",
+  "Read API and models": "读取接口和模型",
+  "Catalog protocol": "目录协议",
+  "Read {{count}} models": "共读取到 {{count}} 个模型",
+  "{{count}} already in catalog": "已收录 {{count}} 个",
+  "{{count}} not in catalog": "未收录 {{count}} 个",
+  "The API responded, but no recognizable models were returned.": "接口已响应，但没有返回可识别的模型。",
+  "Please enter an HTTPS API address to read.": "请填写要读取的 HTTPS API 地址。",
+  "Only show models listed on the website": "仅显示官网列出的型号"
 }

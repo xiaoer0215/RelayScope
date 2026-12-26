@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "هل تريد تشغيل «{{plan}}» على {{model}} الآن؟ قد يُستهلك جزء من رصيد الموقع. سيبقى موعد الفحص الدوري التالي كما هو.",
   "The earlier record has no failure details. Run the probe again.": "لم يحفظ السجل القديم سبب الإخفاق. أعد الفحص.",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "ثبّت خدمة التحديث مرة واحدة على خادم Ubuntu. بعد ذلك يمكنك تثبيت الإصدارات المستقرة من هنا.",
-  "Check update service": "فحص خدمة التحديث"
+  "Check update service": "فحص خدمة التحديث",
+  "API and model discovery test": "اختبار قراءة واجهة API والنماذج",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "أدخل عنوان HTTPS العام لواجهة API لموقع آخر لجلب قائمة نماذجه باستخدام البروتوكولات المدعومة. لن يُحفظ مفتاح API.",
+  "API address": "عنوان واجهة API",
+  "Protocol": "البروتوكول",
+  "API Key (optional)": "مفتاح API (اختياري)",
+  "Fill this when authentication is required": "أدخل المفتاح إذا كانت المصادقة مطلوبة",
+  "Read API and models": "قراءة الواجهة وجلب النماذج",
+  "Catalog protocol": "بروتوكول الدليل",
+  "Read {{count}} models": "عدد النماذج التي تم العثور عليها: {{count}}",
+  "{{count}} already in catalog": "مدرج في الدليل: {{count}}",
+  "{{count}} not in catalog": "غير مدرج في الدليل: {{count}}",
+  "The API responded, but no recognizable models were returned.": "استجابت الواجهة، لكنها لم تُرجع أي نماذج يمكن التعرّف عليها.",
+  "Please enter an HTTPS API address to read.": "أدخل عنوان HTTPS لواجهة API التي تريد قراءتها.",
+  "Only show models listed on the website": "عرض النماذج المدرجة على الموقع الرسمي فقط"
 }

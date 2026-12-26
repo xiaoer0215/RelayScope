@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "立即使用「{{plan}}」探測 {{model}}，可能消耗網站額度。下次排程時間不變。",
   "The earlier record has no failure details. Run the probe again.": "舊紀錄未儲存失敗原因，請重新探測。",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "首次使用時，請在 Ubuntu 伺服器上安裝更新服務。之後可直接在此安裝正式版。",
-  "Check update service": "檢查更新服務"
+  "Check update service": "檢查更新服務",
+  "API and model discovery test": "API 與模型讀取測試",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "輸入其他網站的公開 HTTPS API 位址，系統會嘗試使用支援的協定讀取模型清單。系統不會儲存 API 金鑰。",
+  "API address": "API 位址",
+  "Protocol": "協定",
+  "API Key (optional)": "API 金鑰（選填）",
+  "Fill this when authentication is required": "需要驗證時再填寫",
+  "Read API and models": "讀取 API 與模型",
+  "Catalog protocol": "目錄協定",
+  "Read {{count}} models": "共讀取 {{count}} 個模型",
+  "{{count}} already in catalog": "已收錄 {{count}} 個",
+  "{{count}} not in catalog": "未收錄 {{count}} 個",
+  "The API responded, but no recognizable models were returned.": "API 已回應，但未傳回可辨識的模型。",
+  "Please enter an HTTPS API address to read.": "請輸入要讀取的 HTTPS API 位址。",
+  "Only show models listed on the website": "僅顯示官網列出的型號"
 }

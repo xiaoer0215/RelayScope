@@ -142,7 +142,8 @@ html[dir=rtl] .claim-step:before{left:auto;right:12px}
 .ops .job-result details p { @apply max-w-[200px] text-xs whitespace-normal; }
 .ops-form .model-chooser { @apply rounded-md border border-border bg-card px-3 py-2.5 text-ops-body; }
 .ops-form .model-chooser summary { @apply font-[550] text-foreground; }
-.ops-form .model-chooser input[type=search] { @apply mt-3 mb-1 max-w-[370px]; }
+.ops-form .model-chooser[open]>summary { @apply mb-3; }
+.ops-form .model-chooser :is(input[type=search],select) { @apply h-[37px] w-full; }
 .ops-form .model-chooser .option-set { @apply flex max-h-[200px] flex-wrap gap-x-[18px] gap-y-2.5 overflow-auto py-[11px]; }
 @container admin (width <= 600px) {
   .directory-overview dl { @apply grid-cols-2; }

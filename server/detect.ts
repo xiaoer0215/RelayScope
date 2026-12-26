@@ -5,8 +5,9 @@ import {z} from "zod"
 import {publicLanding} from "./public-landing.ts"
 import {monitorRequest,publicHost} from "./network.ts"
 import {iconByteLimit,iconCandidates,iconPng} from "./site-icon.ts"
+import {siteMetadata} from "./site-metadata.ts"
 import {AppError,ephemeralToken,hostname,protocolKey} from "./validation.ts"
-import {discoverModels} from "./probe/models.ts"
+import {discoverModels,discoverModelsAcrossProtocols,extractModelCatalog,ModelCatalogError} from "./probe/models.ts"
 import {safeContent} from "./text.ts"
 import type {Database,Executor} from "./database.ts"
 import {getModels,recordChange} from "./repository.ts"
@@ -24,6 +25,18 @@ type Dict=Record<string,unknown>
 const object=(data:unknown):Dict=>typeof data==="object"&&data!==null&&!Array.isArray(data)?data as Dict:{}
 const array=(data:unknown):unknown[]=>Array.isArray(data)?data:[]
 const text=(value:unknown,n=80)=>typeof value==="string"?value.replace(/<[^>]{0,200}>|[\u0000-\u001f\u007f]/g," ").trim().slice(0,n):""
+// Website metadata may contain contact details or keys. Apply the same rules
+// as public submission fields before caching the preview or truncating text.
+function publicField(limit:number,...values:unknown[]){
+  for(const value of values){
+    if(typeof value!=="string"||value.length>8192)continue
+    const field=text(value,value.length).replace(/[\s\u202a-\u202e\u2066-\u2069]+/g," ").trim()
+    if(!field)continue
+    try{safeContent(field,true)}catch(error){if(error instanceof AppError)continue;throw error}
+    return field.slice(0,limit).replace(/[\ud800-\udbff]$/,"").trimEnd()
+  }
+  return ""
+}
 const factor=(raw:unknown)=>{
   if(typeof raw!=="number"&&(typeof raw!=="string"||!/^\d+(?:\.\d+)?$/.test(raw)))return null
   const n=Number(raw)
@@ -41,9 +54,8 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
   const plaza=object(publicPayload(docs.plaza))
   const isSub=!!config.site_name||config.model_plaza_enabled!==undefined||Array.isArray(plaza.groups)
   const platform:Detection["platform"]=isSub?"Sub2API":status.system_name||pricing.group_ratio||pricing.usable_group?"New API":"未识别"
-  const rawName=text(config.site_name||status.system_name,36)
-  const title=docs.html?.match(/<title\b[^>]*>([^<]{1,150})<\/title>/i)?.[1].split(/[|｜—]/)[0]
-  const name=rawName||text(title,36)||domain.split(".")[0].slice(0,36)
+  const metadata=siteMetadata(docs.html)
+  const name=publicField(36,config.site_name,status.system_name,...metadata.names)||domain.replace(/^www\./i,"").split(".")[0].slice(0,36)
   const lookup=modelLookup(models,aliases)
   const unknown=new Set<string>()
   const unlinked=new Map<string,Map<string,Set<Protocol>>>()
@@ -123,7 +135,7 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
   const root="https://"+domain
   const access=base&&new URL(base).hostname===domain?base:root
   if(base&&base!==access)info.push("站方公布了不同域名的 API 地址，请管理人员核对后设置。")
-  const summary=text(config.site_subtitle||status.system_notice,240)||name+" 提供 AI 模型 API 接入服务。"
+  const summary=publicField(240,config.site_subtitle,...metadata.descriptions,status.system_notice)
   const {archive,noticeIssue}=noticeArchive(status,config,docs.notice)
   const preview=previewNotices(archive??announcementFeed(status,config,undefined))
   const data:Detection={domain,name,summary,access,platform,groups,unmatched:[...unknown],info,announcements:preview.map(entry=>entry.text)}
@@ -132,8 +144,8 @@ export function recognize(domain:string,docs:PublicData,models:Model[],aliases=n
   if(paymentMethods)data.paymentMethods=paymentMethods
   const rechargeRatio=platform==="New API"?publicRechargeRatio(docs.status):undefined
   if(rechargeRatio!==undefined)data.rechargeRatio=rechargeRatio
-  const icons=iconCandidates(docs.iconDomain??domain,docs.html,[
-    config.site_favicon,config.favicon,status.favicon,status.site_favicon,config.site_logo,status.logo
+  const icons=iconCandidates(docs.iconDomain??domain,metadata,[
+    config.site_logo,status.logo,config.site_favicon,config.favicon,status.favicon,status.site_favicon
   ])
   // This is deliberately separate from a submission or dedicated-account preview.
   const declarations:PublicDeclaration[]|undefined=groups.length||unlinked.size?[...unlinked].map(([name,entries])=>{
@@ -609,19 +621,37 @@ export async function storeLogo(tx:Executor,icons:string[],parent:AbortSignal,ho
     return id
   }
 }
-export async function discoverDirectory(db:Database,domain:string,demo:boolean,parent?:AbortSignal){
+export async function discoverDirectory(db:Database,domain:string,demo:boolean,parent?:AbortSignal,purpose:"sync"|"preview"="sync"){
   const timeout=parent?AbortSignal.any([parent,AbortSignal.timeout(18000)]):AbortSignal.timeout(18000)
   const {host,docs}=demo?{host:undefined,docs:offlineDirectory(domain)}:await monitorRequest(()=>fetchPublic(domain,timeout,true))
   const models=await getModels(db)
   const aliases=new Map((await getSuites(db,models)).flatMap(s=>(s.aliases??[]).map(a=>[a,s.model] as [string,string])))
   const {data,icons,archive,noticeIssue,declarations}=recognize(domain,{...docs,iconDomain:host?.servername},models,aliases)
   data.checkedAt=Date.now()
-  data.logoId=await storeLogo(db,icons,timeout,host)
+  // A public model list has no group or pricing information. Only offer
+  // catalog matches as an optional filter during an interactive submission.
+  const [logoId,publicList]=await Promise.all([
+    storeLogo(db,icons,timeout,host),
+    purpose==="preview"&&host&&data.platform==="未识别"&&!data.groups.length
+      ?readPublic(host,"/v1/models",AbortSignal.any([timeout,AbortSignal.timeout(2500)]),300000):null
+  ])
+  data.logoId=logoId
+  if(publicList){
+    const lookup=modelLookup(models,aliases)
+    try{
+      const {entries}=extractModelCatalog(JSON.parse(publicList.toString("utf8")),"openai")
+      const matches=new Set(entries.slice(0,500).map(row=>lookup(row.id)).filter((id):id is string=>!!id))
+      if(matches.size)data.publicModelIds=[...matches]
+    }catch(error){
+      // An HTML login page, malformed JSON or a non-catalog response is optional.
+      if(!(error instanceof SyntaxError||error instanceof ModelCatalogError))throw error
+    }
+  }
   if(demo)data.info.unshift("演示模式使用示例资料，未访问目标网站。")
   return {data,archive,noticeIssue,declarations}
 }
 export async function detectService(db:Database,domain:string,demo:boolean){
-  return (await discoverDirectory(db,domain,demo)).data
+  return (await discoverDirectory(db,domain,demo,undefined,"preview")).data
 }
 type AccountProfile=Awaited<ReturnType<typeof authenticatedProfile>>
 type Preview={owner:string,until:number,profile:Detection,review?:Pick<AccountProfile,"archive"|"noticeIssue">&{id:string,managed:boolean}}
@@ -634,8 +664,14 @@ const supplementRequest=z.object({
   domain:hostname,previewId:z.uuid(),group:z.string().min(1).max(50),protocol:protocolKey,
   token:ephemeralToken,authorized:z.literal(true)
 }).strict()
+const apiDiscoveryRequest=z.object({
+  address:z.string().trim().min(1).max(280),
+  protocol:protocolKey.optional(),
+  token:z.union([ephemeralToken,z.literal("")]).optional().default("")
+}).strict()
 export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
   const demo=env.DATA_MODE==="demo"
+  let pendingCatalogs=0
   // A submitted account-specific rate must match the preview shown to this browser.
   // The shared domain cache remains public. A preview lives only in this process.
   const previews=new Map<string,Preview>()
@@ -725,6 +761,41 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
       return auth
     })
     return accountPreview(req.session.sessionId,domain,credentials,{id,managed})
+  })
+  app.post("/api/v1/ops/review/api-discovery",{onRequest:app.csrfProtection,config:rate(8,300000),bodyLimit:7000},async(req,reply)=>{
+    operator(req)
+    reply.header("Cache-Control","private, no-store")
+    const parsed=apiDiscoveryRequest.safeParse(req.body)
+    req.body=undefined
+    if(demo)throw new AppError(404,"找不到该页面或接口")
+    if(!parsed.success)throw parsed.error
+    const input=parsed.data
+    if(pendingCatalogs>=4){input.token="";throw new AppError(429,"型号获取队列已满，请稍后重试")}
+    pendingCatalogs++
+    const controller=new AbortController(),cancel=()=>controller.abort()
+    reply.raw.once("close",cancel)
+    try{
+      const result=await discoverModelsAcrossProtocols(input.address,input.token,AbortSignal.any([controller.signal,AbortSignal.timeout(18000)]),input.protocol)
+      const models=await getModels(db)
+      const aliases=new Map((await getSuites(db,models)).flatMap(suite=>(suite.aliases??[]).map(alias=>[alias,suite.model] as const)))
+      const lookup=modelLookup(models,aliases)
+      const knownModels:string[]=[]
+      const unknownModels:string[]=[]
+      for(const name of result.models){
+        if(lookup(name))knownModels.push(name)
+        else unknownModels.push(name)
+      }
+      const modelEndpoint=result.protocol==="google"?"/v1beta/models":"/v1/models"
+      return {address:result.base,protocol:result.protocol,modelEndpoint,models:result.models,protocols:result.protocols,knownModels,unknownModels}
+    }catch(error){
+      if(error instanceof ModelCatalogError)return reply.code(error.statusCode).send({error:error.message,upstreamStatus:error.upstreamStatus})
+      if(error instanceof DOMException&&error.name==="TimeoutError")throw new AppError(504,"无法连接型号列表，请检查官网地址和网络")
+      throw error
+    }finally{
+      pendingCatalogs--
+      input.token=""
+      reply.raw.off("close",cancel)
+    }
   })
   // A dashboard login authorizes the account catalogs only. If a provider
   // publishes neither, an explicitly supplied key can describe one group.
@@ -821,7 +892,10 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
   })
   return {
     async forSubmission(domain:string,sessionId:string,previewId?:string){
-      if(!previewId)return detect(domain)
+      if(!previewId){
+        const {publicModelIds,...profile}=await detect(domain)
+        return profile
+      }
       const preview=previews.get(previewId)
       if(!preview||preview.review||preview.until<=Date.now()||preview.owner!==sessionId||preview.profile.domain!==domain)
         throw new AppError(409,"分组预览已失效，请重新读取账号分组或改用公开资料。")

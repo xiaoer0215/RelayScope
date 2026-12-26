@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "Chạy «{{plan}}» cho {{model}} ngay bây giờ? Việc này có thể tốn hạn mức của trang. Lịch kiểm tra tiếp theo vẫn giữ nguyên.",
   "The earlier record has no failure details. Run the probe again.": "Bản ghi cũ không lưu nguyên nhân lỗi. Hãy chạy lại phép kiểm tra.",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Hãy cài dịch vụ cập nhật một lần trên máy chủ Ubuntu. Sau đó, bạn có thể cài các bản ổn định ngay tại đây.",
-  "Check update service": "Kiểm tra dịch vụ cập nhật"
+  "Check update service": "Kiểm tra dịch vụ cập nhật",
+  "API and model discovery test": "Kiểm tra API và danh sách mô hình",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "Nhập địa chỉ HTTPS của API công khai trên trang web khác để thử lấy danh sách mô hình bằng các giao thức được hỗ trợ. Khóa API sẽ không được lưu.",
+  "API address": "Địa chỉ API",
+  "Protocol": "Giao thức",
+  "API Key (optional)": "Khóa API (không bắt buộc)",
+  "Fill this when authentication is required": "Nhập khóa nếu cần xác thực",
+  "Read API and models": "Kiểm tra API và lấy mô hình",
+  "Catalog protocol": "Giao thức truy xuất danh mục",
+  "Read {{count}} models": "Số mô hình tìm thấy: {{count}}",
+  "{{count}} already in catalog": "Có trong danh mục: {{count}}",
+  "{{count}} not in catalog": "Chưa có trong danh mục: {{count}}",
+  "The API responded, but no recognizable models were returned.": "API đã phản hồi nhưng không trả về mô hình nào có thể nhận diện.",
+  "Please enter an HTTPS API address to read.": "Hãy nhập địa chỉ HTTPS của API cần kiểm tra.",
+  "Only show models listed on the website": "Chỉ hiển thị các mô hình được liệt kê trên trang web chính thức"
 }

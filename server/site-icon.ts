@@ -1,20 +1,17 @@
 import sharp from "sharp"
+import {siteMetadata} from "./site-metadata.ts"
 
 export const iconByteLimit=2*1024*1024
 // A 96 px RGBA PNG fits the existing MySQL TEXT field after base64 encoding.
 const edge=96
 const pngMagic="89504e470d0a1a0a"
-function attribute(link:string,key:string){
-  const pattern=new RegExp("\\s"+key+"\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))","i")
-  const match=link.match(pattern)
-  return (match?.[1]??match?.[2]??match?.[3]??"").trim()
-}
 
 // Candidates are either bounded data URIs or paths on the already verified HTTPS host.
-export function iconCandidates(domain:string,html:string|undefined,declared:unknown[]){
+export function iconCandidates(domain:string,html:string|undefined|ReturnType<typeof siteMetadata>,declared:unknown[]){
+  const metadata=typeof html==="object"?html:siteMetadata(html)
   const origin="https://"+domain
   const paths=new Set<string>()
-  function add(raw:unknown){
+  function add(raw:unknown,source:"config"|"icon"|"image"){
     if(typeof raw!=="string"||paths.size>=5)return
     const value=raw.trim()
     if(!value||value.length>Math.ceil(iconByteLimit/3)*4+80)return
@@ -24,17 +21,17 @@ export function iconCandidates(domain:string,html:string|undefined,declared:unkn
     }
     if(value.length>1024||/[\s\\\x00-\x1f]/.test(value))return
     let url:URL
-    try{url=new URL(value.replace(/&amp;/gi,"&"),origin)}catch{return}
+    try{url=new URL(source==="config"?value.replace(/&amp;/gi,"&"):value,origin)}catch{return}
     if(url.origin!==origin||url.username||url.password||url.pathname.startsWith("//"))return
-    if(!/\.(?:ico|png|webp|jpe?g|gif|svg)$/i.test(url.pathname)&&!/^\/(?:favicon|logo|icon)$/i.test(url.pathname))return
+    if(source!=="image"&&!/\.(?:ico|png|webp|jpe?g|gif|svg)$/i.test(url.pathname)&&!/^\/(?:favicon|logo|icon)$/i.test(url.pathname))return
     paths.add(url.pathname+url.search)
   }
-  for(const item of declared)add(item)
-  for(const match of (html??"").matchAll(/<link\b[^>]{1,2048}>/gi)){
-    if(paths.size>=5)break
-    if(/(?:^|\s)(?:icon|apple-touch-icon(?:-precomposed)?)(?:\s|$)/i.test(attribute(match[0],"rel")))add(attribute(match[0],"href"))
-  }
+  for(const item of declared)add(item,"config")
+  for(const icon of metadata.icons)add(icon,"icon")
+  for(const logo of metadata.logos)add(logo,"image")
+  // A social card or an arbitrary preloaded image is only a last resort.
   paths.add("/favicon.ico")
+  for(const image of metadata.images)add(image,"image")
   return [...paths]
 }
 

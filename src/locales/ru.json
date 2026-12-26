@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "Запустить проверку «{{plan}}» для {{model}} сейчас? Возможно списание средств с баланса сайта. Время следующей плановой проверки не изменится.",
   "The earlier record has no failure details. Run the probe again.": "В старой записи нет сведений о причине сбоя. Повторите проверку.",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Установите службу обновлений на сервер Ubuntu один раз. После этого стабильные версии можно устанавливать здесь.",
-  "Check update service": "Проверить службу обновлений"
+  "Check update service": "Проверить службу обновлений",
+  "API and model discovery test": "Проверка API и списка моделей",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "Введите общедоступный HTTPS-адрес API другого сайта. Система попробует получить список моделей по поддерживаемым протоколам. Ключ API не сохраняется.",
+  "API address": "Адрес API",
+  "Protocol": "Протокол",
+  "API Key (optional)": "Ключ API (необязательно)",
+  "Fill this when authentication is required": "Укажите ключ, если нужна авторизация",
+  "Read API and models": "Проверить API и получить модели",
+  "Catalog protocol": "Протокол каталога",
+  "Read {{count}} models": "Найдено моделей: {{count}}",
+  "{{count}} already in catalog": "В каталоге: {{count}}",
+  "{{count}} not in catalog": "Вне каталога: {{count}}",
+  "The API responded, but no recognizable models were returned.": "API ответил, но не вернул распознаваемых моделей.",
+  "Please enter an HTTPS API address to read.": "Введите HTTPS-адрес API для проверки.",
+  "Only show models listed on the website": "Показывать только модели, указанные на сайте"
 }

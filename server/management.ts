@@ -113,7 +113,9 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       groups:[],unmatched:[],info:["手动提交，官网尚未核实。请核对网站和接入分组后再发布。"]
     }:await detect.forSubmission(input.domain,req.session.sessionId,previewId)
     const primary=detected.groups[0]
-    const data={...input,name:input.name??detected.name,summary:input.summary??detected.summary,detected,
+    const submissionProfile={...detected} as typeof detected & {publicModelIds?:string[]}
+    delete submissionProfile.publicModelIds
+    const data={...input,name:input.name??detected.name,summary:input.summary??(detected.summary||detected.domain),detected:submissionProfile,
       group:primary?.name??"待核对",protocol:primary?.protocol??"openai",modelIds:primary?.modelIds??[],ratio:primary?.ratio??null}
     safeContent(data.name,true)
     safeContent(data.summary,true)

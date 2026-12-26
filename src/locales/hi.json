@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "अभी {{model}} पर «{{plan}}» चलाएँ? इसमें साइट का क्रेडिट खर्च हो सकता है। अगली तय जाँच का समय नहीं बदलेगा।",
   "The earlier record has no failure details. Run the probe again.": "पुराने रिकॉर्ड में विफलता का कारण दर्ज नहीं है। फिर से जाँचें।",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "पहली बार अपने Ubuntu सर्वर पर अपडेट सेवा इंस्टॉल करें। इसके बाद आप यहीं से स्थिर संस्करण इंस्टॉल कर सकते हैं।",
-  "Check update service": "अपडेट सेवा जाँचें"
+  "Check update service": "अपडेट सेवा जाँचें",
+  "API and model discovery test": "API और मॉडल सूची की जाँच",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "समर्थित प्रोटोकॉल से मॉडल सूची पाने के लिए किसी दूसरी साइट के सार्वजनिक API का HTTPS पता दर्ज करें। API कुंजी सहेजी नहीं जाएगी।",
+  "API address": "API का पता",
+  "Protocol": "प्रोटोकॉल",
+  "API Key (optional)": "API कुंजी (वैकल्पिक)",
+  "Fill this when authentication is required": "प्रमाणीकरण ज़रूरी हो तो कुंजी दर्ज करें",
+  "Read API and models": "API जाँचें और मॉडल लाएँ",
+  "Catalog protocol": "कैटलॉग का प्रोटोकॉल",
+  "Read {{count}} models": "मिले मॉडल: {{count}}",
+  "{{count}} already in catalog": "कैटलॉग में मौजूद: {{count}}",
+  "{{count}} not in catalog": "कैटलॉग में नहीं हैं: {{count}}",
+  "The API responded, but no recognizable models were returned.": "API से जवाब मिला, लेकिन कोई भी मॉडल पहचाना नहीं जा सका।",
+  "Please enter an HTTPS API address to read.": "जिस API की जाँच करनी है उसका HTTPS पता दर्ज करें।",
+  "Only show models listed on the website": "सिर्फ़ आधिकारिक वेबसाइट पर सूचीबद्ध मॉडल दिखाएँ"
 }

@@ -1,21 +1,42 @@
 import {useState} from "react"
 import type {GroupRecord} from "./contracts"
 import type {Model} from "./data"
-import {tr} from "./i18n"
+import {language,tr} from "./i18n"
 import {Input} from "./ui/input"
+import {NativeSelect} from "./ui/native-select"
 
 type Selection=Pick<GroupRecord,"modelIds"|"autoAddModels">
-type Props={catalog:Model[],value:Selection,change:(patch:Partial<Selection>)=>void,collapsible?:boolean}
+type Props={catalog:Model[],value:Selection,change:(patch:Partial<Selection>)=>void,collapsible?:boolean,publicModelIds?:string[]}
 
-export function GroupModelFields({catalog,value,change,collapsible}:Props){
+export function GroupModelFields({catalog,value,change,collapsible,publicModelIds}:Props){
   const [query,search]=useState("")
+  const [vendor,chooseVendor]=useState("")
+  const [listedOnly,limitToListed]=useState(false)
   const [expanded,show]=useState(false)
   const ids=value.modelIds
   const title=tr("支持型号")+" · "+ids.length+" / "+catalog.length
   const filter=query.trim().toLowerCase()
-  const visible=catalog.filter(m=>!filter||[m.name,m.alias,m.vendor].join(" ").toLowerCase().includes(filter))
+  const vendors=[...new Set(catalog.map(model=>model.vendor).filter(Boolean))].sort((a,b)=>tr(a).localeCompare(tr(b),language))
+  const activeVendor=vendors.includes(vendor)?vendor:""
+  const listed=new Set(publicModelIds)
+  const visible=catalog.filter(m=>(!activeVendor||m.vendor===activeVendor)&&(!listedOnly||!listed.size||listed.has(m.id))&&
+    (!filter||[m.name,m.alias,m.vendor,tr(m.vendor)].join(" ").toLowerCase().includes(filter)))
   const choices=(!collapsible||expanded)&&<>
-    <Input type="search" value={query} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault()}} onChange={e=>search(e.target.value)} placeholder={tr("搜索型号、厂商或验真方案")} aria-label={tr("搜索型号")}/>
+    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] items-end gap-2.5">
+      {vendors.length>0&&<label className="grid! min-w-0 gap-1.5!">{tr("模型厂商")}
+        <NativeSelect className="w-full min-w-0" aria-label={tr("模型厂商")} value={activeVendor} onChange={e=>chooseVendor(e.target.value)}>
+          <option value="">{tr("全部厂商")}</option>
+          {vendors.map(name=><option key={name} value={name}>{tr(name)}</option>)}
+        </NativeSelect>
+      </label>}
+      <label className="grid! min-w-0 gap-1.5!">{tr("搜索型号")}
+        <Input type="search" value={query} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault()}} onChange={e=>search(e.target.value)} placeholder={tr("搜索型号、厂商或验真方案")}/>
+      </label>
+    </div>
+    {listed.size>0&&<label className="member-check cursor-pointer text-xs leading-5">
+      <input type="checkbox" checked={listedOnly} onChange={e=>limitToListed(e.target.checked)}/>
+      {tr("仅显示官网列出的型号")} · {listed.size}
+    </label>}
     <div className={collapsible?"option-set":"grid max-h-60 min-w-0 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2"}>
       {visible.map(model=>{
         const selected=ids.includes(model.id)
@@ -24,7 +45,7 @@ export function GroupModelFields({catalog,value,change,collapsible}:Props){
             onChange={()=>change({modelIds:selected?ids.filter(id=>id!==model.id):[...ids,model.id]})}/>{model.name}
         </label>
       })}
-      {!visible.length&&<span>{tr("暂无记录")}</span>}
+      {!visible.length&&<span role="status" className="col-span-full text-sm text-(--soft)">{tr("没有匹配的模型")}</span>}
     </div>
   </>
   return <div className="full grid min-w-0 gap-2.5">

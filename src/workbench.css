@@ -143,8 +143,24 @@
 .review-lookup label:has(input[type=checkbox]) { @apply items-start gap-2 text-ops-body; }
 .review-lookup input[type=checkbox] { @apply mt-[3px] flex-none; }
 .review-lookup .detected-profile,.review-lookup>.review-lookup-controls,.review-notices { @apply mt-3; }
-.detected-profile-summary { @apply mt-2 text-sm leading-relaxed text-ops-muted; }
 .review-lookup-controls { @apply flex flex-wrap items-center gap-2; }
 .review-lookup-controls>span,.review-notices time { @apply text-xs text-ops-muted; }
+.review-api-discovery { @apply mt-3 min-w-0 rounded-md border border-ops-line bg-white p-3; }
+.review-api-discovery header { @apply mb-3; }
+.review-api-discovery header p { @apply mt-1 text-xs leading-relaxed text-ops-muted; }
+.review-api-discovery fieldset { @apply mt-0 grid grid-cols-1 items-end gap-3 border-0 p-0; }
+.review-api-discovery fieldset>label { @apply grid min-w-0 gap-1.5 text-xs font-medium text-ops-body; }
+.review-api-discovery fieldset :is(input,select,[data-slot=button]) { @apply min-h-[37px] w-full; }
+@container catalog (width >= 630px) {
+  .review-api-discovery fieldset { @apply grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]; }
+}
+@container catalog (width >= 990px) {
+  .review-api-discovery fieldset { @apply grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(140px,.85fr)]; }
+}
+.review-api-discovery-result { @apply mt-3 min-w-0 rounded-md border border-ops-line bg-slate-50 p-3 text-sm text-ops-body; }
+.review-api-discovery-result p { @apply mb-1 last:mb-0; }
+.review-api-discovery-result ul { @apply mt-2 grid max-h-48 min-w-0 grid-cols-[repeat(auto-fit,minmax(min(210px,100%),1fr))] gap-x-4 gap-y-1 overflow-y-auto ps-4 text-xs; }
+.review-api-discovery-result li { @apply min-w-0 list-disc wrap-anywhere; }
+.review-api-discovery-result li span { @apply text-emerald-700; }
 .review-notices ol { @apply max-h-[300px] list-none overflow-auto px-1.5; }
 .review-notices li { @apply border-b border-ops-line py-1.5; }

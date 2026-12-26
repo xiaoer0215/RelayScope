@@ -1,7 +1,7 @@
 import https from "node:https"
 import {publicHost} from "../network.ts"
 import {AppError,ephemeralToken,protocolKey} from "../validation.ts"
-import {aliasPattern,baseAddress,protocolOf} from "../../src/endpoint.ts"
+import {aliasPattern,baseAddress,inferProtocol,protocolOf} from "../../src/endpoint.ts"
 import {claudeHiReference} from "../../src/chanshui-claude.ts"
 import type {Protocol} from "../../src/data.ts"
 import {rejectUpstream} from "./transport.ts"
@@ -18,12 +18,13 @@ export class ModelCatalogError extends AppError{
 type ModelResponse={data?:unknown,models?:unknown,nextPageToken?:unknown,has_more?:unknown,last_id?:unknown,id?:unknown,type?:unknown,max_tokens?:unknown}
 
 function credentials(protocol:Protocol,token:string){
+  if(!token)return protocol==="anthropic"?{"anthropic-version":"2023-06-01"}:{}
   if(protocol==="anthropic")return {"x-api-key":token,"anthropic-version":"2023-06-01"}
   if(protocol==="google")return {"x-goog-api-key":token}
   return {Authorization:"Bearer "+token}
 }
 
-function extractIds(body:ModelResponse,protocol:Protocol){
+export function extractModelCatalog(body:ModelResponse,protocol:Protocol){
   if(!body||typeof body!=="object")throw new ModelCatalogError(200,"型号列表不是有效的 JSON")
   const list=protocol==="google"?body.models:body.data??body.models
   if(!Array.isArray(list))throw new ModelCatalogError(200,"无法获取型号，请核对厂商、协议和 API Key")
@@ -32,7 +33,7 @@ function extractIds(body:ModelResponse,protocol:Protocol){
     const value=typeof row==="string"?row:row?.id??row?.name
     if(typeof value!=="string")continue
     const id=protocol==="google"&&value.startsWith("models/")?value.slice(7):value
-    if(id.length>80||!aliasPattern.test(id))continue
+    if(id.length>80||!aliasPattern.test(id)||/^(?:sk[-_]|bearer)/i.test(id))continue
     const names=Array.isArray(row?.supported_endpoint_types)?row.supported_endpoint_types.slice(0,20):[]
     const protocols:Protocol[]=names.map(protocolOf).filter(Boolean)
     if(protocol==="google"&&Array.isArray(row?.supportedGenerationMethods)&&row.supportedGenerationMethods.includes("generateContent"))
@@ -116,7 +117,7 @@ export async function discoverModels(address:string,protocol:Protocol,token:stri
   for(let page=0;page<5;page++){
     signal.throwIfAborted()
     const body=await requestModelPage(base,protocol,token,pageToken,signal)
-    const parsed=extractIds(body,protocol)
+    const parsed=extractModelCatalog(body,protocol)
     for(const {id,protocols} of parsed.entries){
       if(id===token||token.length>=8&&id.includes(token))continue
       const routes=found.get(id)??new Set<Protocol>()
@@ -124,12 +125,39 @@ export async function discoverModels(address:string,protocol:Protocol,token:stri
       found.set(id,routes)
       if(found.size>=500)break
     }
-    if(found.size>=500||!parsed.next||seenCursors.has(parsed.next)||parsed.next.includes(token))break
+    if(found.size>=500||!parsed.next||seenCursors.has(parsed.next)||token&&parsed.next.includes(token))break
     seenCursors.add(parsed.next)
     pageToken=parsed.next
   }
   return {models:[...found.keys()].sort((a,b)=>a.localeCompare(b,"en")),
     protocols:Object.fromEntries([...found].filter(([,values])=>values.size).map(([id,values])=>[id,[...values]]))}
+}
+
+// Chat, Responses and Messages share the model-list path. A successful GET
+// does not identify the inference protocol or prove that a model can run.
+export async function discoverModelsAcrossProtocols(address:string,token:string,signal:AbortSignal,preferred?:Protocol){
+  const protocol=preferred??inferProtocol(address)
+  const base=baseAddress(address,protocol)
+  if(!base)throw new AppError(400,"请填写有效的 HTTPS API 根地址")
+  const root=new URL(base)
+  // A public page URL can refer to the website rather than an API prefix.
+  // Never redirect a supplied key, or retry denied/rate-limited requests.
+  const automatic=!preferred&&!token&&protocol==="openai"&&!/\/v1(?:\/|$)/i.test(new URL(address.includes("://")?address:"https://"+address).pathname)
+  const candidates=[{address,base,protocol}]
+  if(automatic){
+    if(root.pathname!=="/")candidates.push({address:root.origin,base:root.origin,protocol:"openai"})
+    candidates.push({address:root.origin,base:root.origin,protocol:"google"})
+  }
+  for(const candidate of candidates){
+    try{
+      const result=await discoverModels(candidate.address,candidate.protocol,token,signal)
+      return {...result,base:candidate.base,protocol:candidate.protocol}
+    }catch(error){
+      if(signal.aborted||candidate===candidates.at(-1)||!(error instanceof ModelCatalogError)||
+        ![200,404,405,501].includes(error.upstreamStatus??0))throw error
+    }
+  }
+  throw new ModelCatalogError(null,"无法获取型号，请核对厂商、协议和 API Key")
 }
 
 export const modelDiscoveryInput={address:undefined,protocol:protocolKey,token:ephemeralToken}

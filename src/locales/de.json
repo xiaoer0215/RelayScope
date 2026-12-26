@@ -4618,5 +4618,19 @@
   "Run {{plan}} on {{model}} now? This may use the site’s credit. The next scheduled probe will stay at the same time.": "„{{plan}}“ jetzt für {{model}} ausführen? Das kann Guthaben der Website verbrauchen. Der nächste geplante Prüftermin bleibt unverändert.",
   "The earlier record has no failure details. Run the probe again.": "Der ältere Eintrag enthält keine Fehlerdetails. Führen Sie die Prüfung erneut aus.",
   "Install the update service on your Ubuntu server once. You can then install stable releases here.": "Installieren Sie den Aktualisierungsdienst einmal auf Ihrem Ubuntu-Server. Danach können Sie hier stabile Versionen installieren.",
-  "Check update service": "Aktualisierungsdienst prüfen"
+  "Check update service": "Aktualisierungsdienst prüfen",
+  "API and model discovery test": "API und Modellliste prüfen",
+  "Enter another site's public HTTPS API address to try supported protocols and read its model list. The API key is not saved.": "Geben Sie die öffentliche HTTPS-API-Adresse einer anderen Website ein. Die Modellliste wird über die unterstützten Protokolle abgerufen. Der API-Schlüssel wird nicht gespeichert.",
+  "API address": "API-Adresse",
+  "Protocol": "Protokoll",
+  "API Key (optional)": "API-Schlüssel (optional)",
+  "Fill this when authentication is required": "Nur bei erforderlicher Authentifizierung eingeben",
+  "Read API and models": "API und Modelle abrufen",
+  "Catalog protocol": "Katalogprotokoll",
+  "Read {{count}} models": "Gefundene Modelle: {{count}}",
+  "{{count}} already in catalog": "Im Katalog: {{count}}",
+  "{{count}} not in catalog": "Nicht im Katalog: {{count}}",
+  "The API responded, but no recognizable models were returned.": "Die API hat geantwortet, aber keine erkennbaren Modelle zurückgegeben.",
+  "Please enter an HTTPS API address to read.": "Geben Sie eine HTTPS-API-Adresse ein.",
+  "Only show models listed on the website": "Nur auf der Website aufgeführte Modelle anzeigen"
 }
