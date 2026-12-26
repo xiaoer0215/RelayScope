@@ -1,14 +1,15 @@
 import {useState} from "react"
 import type {GroupRecord} from "./contracts"
-import type {Model} from "./data"
+import {preferredProtocol,type Model} from "./data"
 import {language,tr} from "./i18n"
+import {newestModelFirst,protocolForVendor} from "./model-picker"
 import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
 
-type Selection=Pick<GroupRecord,"modelIds"|"autoAddModels">
-type Props={catalog:Model[],value:Selection,change:(patch:Partial<Selection>)=>void,collapsible?:boolean,publicModelIds?:string[]}
+type Selection=Pick<GroupRecord,"modelIds"|"autoAddModels">&{protocol:GroupRecord["protocol"]|""}
+type Props={catalog:Model[],value:Selection,change:(patch:Partial<Selection>)=>void,collapsible?:boolean,publicModelIds?:string[],protocolLocked?:boolean}
 
-export function GroupModelFields({catalog,value,change,collapsible,publicModelIds}:Props){
+export function GroupModelFields({catalog,value,change,collapsible,publicModelIds,protocolLocked}:Props){
   const [query,search]=useState("")
   const [vendor,chooseVendor]=useState("")
   const [listedOnly,limitToListed]=useState(false)
@@ -16,15 +17,22 @@ export function GroupModelFields({catalog,value,change,collapsible,publicModelId
   const ids=value.modelIds
   const title=tr("支持型号")+" · "+ids.length+" / "+catalog.length
   const filter=query.trim().toLowerCase()
-  const vendors=[...new Set(catalog.map(model=>model.vendor).filter(Boolean))].sort((a,b)=>tr(a).localeCompare(tr(b),language))
+  const orderedCatalog=newestModelFirst(catalog)
+  const vendors=[...new Set(orderedCatalog.map(model=>model.vendor).filter(Boolean))].sort((a,b)=>tr(a).localeCompare(tr(b),language))
   const activeVendor=vendors.includes(vendor)?vendor:""
   const listed=new Set(publicModelIds)
-  const visible=catalog.filter(m=>(!activeVendor||m.vendor===activeVendor)&&(!listedOnly||!listed.size||listed.has(m.id))&&
+  const visible=orderedCatalog.filter(m=>(!activeVendor||m.vendor===activeVendor)&&(!listedOnly||!listed.size||listed.has(m.id))&&
     (!filter||[m.name,m.alias,m.vendor,tr(m.vendor)].join(" ").toLowerCase().includes(filter)))
+  function selectVendor(next:string){
+    chooseVendor(next)
+    if(!next||protocolLocked)return
+    const protocol=protocolForVendor(orderedCatalog,next,ids,preferredProtocol)
+    if(protocol&&protocol!==value.protocol)change({protocol})
+  }
   const choices=(!collapsible||expanded)&&<>
     <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] items-end gap-2.5">
       {vendors.length>0&&<label className="grid! min-w-0 gap-1.5!">{tr("模型厂商")}
-        <NativeSelect className="w-full min-w-0" aria-label={tr("模型厂商")} value={activeVendor} onChange={e=>chooseVendor(e.target.value)}>
+        <NativeSelect className="w-full min-w-0" aria-label={tr("模型厂商")} value={activeVendor} onChange={e=>selectVendor(e.target.value)}>
           <option value="">{tr("全部厂商")}</option>
           {vendors.map(name=><option key={name} value={name}>{tr(name)}</option>)}
         </NativeSelect>

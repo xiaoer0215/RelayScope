@@ -181,7 +181,7 @@ function SupplementGroups({data,groups,update,index,select,busy}:SupplementProps
       </NativeSelect></label>
       <label>{tr("分组倍率")}<Input type="number" min={0} max={999} step="any" readOnly={source?.ratio!=null} placeholder={tr("未公布")} value={group.ratio??""} onChange={e=>change({ratio:e.target.value===""?null:Number(e.target.value)})}/></label>
     </div>
-    <GroupModelFields key={group.id} catalog={models} value={group} change={change} publicModelIds={data.publicModelIds}/>
+    <GroupModelFields key={group.id} catalog={models} value={group} change={change} publicModelIds={data.publicModelIds} protocolLocked={!!source?.protocol}/>
     {groups.length>1&&<p>{tr("只需勾选已确认支持的型号，其余已读取的分组将交由平台核对。")}</p>}
   </fieldset>
 }
