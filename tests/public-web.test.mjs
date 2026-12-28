@@ -328,6 +328,20 @@ test("规则中心的合并主题可访问，旧主题跳转到规范网址并�
  assert.ok(identity.body.includes('rel="canonical" href="'+siteOrigin+'/about"'))
 })
 
+test("正式模式的样例站点直链和旧域名均返回 404，不在页面或重定向中泄露样例资料",async t=>{
+ const {app,db}=await renderApp(t)
+ const path="/site/directory-12/uocode.example"
+ assert.equal((await app.inject(path)).statusCode,200)
+ await db.run("UPDATE services SET profile=? WHERE service_id=?",[JSON.stringify({...entry,simulated:true}),entry.id])
+ await db.run("UPDATE app_config SET revision=revision+1")
+ for(const url of [path+"?group=g1","/en/site/directory-12","/site/directory-12/old.example","/site/34.html","/api/v1/catalog/services/directory-12"]){
+   const page=await app.inject(url)
+   assert.equal(page.statusCode,404,url)
+   assert.equal(page.headers.location,undefined)
+   assert.doesNotMatch(page.body,/uocode\.example|Public summary|Test &amp; Cloud/)
+ }
+})
+
 test("旧站按导入映射永久跳转，canonical、结构化数据和多语言网址无需运行脚本",async t=>{
  const {app,db}=await renderApp(t)
  const detail="/site/directory-12/uocode.example"

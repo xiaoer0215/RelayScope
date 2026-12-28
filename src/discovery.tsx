@@ -8,7 +8,7 @@ import {checkRevision as catalogRevision} from "./verification"
 import {ArrowDown,ArrowUp,ArrowUpRight,ArrowUpDown,BookOpen,ChevronDown,ChevronRight,Clock3,Ellipsis,Layers3,ScanSearch,SlidersHorizontal,Check,X} from "lucide-react"
 import {byId,defaults,families,familiesAt,formatCount,groupCount,models,orders,protocols,providers,sitePath,topics,type Query} from "./data"
 import {catalogResults,monitorPath,paginate,reportResults,reportPath,type ReportRow,type MetricOrder,type SiteMatch} from "./catalog"
-import {hoursPerBucket,monitorRevision,onWebChange,descriptions,overviewFor,percent,periods,snapshot,type Target} from "./health"
+import {hoursPerBucket,monitorRevision,onWebChange,descriptions,overviewFor,percent,snapshot,type Target} from "./health"
 import {subtitle} from "./i18n"
 import {activeLine,settings} from "./config"
 import {isPageHidden} from "./page-visibility"
@@ -21,6 +21,7 @@ import {stampLabel,shortDateTime} from "./api"
 import {Legend,Timeline,WebsiteLegend,websiteBreakdown,websiteRateNote} from "./monitor"
 import {Link,urlFor,useApp} from "./state"
 import {SearchBox} from "./pages"
+import {HomeVerification,useHomePlans} from "./home-verification"
 import {Pager,PerPage} from "./pagination"
 import {NoResults} from "./shared"
 import {SignIn} from "./sign-in"
@@ -30,40 +31,32 @@ import {NativeSelect} from "./ui/native-select"
 import {Popover,PopoverContent,PopoverTitle,PopoverTrigger} from "./ui/popover"
 
 const reset={...defaults,health:"" as const,metric:"" as const,reverse:false}
-const popularTerms=["Claude Code","Codex","Gemini","DeepSeek"]
 
 function ModelRoutes({right=false}:{right?:boolean}){
-  return <div className={"model-routes"+(right?" right":"")} aria-hidden="true">
+  return <div className={"home-verify-routes"+(right?" right":"")} aria-hidden="true">
     <svg viewBox="0 0 470 240" fill="none" preserveAspectRatio="none">
-      <g stroke="#ffb68f" strokeWidth="1.1">
+      <g stroke="currentColor" strokeWidth="1.1">
         <path d="M-12 74H118C192 74 184 142 266 142H480"/>
         <path d="M-10 191H62C142 191 144 106 213 106H489"/>
         <path d="M20 219H151C206 219 240 59 332 59H477"/>
         <path d="M-15 98H47C118 98 118 192 191 192H477" strokeDasharray="4 5"/>
         <path d="M-5 124H83C136 124 132 41 238 41H470" strokeDasharray="4 5"/>
       </g>
-      <g fill="white" stroke="#ffaf85"><circle cx="110" cy="74" r="3.6"/><circle cx="189" cy="192" r="3.6"/><circle cx="82" cy="124" r="3.6"/></g>
-      <g fill="#ff9f73"><circle cx="238" cy="41" r="3.5"/><circle cx="292" cy="142" r="3.5"/></g>
+      <g fill="var(--field-paper)" stroke="currentColor"><circle cx="110" cy="74" r="3.6"/><circle cx="189" cy="192" r="3.6"/><circle cx="82" cy="124" r="3.6"/></g>
+      <g fill="currentColor"><circle cx="238" cy="41" r="3.5"/><circle cx="292" cy="142" r="3.5"/></g>
     </svg>
     {(right?[2,3,6]:[1,0,5]).map(i=><span key={i}><ModelIcon model={models[i]} size={26}/></span>)}
   </div>
 }
 
-export function SearchBand(){
-  const {r,patch}=useApp()
-  return <section className="search-band">
+function HomeVerificationBand(){
+  const {branding}=settings
+  const enabled=!!branding.homeVerificationModels?.length&&!isPageHidden("verify",branding.hiddenPages)
+  const state=useHomePlans(enabled,branding.revision)
+  if(!enabled||state.plans?.length===0)return <h1 className="sr-only">{subtitle()}</h1>
+  return <section className="home-verify-band" aria-labelledby="home-verify-title">
     <ModelRoutes/><ModelRoutes right/>
-    <div className="wrap">
-      <h1>{subtitle().startsWith("AI API ")?<><span>AI API</span> {subtitle().slice(7)}</>:subtitle()}</h1>
-      <p>{tr("按模型或工具查找服务商，查看模型验真、分组倍率与可用性。")}</p>
-      <SearchBox large placeholder={tr("搜索服务商、域名、模型或工具")}/>
-      <div className="hot"><span>{tr("热门搜索")}</span>
-        {popularTerms.map((term,i)=>
-          <button key={term} aria-pressed={r.q===term} onClick={()=>patch({...reset,q:r.q===term?"":term})}>
-            <ModelIcon model={models[i]} size={15}/>{term}
-          </button>)}
-      </div>
-    </div>
+    <HomeVerification {...state}/>
   </section>
 }
 
@@ -146,7 +139,6 @@ function OverviewHeader(){
   return <div role="row" className="bench-line bench-labels">
     <span role="columnheader">{tr("服务商")}</span>
     <span role="columnheader" className="models-brief">{tr("支持模型")}</span>
-    <span role="columnheader" className="trend">{tr("近")} {tr(periods[r.period])} {web?tr("在线率"):tr("稳定性")}</span>
     <SortHeader metric="rate" label={tr(web?"在线率":"可用率")}/>
     {!web&&<SortHeader metric="verification" label={tr("模型验真")}/>}
     <span role="columnheader" className="after-sales">{tr("售后")}</span>
@@ -221,13 +213,13 @@ function BenchLine({item,position}:{item:SiteMatch,position?:number}){
         <div className="provider-heading"><Link to={path} title={p.name}><b>{p.name}</b></Link>
           {dishonest?<DishonestMark p={p}/>:item.placement==="ad"&&<em className="placement-label ad">{tr("广告")}</em>}</div>
       </div>
-      <Link role="cell" to={report} className="rate" data-rate={h.uptime===null?"unknown":h.uptime===100?"complete":h.uptime===0?"none":"partial"}
-        title={web?websiteBreakdown(h):h.successful+" / "+h.coverage+tr(" 次成功")}><small>{tr(web?"在线率":"可用率")}</small><bdi dir="ltr">{percent(h.uptime)}</bdi></Link>
+      <div role="cell" className="trend">
+        <Link to={report} className="rate" data-rate={h.uptime===null?"unknown":h.uptime===100?"complete":h.uptime===0?"none":"partial"}
+          title={web?websiteBreakdown(h):h.successful+" / "+h.coverage+tr(" 次成功")}><small>{tr(web?"在线率":"可用率")}</small><bdi dir="ltr">{percent(h.uptime)}</bdi></Link>
+        <Timeline key={p.id+r.target+r.period+g?.id+model?.id} name={p.name+" "+(web?tr("官网"):g&&model?g.name+" "+model.name:"API")} history={h} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
+      </div>
     </div>
     <ModelStack item={item} path={path}/>
-    <div role="cell" className="trend">
-      <Timeline key={p.id+r.target+r.period+g?.id+model?.id} name={p.name+" "+(web?tr("官网"):g&&model?g.name+" "+model.name:"API")} history={h} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
-    </div>
     {!web&&(!check&&isPageHidden("verify",settings.branding.hiddenPages)?<span role="cell" className="verification check-jump empty">—</span>:<Link role="cell" to={check?"check/"+check.id:g&&model?verifyLink(p.id,g.id,model.id):"verify?service="+p.id}
       className={"verification check-jump "+(check?outcomeTone(reportOutcome(check)):"empty")} title={check?tr(verdicts[reportOutcome(check)])+" · "+summaryScore(check)+tr(" · 查看验真报告"):g?tr("使用此地址和模型发起个人验真"):tr("填写接入地址和令牌，发起个人验真")}>
       {check?<CompactScore report={check}/>:<><ScanSearch className="verify-icon" size={16} aria-hidden="true"/><span>{tr("去验真")}</span></>}<ChevronRight size={12}/>
@@ -323,7 +315,7 @@ export function Directory(){
     <NoResults title={tr("还没有收藏服务商")} description={tr("在服务商详情页点击收藏，即可在登录同一账号的设备上查看。")} action={showProviders?tr("浏览服务商"):tr("返回首页")} reset={()=>go(showProviders?"#/providers":"#/")}/>
   </section>
   return <>
-    {home?<SearchBand/>:<div className="wrap">
+    {home?<HomeVerificationBand/>:<div className="wrap">
       <div className="simple-head library-heading directory-search-head">
         <div><h1>{saved?tr("我的收藏"):tr("服务商库")}</h1><p>{saved?tr("查看收藏服务商的最新状态与分组。"):tr("收录 {{sites}} 家服务商、{{groups}} 个分组，查看模型覆盖与接入条件。",{sites:formatCount(providers.length),groups:formatCount(groupCount)})}</p></div>
         <SearchBox large placeholder={saved?tr("在收藏中搜索"):tr("搜索服务商、域名、模型或工具")}/>
@@ -344,7 +336,15 @@ export function Directory(){
       <div className="bench-tools">
         <FamilyFilter/>
         <div className="compact-family">
-          <NativeSelect aria-label={tr("按模型系列筛选")} value={r.family} onChange={e=>patch({family:e.target.value as Query["family"],variant:""})}>
+          <NativeSelect className="family-select" pickerStyle="family" aria-label={tr("按模型系列筛选")} value={r.family} onChange={e=>patch({family:e.target.value as Query["family"],variant:""})}
+            renderValue={value=>{
+              const item=families.find(candidate=>candidate.brand===value)
+              return item?<><ModelIcon model={item} size={16}/><bdi>{item.family}</bdi></>:tr("全部模型")
+            }}
+            renderOption={option=>{
+              const item=families.find(candidate=>candidate.brand===option.value)
+              return item?<><ModelIcon model={item} size={16}/><bdi>{item.family}</bdi></>:option.label
+            }}>
             <option value="">{tr("全部模型")}</option>
             {families.map(m=><option key={m.brand} value={m.brand}>{m.family}</option>)}
           </NativeSelect>
@@ -369,7 +369,7 @@ export function Directory(){
       </div>
       <ModelOptions/>
       <ActiveFilters/>
-      <span className="mobile-period">{tr("近")} {tr(periods[r.period])} · {tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})}</span>
+      <span className="mobile-period">{tr("每格 {{hours}} 小时",{hours:hoursPerBucket(r.period)})}</span>
       {info.total>0?<><div data-directory="services" className={"bench-table "+r.target} role="table" aria-label={tr("服务商表现")}>
         <OverviewHeader/>
         {info.rows.map((item,i)=><BenchLine key={item.p.id} item={item} position={!saved&&!r.reverse&&(r.metric||r.order==="default"||r.order==="heat")?info.first+i+1:undefined}/>)}

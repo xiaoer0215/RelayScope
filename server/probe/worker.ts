@@ -97,7 +97,7 @@ export async function executeGrant(db:Database,env:NodeJS.ProcessEnv,id:string,a
     }else if(runSuite)suiteSummary=" · API 探测失败，未启动自动验真"
     const webSummary=grant.website&&env.DIRECTORY_WEB_CHECKS!=="1"?" · "+(!website?"官网未获准采样":
       website.code==="timeout"||Number(website.latencyMs)>=verySlowWebsiteMs?"官网请求超时":
-      !website.nonempty?"官网异常 "+website.code:Number(website.latencyMs)>=slowWebsiteMs?"官网响应较慢":"官网正常"):""
+      !website.nonempty?"官网异常 "+website.code:Number(website.latencyMs)>slowWebsiteMs?"官网响应较慢":"官网正常"):""
     const summary=(result.nonempty?"API 正常返回":"API 异常 · "+probeFailureText(result))+webSummary+suiteSummary
     return await db.transaction(async tx=>{
       if(controller.signal.aborted)throw new AppError(409,"授权已撤回")

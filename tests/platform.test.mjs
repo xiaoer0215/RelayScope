@@ -382,7 +382,7 @@ test("本机正式逻辑接管已有演示库时保留真实账号与评价并�
 
  const current=await visitor("catalog")
  assert.equal(current.mode,"live")
- assert.equal(current.services.length,before.services.length)
+ assert.equal(current.services.length,0)
  assert.equal(current.checks.length,0)
  const reviews=await visitor("reviews/cloudpier")
  assert.equal(reviews.length,1)

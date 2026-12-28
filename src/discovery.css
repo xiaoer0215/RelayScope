@@ -1,4 +1,4 @@
-:root{--max:1240px;--hot:#c83f18;--soft:#616c7b;--muted-text:#697585}
+:root{--hot:#c83f18;--soft:#616c7b;--muted-text:#697585}
 .mast-row{height:60px;gap:clamp(28px,4.3vw,64px)}
 .mast-row>nav{gap:clamp(19px,2.15vw,35px)}
 .mast-row .brand{font-size:21px}
@@ -41,6 +41,10 @@
 .bench-tools .view-controls{gap:8px}
 .bench-tools .view-controls [data-slot=button],.bench-tools [data-slot=native-select],.page-size [data-slot=native-select]{font-size:12.5px;height:32px;border-radius:5px}
 .bench-tools .view-controls [data-slot=button]{padding-inline:10px}
+@media(min-width:801px){
+  .bench-tools .view-controls [data-slot=native-select-wrapper]{flex:0 0 112px;min-width:112px}
+  .bench-tools .view-controls [data-slot=native-select]{width:100%;min-width:0}
+}
 .more-filters section h3{font-size:12px;color:var(--soft);margin:3px 0 7px;font-weight:500}
 .evaluation .active-filters{margin:0 0 14px}
 .bench-table,.report-feed,.further article,.probe-page dl{border:1px solid var(--stroke);border-radius:6px}
@@ -67,8 +71,6 @@
 .bench-item .route-id b{display:block;font-weight:510;font-size:12.5px;color:#354050}
 .bench-item .route-id strong{font-weight:560;color:#424d58;margin-left:3px}
 .bench-item .trend{min-width:0}
-.bench-item .timeline{--bar-inset:3px;--bar-gap:1.3px;height:25px;margin-inline:-1px;width:calc(100% + 2px)}
-.bench-item .timeline>[data-segment] i{border-radius:1.7px}
 .bench-item .rate{font-weight:590;font-size:13px}
 .bench-item .verification{white-space:nowrap;font-size:12.5px}
 .bench-item .check-jump{display:inline-flex;gap:3px;align-items:center;color:#66748a;width:fit-content}
@@ -143,13 +145,19 @@
   .bench-item .supports img{width:14px;height:14px}
   .bench-item .supports small{font-size:10px}
   .entry-provider small{font-size:11px}
-  .bench-item .timeline{--bar-gap:1px}
   .bench-item .route-id,.bench-item .route-id b{font-size:12px}
   .bench-labels{font-size:11.5px}
   .sort-col{gap:2px}
   .family-filter{gap:2px}
   .family-filter button,.family-filter button:first-child{padding-inline:8px}
 }
+@media(min-width:741px){
+  .bench-tools .family-filter{display:none}
+  .bench-tools .compact-family{display:block;flex:0 0 126px;min-width:126px}
+  .bench-tools .compact-family [data-slot=native-select-wrapper],
+  .bench-tools .compact-family [data-slot=native-select]{width:100%;min-width:0}
+}
+.family-select [data-slot=native-select-value] bdi{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:1050px){
   .bench-table.api .bench-line{grid-template-columns:minmax(142px,1.45fr) minmax(126px,1.4fr) minmax(71px,.8fr) minmax(146px,2fr) .76fr .85fr .8fr 29px}
   .bench-table.web .bench-line{grid-template-columns:minmax(133px,1.4fr) minmax(126px,1.28fr) minmax(71px,.8fr) minmax(145px,2fr) .78fr .8fr 29px}
@@ -179,7 +187,6 @@
   .entry-provider small{font-size:10.5px}
   .bench-item .rate{font-size:12px}
   .bench-line .route-id b,.bench-line .route-id small{font-size:11.5px}
-  .bench-item .timeline{--bar-gap:.9px}
   .bench-line .status-text{font-size:11px;gap:4px}
   .bench-tools{gap:10px}
   .family-filter button,.family-filter button:first-child{padding-inline:5px}
@@ -274,10 +281,8 @@
   .bench-item .route-id small:before{content:"";width:1px;height:11px;background:var(--stroke);margin-right:7px}
   .bench-item .route-id strong{font-weight:610}
   .bench-item .trend{grid-column:1/3;grid-row:3}
-  .bench-item .trend .timeline{--bar-inset:4px;--bar-gap:1px;height:23px}
   .bench-item .rate{grid-column:3/5;grid-row:3;justify-self:end;font-size:13px}
   .bench-item .route-id{grid-column:1/3}
-  .bench-table .bench-item .timeline{margin-block:0}
   .bench-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);gap:8px}
   .family-filter{grid-column:1/-1;grid-row:2;gap:4px;justify-content:space-between}
   .family-filter button,.family-filter button:first-child{padding-inline:6px}
@@ -372,7 +377,6 @@
   .family-filter button,.family-filter button:first-child,.families button{font-size:10.5px;gap:3px}
   .bench-table .bench-item .route-id b,.bench-table .bench-item .route-id small{font-size:10.5px}
   .bench-table.api .bench-line,.bench-table.web .bench-line{padding:9px 10px}
-  .bench-item .trend .timeline{--bar-gap:.8px}
   .reports .health-filters button{padding-inline:3px}
   .results-pager .page-steps{gap:3px}
   .page-steps a,.page-steps>span{width:24px;height:28px}

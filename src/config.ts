@@ -3,11 +3,14 @@ import type {Target} from "./health.ts"
 
 export type Line={id:string,name:string,region:string,enabled:boolean}
 export type Weights={availability:number,verification:number,coverage:number,minChecks:number}
+export const homeVerificationLimit=24
 export const defaultBranding={
   name:"RelayScope",subtitle:"AI API 服务评测与选型",footerNote:"",
   keywords:"AI API,模型验真,服务商,分组倍率,可用性",
   description:"查看 AI API 服务商的模型覆盖、分组倍率、在线率与验真报告，查找适合你的模型接口。",
-  indexable:true,sitemap:true,defaultTarget:"api" as Target,revision:1,hiddenPages:[] as string[]
+  indexable:true,sitemap:true,defaultTarget:"api" as Target,revision:1,hiddenPages:[] as string[],
+  homeVerificationModels:["gpt-6-3-astra","claude-opus-5-6","gemini-4-neon","deepseek-v4-pro","gpt-6-sol","claude-sonnet-5-6"],
+  homeVerificationPopularModels:[] as string[]
 }
 export type Branding=typeof defaultBranding
 export type PlatformConfig={lines:Line[],weights:Weights,branding:Branding,gptFingerprint:GptFingerprintRules}

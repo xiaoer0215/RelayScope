@@ -54,7 +54,7 @@ async function modelHistory(tx:Executor,id:string){
 async function dashboard(tx:Executor,db:Database,env:NodeJS.ProcessEnv,access:ManagementIndex["access"],includeHistory:boolean):Promise<ManagementIndex>{
   const {mode,settings}=await configuration(tx)
   const revision=Number((await tx.rows("SELECT version_num FROM ranking_settings WHERE slot=1"))[0].version_num)
-  const services=await getServices(tx,true)
+  const services=await getServices(tx,true,undefined,mode==="live")
   const models=await getModels(tx)
   // The browser's report list already loads paginated rows via /ops/checks.
   // Preserve the embedded history for clients that still request it.

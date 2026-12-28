@@ -119,23 +119,35 @@ export async function initialize(db:Database,mode:"live"|"demo",options:{promote
     }
   })
 }
-export async function getModels(tx:Executor){
-  return (await tx.rows<{profile:string}>("SELECT profile FROM catalog_models ORDER BY position_num,model_id")).map(row=>withModelPrice(JSON.parse(row.profile) as Model))
+export async function getModels(tx:Executor,ids?:string[]){
+  if(ids&&!ids.length)return []
+  const filter=ids?" WHERE model_id IN ("+ids.map(()=>"?").join(",")+")":""
+  const rows=await tx.rows<{profile:string}>("SELECT profile FROM catalog_models"+filter+" ORDER BY position_num,model_id",ids??[])
+  return rows.map(row=>withModelPrice(JSON.parse(row.profile) as Model))
 }
-export async function getServices(tx:Executor,all=false,id?:string){
+export async function getServices(tx:Executor,all=false,id?:string,excludeSimulated=false){
   const args=id?[id]:[]
   const filter=id?" WHERE service_id=?"+(all?"":" AND active=1"):all?"":" WHERE active=1"
   const {mode}=await configuration(tx)
   const fixtureOwner=mode==="live"?" AND c.proof<>'demo-only'":""
   const services=await tx.rows<{profile:string,active:number,revision:number,owner:number}>("SELECT profile,active,revision,EXISTS (SELECT 1 FROM service_owners o JOIN service_claims c ON c.claim_id=o.claim_id AND c.domain=o.domain AND c.service_id=o.service_id AND c.member_id=o.member_id AND c.stage='approved' JOIN members m ON m.member_id=o.member_id WHERE o.service_id=services.service_id AND o.domain=services.domain AND m.enabled=1"+fixtureOwner+") AS owner FROM services"+filter+" ORDER BY ordinal_num",args)
-  const groups=await tx.rows<{service_id:string,profile:string}>("SELECT service_id,profile FROM service_groups"+(id?" WHERE service_id=?":"")+" ORDER BY position_num",args)
+  const entries=services.map(row=>({row,profile:JSON.parse(row.profile) as ServiceRecord}))
+  const selected=excludeSimulated&&mode==="live"?entries.filter(({profile})=>!profile.simulated):entries
+  if(!selected.length)return []
+  const groups:{service_id:string,profile:string}[]=[]
+  if(excludeSimulated&&mode==="live"){
+    const ids=selected.map(({profile})=>profile.id)
+    for(let start=0;start<ids.length;start+=800){
+      const batch=ids.slice(start,start+800)
+      groups.push(...await tx.rows<{service_id:string,profile:string}>("SELECT service_id,profile FROM service_groups WHERE service_id IN ("+batch.map(()=>"?").join(",")+") ORDER BY position_num",batch))
+    }
+  }else groups.push(...await tx.rows<{service_id:string,profile:string}>("SELECT service_id,profile FROM service_groups"+(id?" WHERE service_id=?":"")+" ORDER BY position_num",args))
   const lists=new Map<string,GroupRecord[]>()
   for(const item of groups){
     if(!lists.has(item.service_id))lists.set(item.service_id,[])
     lists.get(item.service_id)!.push(JSON.parse(item.profile))
   }
-  return services.map(row=>{
-    const profile=JSON.parse(row.profile)
+  return selected.map(({row,profile})=>{
     const listedAt=profile.listedAt??(profile.simulated?demoEnd-(1024-profile.index)*3600000:Date.parse(profile.updated))
     const adOrder=profile.adOrder??0
     return {...profile,listedAt,adOrder,adUntil:profile.adUntil??0,verifiedOwner:!!row.owner,area:"未提供",active:!!row.active,revision:row.revision,groups:lists.get(profile.id)??[]} as ServiceRecord
@@ -240,7 +252,7 @@ async function currentWebsiteReadings(tx:Executor,sites:{id:string,simulated?:bo
 async function publicDirectory(tx:Executor){
   const {revision,settings,mode}=await configuration(tx)
   const models=await getModels(tx)
-  const services=(await getServices(tx)).map(p=>publicService(p,models))
+  const services=(await getServices(tx,false,undefined,mode==="live")).map(p=>publicService(p,models))
   await projectDirectoryMetadata(tx,services)
   const visible=settings.lines.filter(line=>line.enabled)
   const lines=new Set(visible.map(line=>line.id))

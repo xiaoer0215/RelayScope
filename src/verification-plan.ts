@@ -2,7 +2,7 @@ import {channelOptions,channelBudget,type ChannelPlan} from "./chanshui-score.ts
 import {defaultNumericPlan,extensionLimit,recoveryLimit,requestCounts} from "./detection.ts"
 import type {Suite} from "./verification.ts"
 import type {Protocol} from "./data.ts"
-import type {PublicPlan} from "./endpoint.ts"
+import {selectProtocol,type HomePlan,type PublicPlan} from "./endpoint.ts"
 
 export const scheduledLimit=63
 export const scheduledPresets=["model","fast","standard","deep","quick"] as const
@@ -23,7 +23,7 @@ export function selectTokenModel(ids:readonly string[],preferred:string){
   const matches=ids.filter(id=>tokenModelKey(id)===key)
   return matches.length===1?matches[0]:""
 }
-export function behaviorPlan(numeric:PublicPlan["numeric"],selected:boolean){
+export function behaviorPlan(numeric:Pick<NonNullable<PublicPlan["numeric"]>,"samples"|"behavior"|"ready">|undefined,selected:boolean){
   const available=!!numeric&&numeric.samples>=3&&numeric.behavior!==false
   const enabled=available&&selected
   const replaces=enabled&&!numeric?.ready
@@ -63,6 +63,21 @@ export function sampleExtras(base:number,extension=0,recovery=0){
 export function channelMaximum(selected:ChannelPlan,alias:string,protocol:Protocol,fallback?:Protocol,messagesExtras=0){
   const maximum=(p:Protocol)=>channelBudget(channelOptions(alias,p,selected),alias,p)+(p==="anthropic"?messagesExtras:0)
   return fallback?Math.max(maximum(protocol),1+maximum(fallback)):maximum(protocol)
+}
+// Use the same fast preset and billing ceiling on both sides of the home form.
+export function homeVerification(plan:HomePlan,address:string){
+  const {alias,numeric,tokenizerRequests=0}=plan
+  const {protocol,fallback}=selectProtocol(address,alias,plan.brand)
+  const checks={...channelOptions(alias,protocol,plan.channel),vision:false,web:false,cache:false}
+  const behavior=behaviorPlan({...numeric,ready:true},true)
+  const {samples,extensionBudget:extension=0,recoveryBudget:recovery=0}=numeric
+  const maxSamples=samples+sampleExtras(samples,extension,recovery)
+  const requestLimit=1+maxSamples+behavior.additional+tokenizerRequests+channelMaximum(checks,alias,protocol,fallback)
+  const minimum=1+samples+Number(tokenizerRequests>0)+Number(checks.tools)+Number(checks.injection)
+  return {minimum,usage:{samples,maxSamples,tasks:0,tokenizer:tokenizerRequests,checks,pelican:false,behavior:behavior.enabled},
+    options:{alias,protocol,routing:{declared:[],fallback},suiteNumber:plan.number,bankId:numeric.bankId,
+      kind:"full" as const,preset:"fast" as const,expanded:false,concurrency:4,share:true,
+      ...checks,behavior:behavior.enabled,tokenizer:tokenizerRequests>0,extension,recovery,requestLimit}}
 }
 export function scheduledPlan(suite:Suite,alias:string,protocol:Protocol,withBank=true,preset:ScheduledPreset="model"){
   const quick=preset==="quick",fast=preset==="fast",extended=preset==="standard"||preset==="deep"

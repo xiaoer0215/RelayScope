@@ -77,7 +77,14 @@ export function suiteUsageReference(suite:Pick<Suite,"adapter"|"usageReferenceTo
   return suite.adapter==="claude"?claudeUsageReference(alias,suite.usageReferenceTokens)??null:null
 }
 export async function getSuites(tx:Executor,models:Model[]){
-  const rows=await tx.rows<{model_id:string,profile:string}>("SELECT model_id,profile FROM verification_suites ORDER BY version_num")
+  if(!models.length)return []
+  // Limit small selections to the requested IDs. Full catalogs can exceed SQLite's bind limit.
+  const ids=models.length<1000?models.map(m=>m.id):[]
+  const filter=ids.length?" WHERE model_id IN ("+ids.map(()=>"?").join(",")+")":""
+  const rows=await tx.rows<{model_id:string,profile:string}>(
+    "SELECT s.model_id,s.profile FROM verification_suites s JOIN "+
+    "(SELECT model_id,MAX(version_num) AS current_version FROM verification_suites"+filter+" GROUP BY model_id) v "+
+    "ON s.model_id=v.model_id AND s.version_num=v.current_version",ids)
   const latest=new Map(rows.map(row=>[row.model_id,JSON.parse(row.profile) as Suite]))
   return models.map(m=>{
     const suite=latest.get(m.id)??defaultSuite(m)

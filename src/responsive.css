@@ -73,7 +73,7 @@
  .access-models code{grid-row:2;grid-column:1;margin-left:25px}
  .access-models li .copy-control{grid-row:1/3;grid-column:2}
  .group-note{font-size:11.5px}
- .notice{font-size:12px;max-width:95vw;white-space:normal}
+ .notice{inset-inline:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);max-width:none;width:auto;font-size:12px;white-space:normal}
 }
 @media(max-width:410px){
  :root{--pad:15px}
@@ -114,7 +114,7 @@
  .groups-frame .group-name{width:20%}
  .groups-frame .group-models{width:32%}
  .groups-frame .ratio{width:9%}
- .monitor-head,.monitor-line{gap:13px;grid-template-columns:1.23fr 1.2fr .8fr 2fr .71fr .82fr 19px;padding-inline:16px}
+ .monitor-head,.monitor-line{gap:13px;grid-template-columns:1.23fr 1.2fr .8fr minmax(120px,1fr) .71fr .82fr 19px;padding-inline:16px}
 }
 @media(max-width:990px){
  .brand{font-size:19px;gap:7px}
@@ -173,12 +173,11 @@
  .groups-frame .group-models{width:29%}
  .model-tag{font-size:11px;padding:2px 5px;gap:4px;margin-right:3px}
  .channel-row{grid-template-columns:180px 66px 1fr 73px 78px 15px;gap:11px;padding-inline:14px}
- .channel-row .timeline,.monitor-line .timeline{--bar-gap:1px}
  .channel-name{gap:7px}
  .channel-name>svg{width:17px;height:17px}
  .channel-name small,.channel-stat small{font-size:10.5px}
  .channel-stat b{font-size:13px}
- .monitor-head,.monitor-line{gap:10px;grid-template-columns:1.2fr 1.08fr .78fr 1.75fr .69fr .71fr 14px;padding-inline:13px}
+ .monitor-head,.monitor-line{gap:10px;grid-template-columns:1.2fr 1.08fr .78fr minmax(120px,1fr) .69fr .71fr 14px;padding-inline:13px}
  .monitor-line .provider-name{font-size:13px;gap:7px}
  .monitor-line .provider-name .site-mark{width:27px;height:27px}
  .monitor-head,.monitor-line,.monitor-line .rate{font-size:12px}
@@ -307,7 +306,6 @@
  .directory-grid .group-previews b{font-size:11.5px}
  .directory-grid .station-title h3{font-size:16px}
  .directory-grid .station-title>div>span{font-size:11.5px}
- .directory-grid .mini-health .timeline{height:25px}
  .directory-grid .mini-label{gap:13px;margin-bottom:4px}
  .directory-grid .mini-caption{margin-top:4px;font-size:11px}
  .directory-grid .mini-label b{font-size:13px}
@@ -323,9 +321,6 @@
  .intro p{font-size:13px;line-height:1.6;text-wrap:balance}
  .main-search{height:46px;padding:4px 4px 4px 12px;gap:8px;margin-top:18px}
  .main-search [data-slot=button]{width:62px;height:36px;font-size:13px}
- .hot{gap:15px;margin-top:13px}
- .hot>span{display:none}
- .hot button{gap:4px;font-size:12px}
  .switch-view{flex-direction:row-reverse}
  .site-overview{padding:17px}
  .site-primary{display:grid;grid-template-columns:auto 1fr;gap:13px}
@@ -343,7 +338,7 @@
  .channel-row{grid-template-columns:1fr 1fr auto auto;gap:9px 7px;padding:14px}
  .channel-name{grid-row:1;grid-column:1/3}
  .channel-name small{font-size:11px}
- .channel-row .timeline{grid-row:2;grid-column:1/-1;height:25px}
+ .channel-row .timeline{grid-row:2;grid-column:1/-1}
  .channel-state{grid-row:1;grid-column:3}
  .channel-more{grid-row:1;grid-column:4}
  .channel-stat{display:flex;gap:8px;padding:0;align-items:center;grid-row:3;grid-column:1/3}
@@ -381,8 +376,6 @@
  .readings{grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:16px}
  .readings div+div{padding-left:0;border:none}
  .readings b{font-size:16px}
- .timeline.large{--bar-gap:1.6px;height:38px}
- .timeline.large>[data-segment] i{border-radius:2px}
  .chosen-time{font-size:12px;padding:13px;gap:6px}
  .chosen-time>div{gap:8px}
  .chosen-time b{font-size:13px}
@@ -397,8 +390,6 @@
  .mast-row .demo{font-size:11px;gap:6px}
  .intro h1{font-size:28px;letter-spacing:-.6px}
  .intro p{font-size:12px}
- .hot{gap:14px}
- .hot button{font-size:11.5px}
  .categories button,.categories button:first-child{font-size:12px;padding-inline:9px}
  .site-overview{padding:16px}
  .site-heading>div{gap:5px}
@@ -433,9 +424,6 @@
  .mast-row>nav{gap:6px}
  .mast-row nav a{font-size:11.5px}
  .header-actions{gap:12px}
- .hot{justify-content:space-between;gap:6px}
- .hot button{font-size:11px}
- .hot button img{width:13px;height:13px}
  .main-search input::placeholder{font-size:12px}
  .directory>.catalog-title h2{font-size:17px}
  .catalog-title h2 span{font-size:11px;min-width:21px}
@@ -472,7 +460,6 @@
  .main-search>svg{width:16px}
  .main-search input::placeholder{font-size:11.5px}
  .main-search [data-slot=button]{width:52px}
- .hot button{font-size:10px}
  .family-icons{gap:6px}
  .directory-grid .group-previews a:nth-child(2){display:none}
  .source-switch button{padding-inline:6px}

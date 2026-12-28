@@ -5,6 +5,9 @@ import { cn } from "./utils"
 
 type NativeSelectProps = Omit<React.ComponentProps<"select">, "size"> & {
   size?: "sm" | "default"
+  pickerStyle?: "family"
+  renderOption?: (option: HTMLOptionElement) => React.ReactNode
+  renderValue?: (value: string) => React.ReactNode
 }
 
 type Picker = {
@@ -15,9 +18,9 @@ type Picker = {
 
 // Check the rendered control as well as browser support. Embedded webviews can
 // expose the CSS syntax while still drawing the operating system's menu.
-function needsPicker(select: HTMLSelectElement) {
+function needsPicker(select: HTMLSelectElement, renderOption?: NativeSelectProps["renderOption"], renderValue?: NativeSelectProps["renderValue"]) {
   return !select.multiple && !select.matches(":disabled") &&
-    getComputedStyle(select).appearance !== "base-select"
+    (!!renderOption || !!renderValue || getComputedStyle(select).appearance !== "base-select")
 }
 
 function openPicker(select: HTMLSelectElement): Picker {
@@ -44,7 +47,7 @@ function revealOption(node: HTMLDivElement | null) {
 
 // The select remains the focus target and the sole form field. Read its live
 // options so fragments, optgroups and component-generated choices all work.
-function useSelectPicker(props: NativeSelectProps) {
+function useSelectPicker(props: Omit<NativeSelectProps, "renderOption" | "renderValue" | "size" | "pickerStyle">, renderOption?: NativeSelectProps["renderOption"], renderValue?: NativeSelectProps["renderValue"], pickerStyle?: NativeSelectProps["pickerStyle"]) {
   const id = React.useId()
   const [picker, setPicker] = React.useState<Picker | null>(null)
   const search = React.useRef({ text: "", time: 0 })
@@ -78,7 +81,7 @@ function useSelectPicker(props: NativeSelectProps) {
 
   function keyDown(event: React.KeyboardEvent<HTMLSelectElement>) {
     props.onKeyDown?.(event)
-    if (event.defaultPrevented || !needsPicker(event.currentTarget)) return
+    if (event.defaultPrevented || !needsPicker(event.currentTarget, renderOption, renderValue)) return
     const { key, altKey } = event
     const toggle = key === "F4" || (altKey && (key === "ArrowDown" || key === "ArrowUp"))
     if (!picker) {
@@ -121,11 +124,11 @@ function useSelectPicker(props: NativeSelectProps) {
     onKeyDown: keyDown,
     onMouseDown(event) {
       props.onMouseDown?.(event)
-      if (event.button === 0 && needsPicker(event.currentTarget)) event.preventDefault()
+      if (event.button === 0 && needsPicker(event.currentTarget, renderOption, renderValue)) event.preventDefault()
     },
     onClick(event) {
       props.onClick?.(event)
-      if (event.defaultPrevented || !needsPicker(event.currentTarget)) return
+      if (event.defaultPrevented || !needsPicker(event.currentTarget, renderOption, renderValue)) return
       event.preventDefault()
       setPicker(picker ? null : openPicker(event.currentTarget))
     },
@@ -138,7 +141,7 @@ function useSelectPicker(props: NativeSelectProps) {
     <Popover.Portal>
       <Popover.Positioner anchor={picker.select} align="start" sideOffset={4} collisionPadding={10}
         positionMethod="fixed" className="z-[250]">
-        <Popover.Popup id={id} role="listbox" className="select-picker" dir={getComputedStyle(picker.select).direction}
+        <Popover.Popup id={id} role="listbox" className={"select-picker"+(pickerStyle==="family"?" select-picker-family":"")} dir={getComputedStyle(picker.select).direction}
           initialFocus={false} finalFocus={false} onMouseDown={event => event.preventDefault()}
           aria-label={props["aria-label"]} aria-labelledby={props["aria-labelledby"]}>
           {picker.options.map((option, index) => {
@@ -151,7 +154,7 @@ function useSelectPicker(props: NativeSelectProps) {
                 aria-disabled={disabled} data-active={option === picker.active}
                 ref={option === picker.active ? revealOption : undefined}
                 onClick={event => { event.preventDefault(); if (!disabled) choose(option) }}>
-                {option.label}{option.selected && <CheckIcon size={15} aria-hidden="true" />}
+                {renderOption?.(option)??option.label}{option.selected && <CheckIcon size={15} aria-hidden="true" />}
               </div>
             </React.Fragment>
           })}
@@ -165,9 +168,13 @@ function useSelectPicker(props: NativeSelectProps) {
 function NativeSelect({
   className,
   size = "default",
+  pickerStyle,
+  renderOption,
+  renderValue,
   ...props
 }: NativeSelectProps) {
-  const { handlers, menu } = useSelectPicker(props)
+  const { handlers, menu } = useSelectPicker(props, renderOption, renderValue, pickerStyle)
+  const selectedValue = typeof props.value === "string" ? props.value : typeof props.defaultValue === "string" ? props.defaultValue : ""
   return (
     <div
       className={cn(
@@ -180,11 +187,13 @@ function NativeSelect({
     >
       <select
         data-slot="native-select"
+        data-custom-value={renderValue?"true":undefined}
         data-size={size}
         className="h-8 w-full min-w-0 appearance-none rounded-md border border-input bg-transparent py-1 pe-8 ps-2.5 text-sm transition-colors outline-none select-none placeholder:text-muted-foreground focus-visible:border-ring disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-[size=sm]:py-0.5 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50"
         {...props}
         {...handlers}
       />
+      {renderValue&&<span data-slot="native-select-value" aria-hidden="true">{renderValue(selectedValue)}</span>}
       <ChevronDownIcon
         className="pointer-events-none absolute top-1/2 end-2.5 size-4 -translate-y-1/2 text-muted-foreground select-none"
         aria-hidden="true"

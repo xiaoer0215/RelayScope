@@ -15,6 +15,7 @@ const routes:Record<string,Page[]>={
   "account/voucher":["offers","account/benefits"],"account/trial":["offers","account/benefits"],
   "account/trial-token":["offers","account/benefits"],trial:["offers","account/benefits"],
   verification:["verify"],"verification/models":["verify"],"verification/plans":["verify"],
+  "verification/home-plans":["verify"],"verification/home-jobs":["verify"],
   "verification/identity-reference":["verify"],"verification/library":["verify"],"verification/pelican":["verify"],
   "verification/custom":["verify"],"verification/public-reports":["verify"],"verification/progress/:id":["verify"],
   "verification/jobs":["verify"],"verification/jobs/:id":["verify"],"verification/jobs/:id/finish":["verify"],

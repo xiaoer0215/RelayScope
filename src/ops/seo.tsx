@@ -10,6 +10,7 @@ import {accountPageOptions,publicPageOptions} from "../page-visibility"
 import {defaultBranding,type Branding} from "../config"
 import type {Target} from "../health"
 import {hasPermission} from "../access"
+import {HomeVerificationSettings} from "./home-verification-settings"
 
 export function MonitoringSource({value,onChange}:{value:Target,onChange?:(target:Target)=>void}){
   const {data}=useOps()
@@ -99,6 +100,9 @@ export function SeoSettings(){
   }}>
     <NavigationShortcut/>
     <MonitoringSource value={draft.defaultTarget??"api"} onChange={defaultTarget=>set({defaultTarget})}/>
+    <HomeVerificationSettings value={draft.homeVerificationModels} popular={draft.homeVerificationPopularModels}
+      update={homeVerificationModels=>set({homeVerificationModels})}
+      updatePopular={homeVerificationPopularModels=>set({homeVerificationPopularModels})}/>
     <Block title={tr("网站资料")} help={tr("用于导航、首页和搜索结果。服务商详情会自动加入名称和域名。")}>
       <div className="form-grid">
         <label>{tr("网站名称")}<Input name="name" required maxLength={36} value={draft.name} onChange={e=>set({name:e.target.value})}/></label>

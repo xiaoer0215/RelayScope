@@ -7,7 +7,7 @@ import {syncBuiltinESMExports} from "node:module"
 import dns from "node:dns/promises"
 import https from "node:https"
 import {instance,admin,member,browser} from "./support.mjs"
-import {saveService,getServices,getModels} from "../server/repository.ts"
+import {saveService,getServices,getModels,publicSummarySnapshot} from "../server/repository.ts"
 import {getSuites} from "../server/suites.ts"
 import {installCatalogModels} from "../server/model-catalog.ts"
 import {publicAnnouncements,recognize} from "../server/detect.ts"
@@ -21,7 +21,7 @@ import {landingRedirect} from "../server/public-landing.ts"
 import {readWebsite} from "../server/probe/directory-web.ts"
 import {writeSample} from "../server/probe/service.ts"
 import {snapshotMeasurements} from "../server/sample-days.ts"
-import {inBeijing,slotMs,decodeOutcome,outcome} from "../src/sample-series.ts"
+import {inBeijing,slotMs,decodeOutcome,outcome,websiteTone} from "../src/sample-series.ts"
 import {historyFor,installMonitoring,overviewFor,totalsFor} from "../src/health.ts"
 import {installConfig,initialConfig} from "../src/config.ts"
 import {defaults,groupMatcher,hydrateProvider,planCount,publishedGroup,publishedGroups,sitePath} from "../src/data.ts"
@@ -32,6 +32,33 @@ const group={id:"g1",name:"通用组",use:"问答",ratio:1,protocol:"openai",mod
 const site={name:"云舟",id:"directory-12",summary:"测试云舟",domain:"www.boat.example",revision:0,active:true,area:"未提供",registration:"邮箱注册",access:"https://www.boat.example",color:"#2788aa",topics:["综合接入"],notice:"测试",intro:"测试站点",groups:[group]}
 const save=(db,s=site)=>db.transaction(tx=>saveService(tx,s,"QA"))
 const hour=3600000
+
+test("正式模式在公开目录和运营后台隐藏样例服务，同时保留数据库记录",async t=>{
+  const {app,db}=await instance(t,"live","live_sample_visibility")
+  const real=await save(db)
+  const sample={...site,id:"sample-only",index:999,domain:"sample-only.example",simulated:true}
+  await db.run("INSERT INTO services (service_id,ordinal_num,domain,active,revision,profile) VALUES(?,?,?,?,?,?)",
+    [sample.id,sample.index,sample.domain,1,1,JSON.stringify(sample)])
+  await db.run("INSERT INTO service_groups (service_id,group_id,position_num,profile) VALUES(?,?,?,?)",
+    [sample.id,group.id,0,JSON.stringify(group)])
+
+  const visible=await getServices(db,true)
+  assert.deepEqual(visible.map(item=>item.id),[real.id,sample.id])
+  assert.deepEqual((await getServices(db,true,undefined,true)).map(item=>item.id),[real.id])
+  assert.deepEqual((await publicSummarySnapshot(db)).services.map(item=>item.id),[real.id])
+
+  const {request}=await browser(app)
+  const catalog=await request("catalog/summary?format=compact")
+  assert.deepEqual(catalog.services.map(item=>item.id),[real.id])
+  const current=await app.inject({url:"/api/v1/catalog/summary?format=compact"})
+  const stale=await app.inject({url:"/api/v1/catalog/summary?format=compact",headers:{"if-none-match":current.headers.etag.replace("catalog-v21-","catalog-v20-")}})
+  assert.equal(stale.statusCode,200)
+  assert.deepEqual(stale.json().services.map(item=>item.id),[real.id])
+  const ops=await admin(app)
+  const dashboard=await ops("ops/dashboard")
+  assert.deepEqual(dashboard.services.map(item=>item.id),[real.id])
+  assert.equal((await db.rows("SELECT service_id FROM services WHERE service_id=?",[sample.id])).length,1)
+})
 
 test("广告与管理员置顶保留在首页和服务商库，其他榜单维持自然排序",()=>{
   installConfig(initialConfig,"live")
@@ -54,10 +81,11 @@ test("广告与管理员置顶保留在首页和服务商库，其他榜单维�
   assert.equal(ids({},501)[0],"bravo")
 })
 
-test("官网响应时间精确区分 5 秒和 10 秒，旧数据按当前阈值重新分类",()=>{
-  for(const [ms,status] of [[1,"normal"],[100,"normal"],[4999,"normal"],[5000,"degraded"],[9999,"degraded"],[10000,"down"],[11999,"down"]]){
+test("官网响应时间按 1.2 秒与 6 秒分色，10 秒及以上仍判为超时",()=>{
+  for(const [ms,status,tone] of [[1,"normal","normal"],[100,"normal","normal"],[1200,"normal","normal"],[1201,"degraded","degraded"],[5999,"degraded","degraded"],[6000,"degraded","severe"],[9999,"degraded","severe"],[10000,"down","down"],[11999,"down","down"]]){
     const sample=decodeOutcome(outcome(200,true,ms),true,1)
     assert.equal(sample.status,status)
+    assert.equal(websiteTone(sample),tone)
     assert.equal(sample.latencyMs,ms)
   }
   assert.equal(decodeOutcome(outcome("timeout",false),true,1).status,"down")
@@ -70,7 +98,7 @@ test("官网慢响应计入连通但不计为达标，历史、列表、当前�
   const web={line:"main",target:"web",service:s.id,code:200,nonempty:true}
   await db.transaction(async tx=>{
     await writeSample(tx,{...web,time:end-hour*4,code:502,nonempty:false})
-    await writeSample(tx,{...web,time:end-hour*3,latencyMs:4999})
+    await writeSample(tx,{...web,time:end-hour*3,latencyMs:1200})
     await writeSample(tx,{...web,time:end-hour*2,latencyMs:5000})
     await writeSample(tx,{...web,time:end-hour,latencyMs:9999})
     await writeSample(tx,{...web,time:end-hour,target:"api",group:"g1",model:"gpt",latencyMs:4100})

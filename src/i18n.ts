@@ -47,7 +47,10 @@ export async function initializeLanguage(){
 // Translate only interface strings and known labels. Never send content to a translation service.
 export function tr(source:string,values?:Record<string,string|number>):string{
   const clean=source.trim()
-  const key=keys.get(clean)
+  // Components may pass either the default-language source text or the
+  // stable English key. Supporting both keeps new UI code readable while
+  // preserving the existing source-text translation convention.
+  const key=keys.get(clean)??(Object.hasOwn(defaultDictionary,clean)?clean:undefined)
   if(!key||!i18next.isInitialized)return values?source.replace(/{{(\w+)}}/g,(token,k)=>Object.hasOwn(values,k)?String(values[k]):token):source
   const value=i18next.t(key,{...values,defaultValue:clean})
   return source===clean?value:source.replace(clean,()=>value)

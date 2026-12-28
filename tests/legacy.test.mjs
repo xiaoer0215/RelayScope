@@ -99,7 +99,7 @@ test("有历史分组、无接入协议的站点可检索、推荐和收藏，�
   installCatalog(index.services,index.models)
   const q={...defaults,metric:"",reverse:false,health:"",target:"api"}
   assert.equal(providers.length,2)
-  assert.equal(byId("nexora").id,"nexora")
+  assert.equal(byId("nexora"),undefined)
   assert.deepEqual(catalogResults({...q,q:"stable"}).map(x=>x.p.id),["legacy-8"])
   assert.equal(catalogResults({...q,family:"openai"}).length,2)
   assert.equal(catalogResults({...q,q:"gpt-5.5"})[0].p.id,"legacy-8")
@@ -109,7 +109,7 @@ test("有历史分组、无接入协议的站点可检索、推荐和收藏，�
   assert.equal([...reportResults(q)].length,0)
   assert.equal(rankings().eligible,0)
   const current=byId("legacy-8"),other=byId("legacy-9")
-  const related=relatedProviders(current,undefined,[current,other,{...other,id:"copy",domain:"www.other.example"},byId("nexora")])
+  const related=relatedProviders(current,undefined,[current,other,{...other,id:"copy",domain:"www.other.example"}])
   assert.equal(related.length,1)
   assert.equal(related[0].provider.domain.replace(/^www\./,""),"other.example")
 })

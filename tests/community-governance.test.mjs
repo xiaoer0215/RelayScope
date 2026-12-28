@@ -7,6 +7,7 @@ import {defaultProfile} from "../src/access.ts"
 import {ensureMemberCards} from "../server/community-v2.ts"
 import {migrate} from "../server/schema.ts"
 import {expireCompanyDocuments} from "../server/company.ts"
+import {saveService} from "../server/repository.ts"
 
 const sample={SAMPLE_CATALOG:"1"}
 const photo=async()=> "data:image/png;base64,"+(await sharp({create:{width:12,height:8,channels:3,background:"#a2f0de"}}).png().toBuffer()).toString("base64")
@@ -390,7 +391,9 @@ test("三张图片上限、原图归属和版本隔离，举报、官方回复�
 })
 
 test("十条不同低星评价进入风控，拒绝编辑不重复累计，后续新增低星重新打开",async t=>{
-  const {app}=await instance(t,"live","risk",sample)
+  const {app,db}=await instance(t,"live","risk")
+  const group={id:"g1",name:"通用组",use:"问答",ratio:1,protocol:"openai",modelIds:[],rpm:null,concurrency:null}
+  for(let n=0;n<13;n++)await db.transaction(tx=>saveService(tx,{id:"risk-provider-"+n,name:"风控测试服务"+n,domain:"risk-provider-"+n+".example",summary:"测试用真实服务资料。",revision:0,active:true,access:"https://risk-provider-"+n+".example",registration:"邮箱注册",topics:["测试"],groups:[group]},"QA"))
   const ops=await admin(app),user=await member(app,"RegularReader")
   const ids=(await user("catalog")).services.slice(0,13).map(s=>s.id)
   assert.equal(ids.length,13)

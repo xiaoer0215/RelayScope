@@ -4,15 +4,14 @@ import {interruption} from "./batch.ts"
 import {runChannel} from "./channel.ts"
 import {checkClaude} from "./claude-specific.ts"
 import {claudeBudget,claudeRules,claudeHiReference} from "../../src/chanshui-claude.ts"
-import {behaviorPlan,channelMaximum,sampleExtras} from "../../src/verification-plan.ts"
+import {behaviorPlan,channelMaximum,homeVerification,sampleExtras} from "../../src/verification-plan.ts"
 import {channelBudget,channelOptions,injectionBudget,sectionNames,type ChannelPlan} from "../../src/chanshui-score.ts"
 import {illustrate} from "./personal-illustration.ts"
 import {VerificationJobs} from "./jobs.ts"
 import {activeBank} from "../fingerprint/repository.ts"
 import {referenceSummary} from "../fingerprint/statistics.ts"
-import {numericCoverage} from "../../src/fingerprint-types.ts"
+import {homePlans,planSummary} from "./plan-summary.ts"
 import {resolveModelPlan} from "../../src/chanshui-family.ts"
-import type {FingerprintBank} from "../fingerprint/schema.ts"
 import {detectorsFor,defaultNumericPlan,extensionLimit,recoveryLimit,requestCounts} from "../../src/detection.ts"
 import {randomUUID} from "node:crypto"
 import {z} from "zod"
@@ -24,14 +23,14 @@ import {outcomeSql} from "../report-outcomes.ts"
 import {refreshSummaryScores} from "../historical-scores.ts"
 import {AppError,ephemeralToken,protocolKey,serviceId,shortId} from "../validation.ts"
 import {matchesGroup,visibilityFor,recordVisibility,registerShares} from "./sharing.ts"
-import {getModels,recordChange} from "../repository.ts"
+import {configuration,getModels,recordChange} from "../repository.ts"
 import {defaultSuite,getSuites,suiteUsageReference} from "../suites.ts"
 import {personalSuite} from "./challenges.ts"
 import {recordPersonalHeat} from "../heat.ts"
 import {ProbeFailure,runSuite,singleUseClient} from "./run.ts"
 import {claudeDeclaredLimit,discoverModels,ModelCatalogError} from "./models.ts"
-import {progressSections,aliasPattern,baseAddress,inferBrand,selectProtocol,type PublicPlan,type VerificationProgress} from "../../src/endpoint.ts"
-import {abilityScore,evaluate,type CheckBrief,type CheckResult,type Evidence,type Suite} from "../../src/verification.ts"
+import {progressSections,aliasPattern,baseAddress,inferBrand,selectProtocol,type VerificationProgress} from "../../src/endpoint.ts"
+import {abilityScore,evaluate,type CheckBrief,type CheckResult,type Evidence} from "../../src/verification.ts"
 import type {Model} from "../../src/data.ts"
 import {reportIdentity,reportProvider} from "../../src/report-provider.ts"
 
@@ -64,22 +63,12 @@ export function viewer(req:FastifyRequest){
 function modelFallback(alias:string):Model{
   return {id:"",alias,brand:inferBrand(alias),name:"自定义模型",family:"其他",vendor:"自定义",type:"通用"}
 }
-function planSummary(s:Suite,model:Model,bank:FingerprintBank):PublicPlan{
-  const detectors=detectorsFor(s),config={...defaultNumericPlan,...s.numeric}
-  const on=(id:string)=>detectors.find(item=>item.id===id)!
-  const {references,covered}=numericCoverage(bank.numeric.models,[model.alias,...s.aliases??[]],s.numeric)
-  const counts=requestCounts(s,{dynamicTasks:4}),numeric=counts.numeric,comparisons=counts.comparisons
-  return {channel:s.channel,usageReference:suiteUsageReference(s,model.alias),model:s.model,brand:model.brand,vendor:model.vendor,name:model.name,alias:model.alias,
-    claudeChecks:claudeRules(model.alias,s.adapter)?s.claudeChecks!==false:undefined,
-    number:s.number,enabled:s.enabled,adapter:s.adapter,taskEngine:s.taskEngine,taskCount:counts.tasks,
-    ready:!!s.baseline&&comparisons>=6||numeric>=config.minimumSamples&&references.length>0,comparisonCount:comparisons,aliases:s.aliases??[],detectors,
-    tokenizerRequests:requestCounts(s,{tokenizerProbes:bank.tokenizer?.probes.length}).tokenizer,
-    fullRequests:counts.total,quickRequests:on("ability").enabled?Math.max(1,Math.min(3,on("ability").requestBudget)):1,
-    numeric:{behavior:config.behavior!==false,samples:numeric,minimumSamples:config.minimumSamples,extensionBudget:covered?extensionLimit(config,numeric):0,recoveryBudget:covered?recoveryLimit(config,numeric):0,
-      referenceIds:references,ready:numeric>=config.minimumSamples&&covered,bankId:bank.id,bankLabel:bank.label,modelCount:bank.numeric.models.length}}
-}
+const homeRequest=modelListRequest.extend({
+  model:shortId,alias:z.string().max(80).regex(aliasPattern),suiteNumber:z.number().int().positive(),
+  bankId:z.string().min(1).max(64),requestLimit:z.number().int().min(1).max(256),progressId:z.uuid()
+}).strict()
 
-async function runPersonal(input:z.infer<typeof request>,db:Database,signal:AbortSignal,onProgress?:(progress:VerificationProgress)=>void){
+async function runPersonal(input:z.infer<typeof request>,db:Database,signal:AbortSignal,onProgress?:(progress:VerificationProgress)=>void,homeModel?:string){
   const url=baseAddress(input.address,input.protocol)
   if(!url)throw new AppError(400,"地址格式与协议不符，请填写不含参数或账号的 HTTPS 根地址")
   if(!input.token)throw new AppError(400,"请填写本次 API Key")
@@ -103,6 +92,12 @@ async function runPersonal(input:z.infer<typeof request>,db:Database,signal:Abor
   if(input.tokenizer&&(input.kind!=="full"||!bank.tokenizer||!detectorsFor(suite).some(item=>item.id==="tokenizer"&&item.enabled)))
     throw new AppError(409,"分词器检查不可用，请刷新后重试")
   const numeric=input.kind==="full"?planSummary(plan,model,bank).numeric:undefined
+  if(homeModel){
+    const {settings:{branding}}=await configuration(db)
+    if(branding.hiddenPages.includes("verify")||!branding.homeVerificationModels.includes(homeModel)||
+      model.id!==homeModel||model.alias!==input.alias||!numeric?.ready)
+      throw new AppError(409,"检测方案已更新，请刷新后重试")
+  }
   const behavior=behaviorPlan(numeric,!!input.behavior)
   if(input.behavior&&(!behavior.available||input.requestLimit===undefined))throw new AppError(409,"检测方案已更新，请刷新后重试")
   if(input.recovery&&input.recovery>(numeric?.recoveryBudget??0))
@@ -603,9 +598,9 @@ export function registerPersonal(app:FastifyInstance,db:Database){
     try{return request.parse(body)}
     finally{if(body&&typeof body==="object")delete body.token}
   }
-  const perform=(input:z.infer<typeof request>,key:string)=>async(signal:AbortSignal,progress:(value:VerificationProgress)=>void,cancel:AbortSignal)=>{
+  const perform=(input:z.infer<typeof request>,key:string,homeModel?:string)=>async(signal:AbortSignal,progress:(value:VerificationProgress)=>void,cancel:AbortSignal)=>{
     try{
-      const {brief,safe,image}=await runPersonal(input,db,signal,progress)
+      const {brief,safe,image}=await runPersonal(input,db,signal,progress,homeModel)
       delete input.token
       if(cancel.aborted)throw new AppError(408,"检测已取消")
       const share=input.share!==false&&!safe.evidence.partial
@@ -684,6 +679,38 @@ export function registerPersonal(app:FastifyInstance,db:Database){
         return {state:"failed",failure:"timeout",durationMs:Date.now()-startedAt,
           call:{protocol:input.protocol,stage:"pelican",status:"incomplete",limit:drawingTokenLimit(input.protocol),usage:error.usage}} satisfies DrawingResult
       }finally{input.token="";reply.raw.off("close",cancel)}
+  })
+  app.get("/api/v1/verification/home-plans",async(_req,reply)=>{
+    const {settings}=await configuration(db)
+    reply.header("Cache-Control","no-store")
+    const display=settings.branding.homeVerificationModels
+    const popular=settings.branding.homeVerificationPopularModels
+    const order=[...popular,...display.filter(id=>!popular.includes(id))]
+    const byModel=new Map((await homePlans(db,display)).map(plan=>[plan.model,plan]))
+    return order.flatMap(model=>{
+      const plan=byModel.get(model)
+      return plan?[{...plan,popular:popular.includes(model)}]:[]
+    })
+  })
+  app.post("/api/v1/verification/home-jobs",{onRequest:app.csrfProtection,config:rate(6,120000),bodyLimit:6200},async req=>{
+    const body=req.body as {token?:string}
+    let data:z.infer<typeof homeRequest>
+    try{data=homeRequest.parse(body)}
+    finally{if(body&&typeof body==="object")delete body.token}
+    try{
+      const {settings}=await configuration(db)
+      const allowed=settings.branding.homeVerificationModels
+      const [plan]=allowed.includes(data.model)?await homePlans(db,[data.model]):[]
+      if(!plan||data.alias!==plan.alias||data.suiteNumber!==plan.number||data.bankId!==plan.numeric.bankId)
+        throw new AppError(409,"检测方案已更新，请刷新后重试")
+      const {options}=homeVerification(plan,data.address)
+      if(data.protocol!==options.protocol||!baseAddress(data.address,options.protocol))
+        throw new AppError(400,"地址格式与协议不符，请填写不含参数或账号的 HTTPS 根地址")
+      if(data.requestLimit!==options.requestLimit)throw new AppError(409,"检测请求次数已变化，请刷新后重试。")
+      const input=request.parse({...options,address:data.address,token:data.token,progressId:data.progressId})
+      try{return jobs.start(owner(req),perform(input,viewer(req),plan.model),input.progressId)}
+      catch(error){delete input.token;throw error}
+    }finally{data.token=""}
   })
   app.get<{Querystring:{withDefaults?:string}}>("/api/v1/verification/plans",async req=>{
     const catalog=await getModels(db),suites=await getSuites(db,catalog),bank=await activeBank(db)

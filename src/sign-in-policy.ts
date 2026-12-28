@@ -35,6 +35,7 @@ export function protectedActions(path:string,payload:unknown):ChallengeAction[]{
     case "account/password/reset":return ["reset"]
     case "account/email/request":
       return body.purpose==="register"||body.purpose==="login"||body.purpose==="reset"?[body.purpose]:[]
+    case "verification/home-jobs":return ["verify"]
     case "verification":case "verification/jobs":case "verification/custom":
       return body.pelican===true?["verify","pelican"]:["verify"]
     case "verification/pelican":case "account/pelican":case "ops/pelican":return ["pelican"]

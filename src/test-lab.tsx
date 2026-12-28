@@ -10,7 +10,8 @@ import type {DrawingResult} from "./usage"
 import {newTabProps,href,tr} from "./i18n"
 import {useEffect,useMemo,useRef,useState} from "react"
 import {ArrowRight,Bike,Fingerprint,FlaskConical,Globe2,Image,Database,KeyRound,Layers3,LockKeyhole,Play,RefreshCw,ScanSearch,ScanLine,ShieldCheck,Wrench,Zap} from "lucide-react"
-import {ChallengeCancelled,get,messageFor,post,RequestError} from "./api"
+import {ChallengeCancelled,get,messageFor,post} from "./api"
+import {runVerification} from "./verification-job"
 import {models,providers,protocols,publishedGroup,ratioText} from "./data"
 import {Link,useApp} from "./state"
 import {useTokenModels} from "./use-token-models"
@@ -21,7 +22,7 @@ import {NativeSelect} from "./ui/native-select"
 import {Button} from "./ui/button"
 import {detectorsFor,detectorDescriptions} from "./detection"
 import {Duration,VerificationProgressPanel} from "./verification-progress"
-import {aliasPattern,baseAddress,sameAccess,inferBrand,inferProtocol,protocolSources,selectProtocol,requestDestination,type PlanCatalog,type TestKind,type VerificationProgress,type VerificationJob} from "./endpoint"
+import {aliasPattern,baseAddress,sameAccess,inferBrand,inferProtocol,protocolSources,selectProtocol,requestDestination,type PlanCatalog,type TestKind,type VerificationProgress} from "./endpoint"
 
 function verificationPlan(catalog:PlanCatalog|undefined,name:string){
   if(!catalog||!name)return
@@ -217,30 +218,10 @@ export function TestLab(){
       requestAnimationFrame(()=>document.getElementById("verification-progress")?.scrollIntoView({block:"start",behavior:"instant"}))
     }
     try{
-      let job:VerificationJob
-      try{job=await post<VerificationJob>("verification/jobs",payload,controller.signal,startProgress)}
-      catch(error){
-        if(controller.signal.aborted||!jobId.current)throw error
-        // Recover the known job ID without resubmitting any paid upstream calls.
-        try{job=await get<VerificationJob>("verification/jobs/"+progressId,controller.signal)}
-        catch{throw error}
-      }
-      payload.token=""
-      while(!controller.signal.aborted){
-        setProgress(job.progress)
-        if(job.reportId){jobId.current="";go("#/check/"+job.reportId);return}
-        if(job.progress.status==="cancelled"){notify(tr("检测已取消"));break}
-        if(job.progress.status==="failed")throw new RequestError(job.error??tr("检测未完成，请检查接口后重试"),502)
-        await new Promise(resolve=>window.setTimeout(resolve,900))
-        for(let attempt=0;;attempt++){
-          try{job=await get<VerificationJob>("verification/jobs/"+progressId,controller.signal);setConnectionIssue(false);break}
-          catch(error){
-            if(controller.signal.aborted||error instanceof RequestError&&error.status===404||attempt>=8)throw error
-            setConnectionIssue(true)
-            await new Promise(resolve=>window.setTimeout(resolve,Math.min(5000,1000+attempt*500)))
-          }
-        }
-      }
+      const reportId=await runVerification({path:"verification/jobs",payload,signal:controller.signal,
+        onDispatch:startProgress,progress:setProgress,reconnect:setConnectionIssue})
+      if(reportId){jobId.current="";go("#/check/"+reportId)}
+      else if(!controller.signal.aborted)notify(tr("检测已取消"))
     }catch(error){
       if(error instanceof ChallengeCancelled)return
       if(!controller.signal.aborted)notify(messageFor(error),"error")

@@ -1,9 +1,9 @@
-import {tr} from "./i18n"
+import {language,tr} from "./i18n"
 import {Fragment,useSyncExternalStore,useMemo,useState,useRef,type KeyboardEvent} from "react"
 import { ArrowRight,ArrowUpRight,ChevronLeft,ChevronRight,Clock3,Info,Search } from "lucide-react"
 import { protocols,requestPath,sitePath,type Group,type Model,type Provider } from "./data"
-import {defaultPeriod,hoursPerBucket,monitorRevision,onWebChange,siteApiOverview,historyFor,overviewFor,latestFor,descriptions,periods,dateTime,rangeLabel,clock,snapshot,percent,interval,type Status,type Overview,type OverviewBucket,type Period,type Target,type Bucket,type History,type SiteApiOverview} from "./health"
-import {slowWebsiteMs,verySlowWebsiteMs} from "./sample-series"
+import {defaultPeriod,hoursPerBucket,monitorRevision,onWebChange,siteApiOverview,historyFor,overviewFor,latestFor,descriptions,periods,dateTime,rangeLabel,clock,snapshot,percent,interval,type Overview,type OverviewBucket,type Period,type Target,type Bucket,type History,type SiteApiOverview} from "./health"
+import {criticalSlowWebsiteMs,slowWebsiteMs,verySlowWebsiteMs,websiteTone,type WebsiteTone} from "./sample-series"
 import {stampLabel} from "./api"
 import {Link,useApp} from "./state"
 import {catalogResults,monitorPath,paginate} from "./catalog"
@@ -15,9 +15,18 @@ import {Input} from "./ui/input"
 import {NativeSelect} from "./ui/native-select"
 import {Table,TableHead,TableHeader,TableRow,TableCell,TableBody} from "./ui/table"
 
-export const websiteRateNote="官网在线率为达标次数除以实际采样次数。橙色慢响应计入连通，慢响应和失败均降低在线率，未采样不计入。"
-export function StatusDot({status,prefix=""}:{status:Status,prefix?:string}){
-  return <span className={"status-text "+status}><i/>{prefix}{tr(descriptions[status])}</span>
+const seconds=new Intl.NumberFormat(language,{maximumFractionDigits:3})
+export const websiteSeconds={
+  limit:seconds.format(slowWebsiteMs/1000),
+  red:seconds.format(criticalSlowWebsiteMs/1000),
+  timeout:seconds.format(verySlowWebsiteMs/1000)
+}
+export const websiteRateNote="官网在线率为达标次数除以实际采样次数。慢响应仍算连通，但与失败一样会降低在线率。未采样的时段不计入。"
+export function slowResponseNote(){
+  return tr("官网已连通，但响应时间超过 {{limit}} 秒，本次未达标。",{limit:websiteSeconds.limit})
+}
+export function StatusDot({status,prefix=""}:{status:WebsiteTone,prefix?:string}){
+  return <span className={"status-text "+status}><i/>{prefix}{tr(status==="severe"?"慢响应":descriptions[status])}</span>
 }
 export function Legend(){
   return <div className="history-legend">
@@ -38,9 +47,10 @@ export function useSiteApiOverview(p:Provider,period:Period){
 export function WebsiteLegend(){
   return <div className="web-legend" aria-label={tr("官网响应时间")}>
     <span>{tr("每小时检测")}</span>
-    <span className="normal"><i/>&lt; {slowWebsiteMs/1000} s</span>
-    <span className="degraded"><i/>{slowWebsiteMs/1000}–&lt;{verySlowWebsiteMs/1000} s</span>
-    <span className="down"><i/>≥ {verySlowWebsiteMs/1000} s / {tr("异常")}</span>
+    <span className="normal"><i/>≤ {websiteSeconds.limit} s</span>
+    <span className="degraded"><i/>{websiteSeconds.limit} s &lt; t &lt; {websiteSeconds.red} s</span>
+    <span className="severe"><i/>{websiteSeconds.red} s ≤ t &lt; {websiteSeconds.timeout} s</span>
+    <span className="down"><i/>≥ {websiteSeconds.timeout} s / {tr("异常")}</span>
     <span className="unscheduled"><i/>{tr("未采样")}</span>
   </div>
 }
@@ -59,7 +69,7 @@ function bucketLabel(bucket:OverviewBucket){
   if(!bucket.failed&&bucket.slow)return tr("官网响应较慢")
   return tr(descriptions[bucket.status])
 }
-export function Timeline({history,onSelect,name,active=-1,highlighted=-1,large=false,onHighlight}:{history:Pick<Overview,"buckets"|"target">,onSelect:(index:number)=>void,name:string,active?:number,highlighted?:number,large?:boolean,onHighlight?:(index:number)=>void}){
+export function Timeline({history,onSelect,name,active=-1,highlighted=-1,onHighlight}:{history:Pick<Overview,"buckets"|"target">,onSelect:(index:number)=>void,name:string,active?:number,highlighted?:number,onHighlight?:(index:number)=>void}){
   const [hover,setHover]=useState(-1)
   const [align,setAlign]=useState(50)
   const [below,setBelow]=useState(false)
@@ -91,13 +101,13 @@ export function Timeline({history,onSelect,name,active=-1,highlighted=-1,large=f
   const preview=hover>=0?hover:highlighted
   const position=b?hover:active>=0?active:buckets.length-1
   const current=buckets[position]??buckets.at(-1)!
-  return <div className={"timeline"+(large?" large":"")} ref={bar}
+  return <div className="timeline" ref={bar}
     role="slider" aria-label={name+tr(" 历史，按方向键浏览，回车查看记录")}
     aria-valuenow={position+1} aria-valuemin={1} aria-valuemax={buckets.length}
     aria-valuetext={rangeLabel(current.start,current.end)+" "+bucketLabel(current)+" "+bucketDetail(current,web)}
     tabIndex={0} onPointerLeave={()=>highlight(-1)} onKeyDown={keydown}
     onFocus={e=>{if(e.currentTarget.matches(":focus-visible"))focus(position)}} onBlur={()=>highlight(-1)}>
-    {buckets.map((t,i)=><span key={t.start} className={t.status+(i===active?" active":"")+(i===preview?" hovered":"")}
+    {buckets.map((t,i)=><span key={t.start} className={(web?websiteTone(t):t.status)+(i===active?" active":"")+(i===preview?" hovered":"")}
       data-schedule={t.coverage?undefined:t.expected?"missed":"unscheduled"}
       data-segment={i} onPointerEnter={e=>{if(e.pointerType!=="touch")focus(i)}} onClick={()=>{highlight(-1);onSelect(i)}}><i/></span>)}
     {buckets.some(t=>t.coverage>0)&&<span aria-hidden="true" className="timeline-sheen" style={{maskSize:100/buckets.length+"% 100%"}}/>}
@@ -150,7 +160,7 @@ export function Monitor(){
         return <div key={p.id} className="monitor-line">
           <Link to={sitePath(p,g,model)+(g&&!isApi?"&target=web":"")+(range?"&period="+range:"")} className="provider-name"><SiteMark p={p}/>{p.name}</Link>
           <span className="subject">{isApi?g&&model?<>{g.name}<small>{model.name}</small></>:tr("暂无监测分组"):p.simulated?tr("样例官网未配置"):tr("在线率")}</span>
-          <Link className="last" to={path}><StatusDot status={h.latest.status}/></Link>
+          <Link className="last" to={path}><StatusDot status={isApi?h.latest.status:websiteTone(h.latest)}/></Link>
           <Timeline key={r.period+r.target+model?.id+g?.id} history={h} name={p.name+" "+(isApi?"API":tr("官网"))} onSelect={i=>go("#/"+monitorPath(p,g,r.target,range,i,model))}/>
           <span className="rate" title={isApi?undefined:websiteBreakdown(h)}><small>{rateLabel} </small>{percent(h.uptime)}</span>
           <span className="coverage" title={isApi?undefined:websiteBreakdown(h)}><small>{countLabel} </small>{h.qualified} / {h.coverage}</span>
@@ -194,7 +204,7 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
         const result=missing?tr(web?"这一时刻没有采样，已从在线率的分母中排除。":"这一时刻没有采样，已从可用率的分母中排除。"):
           !/^\d{3}$/.test(s.code)&&s.code!=="超时"?tr(s.note):
           s.code==="超时"||web&&Number(s.latencyMs)>=verySlowWebsiteMs?tr("没有在规定时间内收到响应。"):
-          web&&s.status==="degraded"?tr("官网已连通，但响应时间达到 5 秒，未计入达标次数。"):
+          web&&s.status==="degraded"?slowResponseNote():
           web&&failed&&Number(s.code)>=300?tr("官网返回 HTTP {{code}}，未获取到页面内容。",{code:s.code}):
           s.code==="503"?tr("服务暂时不可用，本次请求失败。"):
           s.code==="429"?tr("请求受到限流，本次调用没有返回模型回复。"):
@@ -206,7 +216,7 @@ function SampleList({bucket,p,g,model,index}: {bucket:Bucket,p:Provider,g:Group,
               onClick={()=>{setOffset(page);patch({sample:open?-1:id,section:"checks",num:r.num})}}>
               <ChevronRight size={13}/>{r.period==="day"?clock(s.time):dateTime(s.time)}
             </button></TableCell>
-            <TableCell><span className={"status-text "+s.status}><i/>{tr(s.note)}{web&&s.latencyMs?" · "+s.latencyMs+" ms":""}</span></TableCell>
+            <TableCell><span className={"status-text "+(web?websiteTone(s):s.status)}><i/>{tr(s.note)}{web&&s.latencyMs?" · "+s.latencyMs+" ms":""}</span></TableCell>
             <TableCell>{/^\d{3}$/.test(s.code)?s.code:"—"}</TableCell>
           </TableRow>
           {open&&<TableRow className="sample-detail"><TableCell colSpan={3}>
@@ -280,7 +290,7 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
           </NativeSelect>
           <Button variant="outline" size="icon-sm" aria-label={tr("下一时段")} disabled={active===h.buckets.length-1} onClick={()=>patch({bucket:active+1,section:"checks"})}><ChevronRight/></Button>
         </div>
-        {selected.coverage?<StatusDot status={selected.status}/>:<span className={"status-text "+(selected.expected?"missed":"unscheduled")}><i/>{bucketLabel(selected)}</span>}
+        {selected.coverage?<StatusDot status={web?websiteTone(selected):selected.status}/>:<span className={"status-text "+(selected.expected?"missed":"unscheduled")}><i/>{bucketLabel(selected)}</span>}
       </div>
       <span>{bucketDetail(selected,web)}{web&&selected.coverage>0&&<> · {tr("在线率")} {percent(selected.uptime)}</>}</span>
     </div>
@@ -301,7 +311,7 @@ export function Evidence({p,g,model,h}:{p:Provider,g:Group,model:Model,h:History
               event?.scrollIntoView({block:"center"})
             })
           }}>
-            <div><span className={"status-text "+start.status}><i/>{tr(start.note)}</span><span>{list.length} {tr("次")}</span></div>
+            <div><span className={"status-text "+(web?websiteTone(start):start.status)}><i/>{tr(start.note)}</span><span>{list.length} {tr("次")}</span></div>
             <div>{rangeLabel(start.time,finish)}<ArrowRight size={15}/></div>
           </button>
         })}

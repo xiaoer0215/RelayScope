@@ -8,7 +8,7 @@ import {mode,settings} from "./config"
 import {gptModelLabel} from "./gpt-models"
 import {snapshot} from "./health"
 import {RankingMethod} from "./leaderboard"
-import {websiteRateNote} from "./monitor"
+import {websiteRateNote,websiteSeconds} from "./monitor"
 import { Link,useApp } from "./state"
 import { Crumbs } from "./shared"
 
@@ -74,7 +74,7 @@ export function About(){
     <p>{tr("官网记录页面能否正常访问。API 记录指定分组和模型能否返回有效回复。没有筛选条件时，优先展示最近有公开验真或有效采样的模型。搜索特定模型或从模型库进入时，页面会显示所选模型的监测结果。站点监测记录还可切换分组与模型。一次成功仅能说明这个分组里的该模型在当时能返回内容。")}</p>
     <NumberedHeading number={4} title={tr("状态柱怎么读？")}/>
     <p>{tr("数据截至")} {snapshot}{tr("。近 24 小时每格 1 小时，近 7 天每格 7 小时，近 30 天每格 24 小时。点选时间柱可查看采样明细。")}</p>
-    <p>{tr("官网每小时检测一次。绿色表示响应不足 5 秒，橙色表示 5 至不足 10 秒，红色表示达到 10 秒或访问失败。浅蓝柱表示未采样。")}</p>
+    <p>{tr("官网每小时检测一次。响应时间不超过 {{limit}} 秒为绿色，超过 {{limit}} 秒且不足 {{red}} 秒为橙色，达到 {{red}} 秒或访问失败为红色。达到 {{timeout}} 秒视为超时。浅蓝色表示未采样。",websiteSeconds)}</p>
     <NumberedHeading number={5} title={tr("在线率、可用率与采样覆盖")}/>
     <p>{tr(websiteRateNote)}</p>
     <p>{tr("API 可用率为成功次数除以有效采样次数。缺测只影响覆盖率，API 返回 HTTP 200 但回复为空也计为失败。")}</p>

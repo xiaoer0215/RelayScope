@@ -96,6 +96,10 @@ export function inferBrand(id:string){
 }
 export type DetectorPlan={id:string,label:string,category:string,enabled:boolean,order:number,timeoutMs:number,requestBudget:number,passThreshold:number,warningThreshold:number}
 export type PublicPlan={claudeChecks?:boolean,taskEngine?:"chanshui"|"custom",channel?:import("./chanshui-score.ts").ChannelPlan,usageReference?:import("./chanshui-claude.ts").ClaudeUsageReference|null,model:string,brand:string,vendor:string,name:string,alias:string,number:number,enabled:boolean,adapter:string,ready:boolean,taskCount:number,comparisonCount:number,aliases:string[],detectors:DetectorPlan[],tokenizerRequests?:number,fullRequests?:number,quickRequests?:number,numeric?:{behavior?:boolean,samples:number,minimumSamples:number,extensionBudget?:number,recoveryBudget?:number,referenceIds:string[],ready:boolean,bankId:string,bankLabel:string,modelCount:number}}
+export type HomePlan=Pick<PublicPlan,"model"|"name"|"alias"|"brand"|"number"|"channel"|"tokenizerRequests">&{
+  popular?:boolean
+  numeric:Pick<NonNullable<PublicPlan["numeric"]>,"samples"|"extensionBudget"|"recoveryBudget"|"behavior"|"bankId">
+}
 export type TestKind="full"|"quick"
 export type PlanCatalog={
   optionsVersion?:number

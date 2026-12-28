@@ -4,8 +4,14 @@ import type {WebReading} from "./contracts.ts"
 // A contiguous run stores [start in the same clock as catalog.end, number of slots, outcome].
 // Zero is a timeout. Add 1000 only when a 2xx reply contains usable content.
 // Values above 2000 preserve the exact elapsed ms of a successful HTTP 200 homepage.
-export const slowWebsiteMs=5000
+export const slowWebsiteMs=1200
+export const criticalSlowWebsiteMs=6000
 export const verySlowWebsiteMs=10000
+export type WebsiteTone=Sample["status"]|"severe"
+export function websiteTone(sample:Pick<Sample,"status"|"latencyMs">):WebsiteTone{
+  if(sample.status==="degraded"&&(sample.latencyMs??0)>=criticalSlowWebsiteMs)return "severe"
+  return sample.status
+}
 export function isWebsiteReading(value:unknown):value is WebReading{
   if(!value||typeof value!=="object")return false
   const {time,checkedAt,status,code,note,latencyMs}=value as Partial<WebReading>
@@ -45,7 +51,7 @@ export function decodeOutcome(packed:number,web:boolean,time:number):Sample{
   if(web&&packed>2000){
     const latencyMs=packed-2000
     if(latencyMs>=verySlowWebsiteMs)return {time,code:"200",note:"请求超时",status:"down",latencyMs}
-    const slow=latencyMs>=slowWebsiteMs
+    const slow=latencyMs>slowWebsiteMs
     return {time,code:"200",note:slow?"官网响应较慢":"页面可访问",status:slow?"degraded":"normal",latencyMs}
   }
   const ok=packed>=1000

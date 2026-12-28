@@ -58,7 +58,7 @@ const reports=["site","verify","ops"]
 const workspaces=["account","ops"]
 const communityPages=["site","account","ops"]
 const sections={
-  styles:null,pages:null,monitor:null,responsive:null,discovery:null,search:null,
+  styles:null,pages:null,monitor:null,responsive:null,discovery:null,"home-verification":["home"],
   station:["site"],product:pageStyles,"product-mobile":pages,"test-lab":reports,ops:["ops"],
   community:pages,member:communityPages,workbench:workspaces,international:pageStyles,"directory-ui":pages,
   "verification-ui":reports,"reference-library":reports,"manual-identity":reports,

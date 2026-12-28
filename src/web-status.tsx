@@ -6,9 +6,9 @@ import type {WebReading} from "./contracts"
 import {activeLine,mode} from "./config"
 import {monitorPoint} from "./grant-summary"
 import {hasSiteMeasurements,post,messageFor,timestamp} from "./api"
-import {StatusDot} from "./monitor"
+import {StatusDot,slowResponseNote} from "./monitor"
 import {onWebChange,webAccessPaused,rememberWeb,type History,type Sample} from "./health"
-import {isWebsiteReading,normalizeWebsite,verySlowWebsiteMs} from "./sample-series"
+import {isWebsiteReading,normalizeWebsite,verySlowWebsiteMs,websiteTone} from "./sample-series"
 import {useApp} from "./state"
 
 export function useWebsitePaused(site:Provider){
@@ -57,7 +57,7 @@ export function useWebsiteReading(site:Provider,h:History){
 }
 
 export function websiteReadingNote(reading:Sample){
-  if(reading.status==="degraded")return tr("官网已连通，但响应时间达到 5 秒，未计入达标次数。")
+  if(reading.status==="degraded")return slowResponseNote()
   if(reading.status!=="down")return ""
   return reading.code==="超时"||Number(reading.latencyMs)>=verySlowWebsiteMs?
     tr("官网响应耗时达到 10 秒，已超时。请核对当时的网络和官网日志。"):
@@ -75,7 +75,7 @@ function SiteReading({site,h}:{site:Provider,h:History}){
   return <div className="website-check" aria-live="polite">
     {busy&&!sample?<span className="website-pending"><LoaderCircle size={14}/>{tr("正在检查官网…")}</span>:
       error&&!sample?<span title={error} className="website-pending"><Globe2 size={14}/>{tr("暂时无法确认")}</span>:
-      <><StatusDot status={reading.status}/>
+      <><StatusDot status={websiteTone(reading)}/>
         {reading.status!=="unknown"&&<><span>{/^\d{3}$/.test(reading.code)?"HTTP "+reading.code:tr(reading.note)}</span>
           {/^2\d\d$/.test(reading.code)&&reading.status!=="normal"&&<span>{tr(reading.note)}</span>}
           {reading.latencyMs&&<span dir="ltr">{reading.latencyMs} ms</span>}</>}</>}

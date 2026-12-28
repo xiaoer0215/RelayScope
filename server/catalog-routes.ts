@@ -23,7 +23,7 @@ export function catalogRoutes(app:FastifyInstance,db:Database){
   const shared=new Map<string,Entry>()
   const sites=new Map<string,Entry>()
   const pending=new Map<string,Promise<Entry>>()
-  const version="catalog-v20-"+appVersion
+  const version="catalog-v21-"+appVersion
   const keyOf=(scope:string,config:Awaited<ReturnType<typeof configuration>>)=>
     '"'+[version,scope,config.mode,config.revision,config.mode==="demo"?0:slotOf(Date.now())].join("-")+'"'
 

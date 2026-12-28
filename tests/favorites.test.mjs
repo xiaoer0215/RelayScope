@@ -2,9 +2,17 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {browser,instance,member,random} from "./support.mjs"
 import {migrate} from "../server/schema.ts"
+import {saveService} from "../server/repository.ts"
+
+function addRealProvider(db,id,domain){
+  const site={id,name:"收藏测试站",domain,summary:"用于测试账号收藏。",revision:0,active:true,access:"https://"+domain,
+    registration:"邮箱注册",topics:["综合接入"],groups:[{id:"g1",name:"通用组",use:"问答",ratio:1,protocol:"openai",modelIds:[],rpm:null,concurrency:null}]}
+  return db.transaction(tx=>saveService(tx,site,"QA"))
+}
 
 test("账号收藏支持跨设备查询和取消，重复请求保持首次收藏时间且不会串号",async t=>{
   const {app,db}=await instance(t,"live","favorites",{SAMPLE_CATALOG:"1"})
+  await addRealProvider(db,"favorite-live","favorite-live.example")
   const a=(await browser(app)).request,b=(await browser(app)).request
   const other=await member(app,"OtherReader")
   const profile={handle:"SavedReader",password:random()}
@@ -46,6 +54,7 @@ test("账号收藏支持跨设备查询和取消，重复请求保持首次收�
 
 test("旧库升级保留账号，收藏校验登录与服务商身份，下架或域名变更不会指向其他站点",async t=>{
   const {app,db}=await instance(t,"live","favorites_access",{SAMPLE_CATALOG:"1"})
+  await addRealProvider(db,"favorite-live","favorite-live.example")
   const user=await member(app,"ProviderReader")
   const expectedMember=(await user("account")).member.id
   const {id:service,domain}=(await user("catalog")).services[0]

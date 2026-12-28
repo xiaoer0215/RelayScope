@@ -37,7 +37,7 @@
   .ops-layout .workspace-group>div:not([hidden]) { @apply gap-px; }
 }
 #main:has(.account-page){background:#f6f8fa}
-.account-page.wrap{--rail:clamp(195px,17vw,222px);width:min(1240px,100% - var(--pad)*2);display:grid;grid-template-columns:var(--rail) minmax(0,1fr);gap:clamp(20px,2.3vw,34px);align-items:start;min-height:calc(100dvh - 70px);padding-block:24px 48px}
+.account-page.wrap{--rail:clamp(195px,17vw,222px);width:min(var(--max),100% - var(--pad)*2);display:grid;grid-template-columns:var(--rail) minmax(0,1fr);gap:clamp(20px,2.3vw,34px);align-items:start;min-height:calc(100dvh - 70px);padding-block:24px 48px}
 .account-menu{position:sticky;inset-block-start:14px;max-height:max(120px,100dvh - 110px);padding:12px;border:1px solid #e5e9ef;border-radius:.35rem;background:white}
 .account-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 16px}
 .account-heading h1{font-size:22px;letter-spacing:-.4px}

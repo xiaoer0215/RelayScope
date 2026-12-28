@@ -3,10 +3,10 @@ import {useWebsiteReading,websiteReadingNote} from "./web-status"
 import {useEffect,useId,useState,type PointerEvent} from "react"
 import {Activity,ChevronDown,Clock3,Globe2,Info} from "lucide-react"
 import type {Group,Model,Provider} from "./data"
-import {dateTime,hoursPerBucket,periods,percent,rangeLabel,type History,type SiteApiOverview,type Status,type Target} from "./health"
+import {dateTime,hoursPerBucket,periods,percent,rangeLabel,type History,type SiteApiOverview,type Target} from "./health"
 import {Legend,PeriodPicker,StatusDot,Timeline,websiteBreakdown,WebsiteLegend,websiteRateNote} from "./monitor"
 import {useApp} from "./state"
-import {inBeijing} from "./sample-series"
+import {inBeijing,websiteTone,type WebsiteTone} from "./sample-series"
 import {activeLine} from "./config"
 import {monitorPoint} from "./grant-summary"
 import {Card} from "./ui/card"
@@ -47,10 +47,10 @@ function AvailabilityPlot({h,onOpen,active,highlighted,onHighlight}:ChannelProps
       <span className="chart-key">{label} · {bottom}% – 100%</span>
       <svg viewBox="0 0 1000 68" preserveAspectRatio="none" fill="none">
         <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="currentColor" stopOpacity=".19"/>
-          <stop offset="1" stopColor="currentColor" stopOpacity=".015"/>
+          <stop offset="0" stopColor="currentColor" stopOpacity=".12"/>
+          <stop offset="1" stopColor="currentColor" stopOpacity="0"/>
         </linearGradient></defs>
-        {[10,36,62].map(y=><path key={y} d={"M0 "+y+"H1000"} stroke="#e5eaf0" strokeDasharray="5 5" vectorEffect="non-scaling-stroke"/>)}
+        {[10,36,62].map(y=><path key={y} d={"M0 "+y+"H1000"} stroke="var(--stroke)" strokeDasharray="5 5" vectorEffect="non-scaling-stroke"/>)}
         {series.map((segment,i)=>{
           const first=segment[0],last=segment.at(-1)!
           const points=segment.map(pt=>pt.x+","+pt.y).join(" ")
@@ -70,7 +70,7 @@ function AvailabilityPlot({h,onOpen,active,highlighted,onHighlight}:ChannelProps
           style={{left:(index+.5)/n*100+"%",bottom:"calc((100% - 12px) * "+(4+(value-bottom)/(top-bottom)*60)/68+")"}}/>
       })}
       {hovered&&<><i style={{left:(hot+.5)/n*100+"%"}}/>
-        <div className="chart-callout" style={{left:"clamp(98px, "+(hot+.5)/n*100+"%, 100% - 98px)"}}>
+        <div className="chart-callout" dir="auto" style={{left:"clamp(min(50%,102px), "+(hot+.5)/n*100+"%, max(50%,100% - 102px))"}}>
           <strong>{rangeLabel(hovered.start,hovered.end)}</strong>
           <span>{label} {percent(hovered.uptime)} · {h.target==="web"?tr("达标"):tr("成功")} {hovered.qualified}/{hovered.coverage}</span>
         </div>
@@ -79,8 +79,8 @@ function AvailabilityPlot({h,onOpen,active,highlighted,onHighlight}:ChannelProps
   </div>
 }
 
-function ChannelCard({h,subject,onOpen,status,compact}:ChannelProps&{
-  status:Status,compact:boolean
+function ChannelCard({h,subject,onOpen,status}:ChannelProps&{
+  status:WebsiteTone
 }){
   const {r}=useApp()
   const [highlight,preview]=useState(-1)
@@ -89,30 +89,39 @@ function ChannelCard({h,subject,onOpen,status,compact}:ChannelProps&{
   const title=api?tr("API 调用"):tr("在线率")
   const missed=h.expected-h.coverage
   const coverage=percent(h.expected?100*h.coverage/h.expected:null)
-  const metrics=[[api?tr("可用率"):tr("在线率"),percent(h.uptime)]]
-  if(compact||!api)metrics.push([api?tr("成功 / 采样"):tr("达标 / 采样"),h.coverage?h.qualified+" / "+h.coverage:"—"])
-  if(!compact&&!api)metrics.push([tr("慢响应"),h.coverage?String(h.slow):"—"])
-  metrics.push([compact||!api?tr("失败"):tr("失败次数"),h.coverage?String(h.failed):"—"])
-  if(compact||api)metrics.push([tr("采样覆盖"),coverage])
+  const metrics=[
+    [api?tr("成功 / 采样"):tr("达标 / 采样"),h.coverage?h.qualified+" / "+h.coverage:"—",!api&&h.coverage?tr("慢响应")+" "+h.slow:""],
+    [tr("失败"),h.coverage?String(h.failed):"—",""],
+    [tr("采样覆盖"),coverage,missed>0?tr("缺测 {{count}} 次",{count:missed}):""]
+  ]
   const latest=h.buckets.length-1
   const active=h.buckets[r.bucket]&&r.target===h.target?r.bucket:-1
-  return <article className={"channel-card "+h.target}>
-    <header className="flex-wrap">
+  return <article className={"channel-card min-w-0 "+h.target}>
+    <header className="channel-head flex flex-wrap items-center justify-between">
       <div className="channel-label">
-        <h3 title={api?undefined:tr(websiteRateNote)}><Icon size={17}/>{title}</h3>
+        <span className="channel-icon"><Icon size={17} aria-hidden="true"/></span>
+        <h3 title={api?undefined:tr(websiteRateNote)}>{title}</h3>
         <StatusDot status={status}/>
-        {compact&&missed>0&&<span className="channel-missed">{tr("缺测 {{count}} 次",{count:missed})}</span>}
       </div>
-      <span className="ms-auto text-[11px] text-[var(--overview-quiet)]">{tr("近")} {tr(periods[h.period])} · {tr("每格 {{hours}} 小时",{hours:hoursPerBucket(h.period)})}</span>
+      <span className="channel-period">{tr("近")} {tr(periods[h.period])} · {tr("每格 {{hours}} 小时",{hours:hoursPerBucket(h.period)})}</span>
     </header>
-    <dl>{metrics.map(([label,value])=><div key={label}><dt>{label}</dt><dd><bdi>{value}</bdi></dd></div>)}</dl>
-    {!compact&&<AvailabilityPlot h={h} subject={subject} onOpen={onOpen} active={active} highlighted={highlight} onHighlight={preview}/>}
-    <Timeline active={active} highlighted={highlight} history={h} name={subject}
-      onHighlight={preview} onSelect={i=>onOpen(h.target,i)}/>
-    <div className="channel-axis"><span>{dateTime(h.buckets[0].start)}</span>
-      {!compact&&(!api&&h.expected>0?<span>{tr("采样覆盖")} {coverage}</span>:missed>0&&<span>{tr("缺测 {{count}} 次",{count:missed})}</span>)}
-      <span>{dateTime(h.buckets[latest].end)}</span>
+    <div className="channel-visual grid min-w-0 items-center">
+      <div className="channel-kpi">
+        <span>{tr(api?"可用率":"在线率")}</span>
+        <strong data-level={h.uptime===null?"empty":h.uptime===100?"complete":h.uptime===0?"none":"partial"}><bdi dir="ltr">{percent(h.uptime)}</bdi></strong>
+      </div>
+      <div className="channel-signal min-w-0">
+        <div className="channel-plot">
+          <AvailabilityPlot h={h} subject={subject} onOpen={onOpen} active={active} highlighted={highlight} onHighlight={preview}/>
+        </div>
+        <div className="channel-history">
+          <Timeline active={active} highlighted={highlight} history={h} name={subject}
+            onHighlight={preview} onSelect={i=>onOpen(h.target,i)}/>
+        </div>
+        <div className="channel-axis"><span>{dateTime(h.buckets[0].start)}</span><span>{dateTime(h.buckets[latest].end)}</span></div>
+      </div>
     </div>
+    <dl className="grid grid-cols-3">{metrics.map(([label,value,note])=><div key={label}><dt>{label}</dt><dd><bdi dir="ltr">{value}</bdi>{note&&<small>{note}</small>}</dd></div>)}</dl>
   </article>
 }
 
@@ -125,7 +134,7 @@ export function Performance({p,api,web,open}:{p:Provider,api:SiteApiOverview,web
     return ()=>media.removeEventListener("change",resize)
   },[media])
   const {reading,checkedAt}=useWebsiteReading(p,web)
-  const shared={compact,onOpen:open}
+  const shared={onOpen:open}
   return <section className="performance-block" id="performance" tabIndex={-1} aria-label={tr("服务运行概览")}>
     <div className="performance-tools">
       <h2 className="text-base font-semibold">{tr("运行概览")} <span className="ms-1 text-xs font-normal text-[var(--soft)] max-[480px]:sr-only">{tr("全部分组")} · {tr("全部模型")}</span></h2>
@@ -133,7 +142,7 @@ export function Performance({p,api,web,open}:{p:Provider,api:SiteApiOverview,web
     </div>
     <Card className="channel-comparison overflow-visible rounded-md py-0 ring-0">
       <ChannelCard {...shared} key={api.period+p.id} h={api} status={api.status} subject={p.name+" "+tr("API 调用")+" · "+tr("全部分组")}/>
-      <ChannelCard {...shared} key={web.period+p.domain} h={web} status={reading.status} subject={p.name+tr(" 官网")}/>
+      <ChannelCard {...shared} key={web.period+p.domain} h={web} status={websiteTone(reading)} subject={p.name+tr(" 官网")}/>
       {compact&&<>
         <div className="channel-note">
           <Legend/>
@@ -149,7 +158,7 @@ export function Performance({p,api,web,open}:{p:Provider,api:SiteApiOverview,web
         </div>
         {reading.status!=="unknown"&&<details className="channel-latest">
           <summary className="flex cursor-pointer flex-wrap items-center gap-1.5">
-            <Clock3 size={14}/><span>{tr("最近官网检测")}</span><b className={reading.status}>{tr(reading.note)}</b>
+            <Clock3 size={14}/><span>{tr("最近官网检测")}</span><b className={websiteTone(reading)}>{tr(reading.note)}</b>
             <span className="ms-auto inline-flex shrink-0 items-center gap-1">
               <time dateTime={new Date(checkedAt).toISOString()}>{dateTime(inBeijing(checkedAt))}</time><ChevronDown size={14}/>
             </span>

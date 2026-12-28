@@ -228,7 +228,8 @@ export function publicWeb(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv,
     if(notice)reply.header("Cache-Control","no-store")
     const site=key==="site"?directory?.sites.get(id):undefined
     const model=key==="model"?directory?.models.get(id):undefined
-    if(key==="site"&&!site||key==="model"&&!model)return missingPage()
+    if(key==="site"&&(!site||mode==="live"&&site.simulated))return missingPage()
+    if(key==="model"&&!model)return missingPage()
     if(site&&path!==siteRoute(site))return redirect(siteRoute(site),redirectParams(params,true))
     const indexable=!!origin&&mode==="live"&&b.indexable
     let publicReport:PublicReport|undefined

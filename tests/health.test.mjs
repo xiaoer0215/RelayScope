@@ -113,8 +113,8 @@ test("站点 API 按请求总数汇总，跨组同时采样分别计入，排除
 })
 
 test("官网未采样只影响覆盖，慢响应和失败都降低可用率，API 不受官网时限影响",()=>{
-  const onTime={time:1,status:"normal",code:"200",note:"页面可访问",latencyMs:4999}
-  const slow={...onTime,time:2,status:"degraded",latencyMs:5000}
+  const onTime={time:1,status:"normal",code:"200",note:"页面可访问",latencyMs:1200}
+  const slow={...onTime,time:2,status:"degraded",latencyMs:1201}
   const missed={time:3,status:"unknown",code:"—",note:"未采样"}
   const delayed={...onTime,time:4,status:"down",latencyMs:10000}
   const web=summarize([onTime,slow,missed],"web")

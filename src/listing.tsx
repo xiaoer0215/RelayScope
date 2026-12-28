@@ -9,8 +9,9 @@ import {ArrowRight,ChevronLeft,ChevronRight,Globe2,Layers3,Search} from "lucide-
 import {familiesAt,planCount,ratioText,type Provider} from "./data"
 import {dateLabel} from "./api"
 import {paginate} from "./catalog"
-import {dateTime,percent,periods,rangeLabel,type History} from "./health"
+import {dateTime,percent,rangeLabel,type History} from "./health"
 import {PeriodPicker,StatusDot,Timeline,WebsiteLegend,websiteBreakdown,bucketDetail} from "./monitor"
+import {websiteTone} from "./sample-series"
 import {Link,useApp} from "./state"
 import {ModelIcon} from "./visuals"
 import {Input} from "./ui/input"
@@ -67,9 +68,15 @@ export function ListingContent({p,web}:{p:Provider,web:History}){
       <div className="listing-uptime">
         <header><h2><Globe2 size={17}/>{tr("在线率")}</h2><PeriodPicker/></header>
         <WebsiteStatus site={p} h={web}/>
-        {web.coverage>0&&<p><span>{tr(periods[r.period])} · {websiteBreakdown(web)}</span><b>{tr("在线率")} {percent(web.uptime)}</b></p>}
-        <Timeline large name={p.name+tr(" 官网")} history={web} onSelect={bucket=>patch({bucket,section:"checks",target:"web"})} active={r.bucket}/>
-        <div className="channel-axis"><span>{dateTime(web.buckets[0].start)}</span><span>{dateTime(web.buckets.at(-1)!.end)}</span></div>
+        <div className="listing-monitor">
+          <div className="channel-history">
+            <strong dir="ltr">{percent(web.uptime)}</strong>
+            <Timeline name={p.name+tr(" 官网")} history={web} onSelect={bucket=>patch({bucket,section:"checks",target:"web"})} active={r.bucket}/>
+          </div>
+          <div><bdi dir="ltr">{rangeLabel(web.buckets[0].start,web.buckets.at(-1)!.end)}</bdi>
+            <p>{web.coverage>0?websiteBreakdown(web):tr("该时段还没有在线率记录。")}</p>
+          </div>
+        </div>
         <WebsiteLegend/>
       </div>
     </section>
@@ -84,7 +91,7 @@ export function ListingContent({p,web}:{p:Provider,web:History}){
       <header className="station-heading"><div><h2>{tr("检测记录")}</h2><span>{tr("官网 ·")} {rangeLabel(bucket.start,bucket.end)}</span></div></header>
       {bucket.coverage>0&&<p>{bucketDetail(bucket,true)} · {tr("在线率")} {percent(bucket.uptime)}</p>}
       {bucket.coverage?<div className="listing-samples">{bucket.slices.filter(s=>s.status!=="unknown").map(s=><p key={s.time}>
-        <time>{dateTime(s.time)}</time><StatusDot status={s.status}/><span>{tr(s.note)}{s.latencyMs?" · "+s.latencyMs+" ms":""}</span></p>)}</div>:<p>{tr("该时段还没有在线率记录。")}</p>}
+        <time>{dateTime(s.time)}</time><StatusDot status={websiteTone(s)}/><span>{tr(s.note)}{s.latencyMs?" · "+s.latencyMs+" ms":""}</span></p>)}</div>:<p>{tr("该时段还没有在线率记录。")}</p>}
     </section>
     <section id="access" className="listing-record" tabIndex={-1}>
       <header className="station-heading"><h2>{tr("接入说明")}</h2><Link newTab to="guide" className="read-link">{tr("接入指南")}<ArrowRight size={14}/></Link></header>

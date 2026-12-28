@@ -45,11 +45,18 @@
   border:1px solid var(--select-edge);background:var(--select-paper);color:var(--select-ink);box-shadow:none;
   &:hover:where(:enabled){border-color:var(--select-hover)}
   &:focus{border-color:var(--select-focus);outline:none}
+  &:focus-visible{border:2px solid var(--field-focus)}
   &:is([aria-invalid=true],:user-invalid){border-color:var(--field-error)}
   & :is(option,optgroup){background:var(--select-paper);color:var(--select-ink)}
   & option:disabled{color:var(--select-muted)}
   &::selection,& option::selection{background:var(--option-selected);color:var(--select-ink)}
 }
+:root select[data-custom-value=true]{color:transparent;-webkit-text-fill-color:transparent}
+:root [data-slot=native-select-value]{position:absolute;z-index:1;inset-inline:10px 34px;top:50%;display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;transform:translateY(-50%);color:var(--select-ink);font-size:13px;line-height:1.35;pointer-events:none}
+:root [data-slot=native-select-value] .model-icon{flex:none}
+:root [data-slot=native-select-value] .home-model-option-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root [data-slot=native-select-value] .home-model-option-popular{display:inline-flex;align-items:center;flex:none;color:var(--accent)}
+:root [data-slot=native-select-value] .home-model-option-popular svg{margin:0;color:inherit}
 /* Browsers without ::picker(select) use the same palette in a positioned list. */
 .select-picker{
   width:max-content;min-width:min(var(--anchor-width),100vw - 20px);
@@ -65,12 +72,17 @@
     font-size:13px;line-height:1.5;font-weight:400;cursor:pointer;
     @media(pointer:coarse){min-height:44px}
   }
-  & [role=option] svg{flex:none;margin-inline-start:auto;color:var(--select-focus)}
+  & [role=option] > svg{flex:none;margin-inline-start:auto;color:var(--select-focus)}
+  & .home-model-option-name{flex:1;min-width:0;overflow-wrap:anywhere}
+  & .home-model-option-popular{display:inline-flex;align-items:center;flex:none;color:var(--accent)}
+  & .home-model-option-popular svg{margin:0;color:inherit}
   & [aria-disabled=true]{cursor:not-allowed;color:var(--select-muted)}
   & [aria-disabled=false]:hover{background:var(--option-hover)}
   & [aria-selected=true]{background:var(--option-selected);font-weight:600}
   & [data-active=true]:not([aria-selected=true]){background:var(--option-hover);outline:1px solid var(--select-focus);outline-offset:-1px}
 }
+.select-picker-family{scrollbar-width:none}
+.select-picker-family::-webkit-scrollbar{display:none}
 /* Keep the browser's form, optgroup and keyboard semantics, and the existing chevron. */
 @supports (appearance:base-select) and selector(::picker(select)){
   select[data-slot=native-select]:not([multiple]){
