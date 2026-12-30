@@ -1,4 +1,4 @@
-export const appVersion="0.0.17"
+export const appVersion="0.0.18"
 export const applicationRepository="xiaoer0215/RelayScope"
 export type ApplicationRelease={version:string,commit:string,publishedAt:number,newer:boolean}
 export type UpdateStatus={
