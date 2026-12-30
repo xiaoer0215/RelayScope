@@ -1,4 +1,3 @@
-import {createHash} from "node:crypto"
 import {z} from "zod"
 import {catalogAddress,validCatalogPath,type CatalogFeed} from "../src/api-catalog.ts"
 import type {Protocol} from "../src/data.ts"
@@ -8,14 +7,16 @@ import {discoverModels,extractModelCatalog,ModelCatalogError,requestCatalogJson}
 import {getModels} from "./repository.ts"
 import {getSuites} from "./suites.ts"
 import {AppError} from "./validation.ts"
+import {aliasPattern} from "../src/endpoint.ts"
 
 const fieldPath=z.string().trim().max(120).refine(validCatalogPath,"请核对 JSON 字段路径")
 const customFeed=z.object({method:z.enum(["GET","POST"]),listPath:fieldPath,idPath:fieldPath}).strict()
-const picodeFeed=z.object({kind:z.literal("picode-pricing")}).strict()
-export const catalogFeed=z.union([customFeed,picodeFeed])
+const autoFeed=z.object({kind:z.literal("auto"),method:z.enum(["auto","GET","POST"]),listPath:fieldPath,idPath:fieldPath}).strict()
+export const catalogFeed=z.union([customFeed,autoFeed])
 
-export type CatalogMeta={source:"picode-pricing",groups:{name:string,discount:number}[],models:{id:string,groups:string[],modelRatio:number|null,completionRatio:number|null,modelPrice:number|null}[]}
-const isCustomFeed=(feed:CatalogFeed):feed is import("../src/api-catalog.ts").CustomCatalogFeed=>("kind" in feed)===false
+export type CatalogMeta={source:"auto",method:"GET"|"POST",listPath:string,idPath:string,
+  groups:{name:string,discount:number|null}[],models:{id:string,groups:string[],prices:Record<string,number>}[]}
+const isAutoFeed=(feed:CatalogFeed):feed is import("../src/api-catalog.ts").AutoCatalogFeed=>"kind" in feed&&feed.kind==="auto"
 
 function field(value:unknown,path:string){
   if(!path)return value
@@ -33,21 +34,144 @@ export async function readCatalog(address:string,protocol:Protocol,token:string,
   const exact=catalogAddress(address,protocol,true)
   if(!exact)throw new AppError(400,"请填写有效的 HTTPS API 根地址")
   const url=new URL(exact)
-  if(!isCustomFeed(feed)){
-    if(feed.kind!=="picode-pricing")throw new AppError(400,"不支持的 API 目录格式")
-    if(url.pathname!=="/api/app_admin/models/pricing")throw new AppError(400,"Picode 价格接口地址必须是 /api/app_admin/models/pricing")
-    return readPicodePricing(url,signal)
-  }
+  if(isAutoFeed(feed))return readAutomaticCatalog(url,protocol,token,signal,feed)
   const custom=feed
   const body=await requestCatalogJson(url,url.pathname,custom.method,protocol,token,signal)
   const list=field(body,custom.listPath)
   if(!Array.isArray(list))throw new ModelCatalogError(200,"请核对 JSON 字段路径")
-  const data=list.map(item=>{
-    if(!custom.idPath||typeof item==="string")return item
-    return {id:field(item,custom.idPath),supported_endpoint_types:field(item,"supported_endpoint_types")}
+  return catalogResult(list,custom.idPath,protocol,token)
+}
+
+type JsonRecord=Record<string,unknown>
+type ArrayCandidate={path:string,value:unknown[]}
+type ModelList={path:string,idPath:string,list:unknown[],score:number}
+
+function isRecord(value:unknown):value is JsonRecord{
+  return !!value&&typeof value==="object"&&!Array.isArray(value)
+}
+
+function numberValue(value:unknown){
+  if(typeof value==="number"&&Number.isFinite(value)&&Math.abs(value)<=1000000000)return value
+  if(typeof value==="string"&&value.trim()&&/^-?(?:\d+\.?\d*|\.\d+)$/.test(value.trim())){
+    const number=Number(value)
+    if(Number.isFinite(number)&&Math.abs(number)<=1000000000)return number
+  }
+}
+
+function keyWeight(key:string){
+  const normalized=key.toLowerCase().replace(/[-_]/g,"")
+  if(normalized==="model"||normalized==="modelname"||normalized==="modelid")return 12
+  if(normalized==="id"||normalized==="slug")return 9
+  if(normalized.includes("model"))return 10
+  if(normalized==="name")return 2
+  return 0
+}
+
+function scalarPaths(value:unknown,prefix="",depth=0,result:{path:string,value:string,weight:number}[]=[]){
+  if(depth>2||result.length>40)return result
+  if(typeof value==="string"&&value.length<=80&&aliasPattern.test(value)){
+    const key=prefix.split(".").at(-1)??""
+    result.push({path:prefix,value,weight:keyWeight(key)})
+    return result
+  }
+  if(!isRecord(value))return result
+  for(const [key,next] of Object.entries(value)){
+    if(key.length>80)continue
+    scalarPaths(next,prefix?prefix+"."+key:key,depth+1,result)
+  }
+  return result
+}
+
+function collectArrays(value:unknown,path="",depth=0,result:ArrayCandidate[]=[]){
+  if(depth>6||result.length>160)return result
+  if(Array.isArray(value)){
+    result.push({path,value})
+    for(const item of value.slice(0,12))collectArrays(item,path,depth+1,result)
+    return result
+  }
+  if(!isRecord(value))return result
+  for(const [key,next] of Object.entries(value)){
+    if(key.length>80)continue
+    collectArrays(next,path?path+"."+key:key,depth+1,result)
+  }
+  return result
+}
+
+function chooseModelList(body:unknown){
+  let best:ModelList|undefined
+  for(const candidate of collectArrays(body)){
+    const rows=candidate.value.slice(0,500)
+    if(!rows.length)continue
+    const counts=new Map<string,{count:number,weight:number,values:Set<string>}>()
+    for(const row of rows){
+      if(typeof row==="string"){
+        if(aliasPattern.test(row)){
+          const current=counts.get("")??{count:0,weight:1,values:new Set<string>()}
+          current.count++
+          current.values.add(row)
+          counts.set("",current)
+        }
+        continue
+      }
+      for(const item of scalarPaths(row)){
+        const current=counts.get(item.path)??{count:0,weight:item.weight,values:new Set<string>()}
+        current.count++
+        current.weight=Math.max(current.weight,item.weight)
+        current.values.add(item.value)
+        counts.set(item.path,current)
+      }
+    }
+    const selected=[...counts.entries()].sort((a,b)=>
+      (b[1].count*100+b[1].weight*10+b[1].values.size)-(a[1].count*100+a[1].weight*10+a[1].values.size))[0]
+    if(!selected||selected[1].count<1)continue
+    const score=selected[1].count*100+selected[1].weight*10+Math.min(rows.length,500)
+    if(!best||score>best.score)best={path:candidate.path,idPath:selected[0],list:candidate.value,score}
+  }
+  return best
+}
+
+function groupName(value:unknown){
+  if(typeof value==="string"&&value.trim().length<=80)return value.trim()
+  if(!isRecord(value))return
+  for(const key of ["name","label","group_name","id"]){
+    if(typeof value[key]==="string"&&value[key].trim().length<=80)return value[key].trim()
+  }
+}
+
+function collectGroupValues(row:JsonRecord,groups:Map<string,number|null>,rowGroups?:Set<string>){
+  for(const [key,value] of Object.entries(row)){
+    if(!/group/i.test(key))continue
+    const values=Array.isArray(value)?value:[value]
+    for(const item of values){
+      const name=groupName(item)
+      if(!name)continue
+      let discount:null|number=null
+      if(isRecord(item))for(const [fieldName,fieldValue] of Object.entries(item)){
+        if(/discount|ratio|rate/i.test(fieldName)){const number=numberValue(fieldValue);if(number!==undefined){discount=number;break}}
+      }
+      if(!groups.has(name)||discount!==null)groups.set(name,discount)
+      rowGroups?.add(name)
+    }
+  }
+}
+
+function collectPriceFields(row:JsonRecord){
+  const prices:Record<string,number>={}
+  for(const [key,value] of Object.entries(row)){
+    if(!/price|ratio|discount|cost|input|output|prompt|completion|cache|token|rate/i.test(key)||/max|limit|context/i.test(key))continue
+    const number=numberValue(value)
+    if(number!==undefined)prices[key]=number
+  }
+  return prices
+}
+
+function catalogResult(list:unknown[],idPath:string,protocol:Protocol,token:string){
+  const data=list.slice(0,500).map(item=>{
+    if(!idPath||typeof item==="string")return item
+    return {id:field(item,idPath),supported_endpoint_types:field(item,"supported_endpoint_types")}
   })
   const {entries}=extractModelCatalog({models:data},protocol)
-  if(list.length&&!entries.length)throw new ModelCatalogError(200,"请核对 JSON 字段路径")
+  if(list.length&&!entries.length)throw new ModelCatalogError(200,"无法从接口返回中识别型号，请检查 API 软件接口")
   const found=new Map<string,Set<Protocol>>()
   for(const {id,protocols} of entries){
     if(id===token||token.length>=8&&id.includes(token))continue
@@ -59,55 +183,36 @@ export async function readCatalog(address:string,protocol:Protocol,token:string,
   return {models:[...found.keys()],protocols:Object.fromEntries([...found].filter(([,routes])=>routes.size).map(([id,routes])=>[id,[...routes]]))}
 }
 
-function signedPicodeHeaders(body="{}"){
-  const timestamp=Math.floor(Date.now()/1000).toString()
-  const signature=createHash("md5").update(body+"_"+timestamp+"_pingcode-web").digest("hex")
-  return {T:timestamp,S:signature}
-}
-
-function finiteRatio(value:unknown){
-  return typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=1000000?value:null
-}
-
-async function readPicodePricing(url:URL,signal:AbortSignal){
-  const body="{}",headers=signedPicodeHeaders(body)
-  const [pricing,groups]=await Promise.all([
-    requestCatalogJson(url,"/api/app_admin/models/pricing","POST","openai","",signal,false,headers),
-    requestCatalogJson(url,"/api/web/group/list","POST","openai","",signal,false,headers)
-  ])
-  const payload=pricing&&typeof pricing.data==="object"&&pricing.data!==null&&!Array.isArray(pricing.data)?pricing.data as Record<string,unknown>:null
-  const list=payload?.data
-  if(!Array.isArray(list))throw new ModelCatalogError(200,"Picode 价格接口没有返回有效的型号列表")
-  const rows=list.slice(0,500).filter(item=>item&&typeof item==="object"&&!Array.isArray(item)) as Record<string,unknown>[]
-  const entries=rows.map(row=>({
-    id:typeof row.model_name==="string"?row.model_name:"",
-    supported_endpoint_types:Array.isArray(row.supported_endpoint_types)?row.supported_endpoint_types:[]
-  }))
-  const {entries:parsed}=extractModelCatalog({models:entries},"openai")
-  if(list.length&&!parsed.length)throw new ModelCatalogError(200,"Picode 价格接口没有返回可识别型号")
-  const found=new Map<string,Set<Protocol>>()
-  for(const {id,protocols} of parsed){
-    const routes=found.get(id)??new Set<Protocol>()
-    for(const route of protocols)routes.add(route)
-    found.set(id,routes)
+async function automaticRequest(url:URL,protocol:Protocol,token:string,signal:AbortSignal,method:"auto"|"GET"|"POST"){
+  const methods:("GET"|"POST")[]=method==="auto"?["GET","POST"]:[method]
+  for(const current of methods){
+    try{return {body:await requestCatalogJson(url,url.pathname,current,protocol,token,signal),method:current}}
+    catch(error){
+      if(method!=="auto"||!(error instanceof ModelCatalogError)||![404,405,415].includes(error.upstreamStatus??0)||current!==methods[0])throw error
+    }
   }
-  const groupPayload=groups&&typeof groups.data==="object"&&groups.data!==null&&!Array.isArray(groups.data)?groups.data as Record<string,unknown>:null
-  const groupRows=groupPayload?.rows
-  if(!Array.isArray(groupRows))throw new ModelCatalogError(200,"Picode 分组接口没有返回有效数据")
-  const groupList=groupRows.slice(0,80).flatMap(item=>{
-    if(!item||typeof item!=="object"||Array.isArray(item))return []
-    const row=item as Record<string,unknown>
-    const name=typeof row.name==="string"?row.name.trim().slice(0,80):""
-    const discount=finiteRatio(row.discount)
-    return name&&discount!==null?[{name,discount}]:[]
+  throw new ModelCatalogError(null,"无法读取 API 软件接口")
+}
+
+async function readAutomaticCatalog(url:URL,protocol:Protocol,token:string,signal:AbortSignal,feed:import("../src/api-catalog.ts").AutoCatalogFeed){
+  const request=await automaticRequest(url,protocol,token,signal,feed.method)
+  const inferred=chooseModelList(request.body)
+  const listPath=feed.listPath||inferred?.path||""
+  const idPath=feed.idPath||inferred?.idPath||""
+  const list=field(request.body,listPath)
+  if(!Array.isArray(list))throw new ModelCatalogError(200,"自动识别失败，请确认接口返回 JSON 型号列表")
+  const result=catalogResult(list,idPath,protocol,token)
+  const groups=new Map<string,number|null>()
+  const models=list.slice(0,500).flatMap(item=>{
+    if(!isRecord(item))return []
+    const id=typeof field(item,idPath)==="string"?String(field(item,idPath)).trim():""
+    if(!id||!result.models.includes(id))return []
+    const rowGroups=new Set<string>()
+    collectGroupValues(item,groups,rowGroups)
+    return [{id,groups:[...rowGroups].slice(0,40),prices:collectPriceFields(item)}]
   })
-  const metadataModels=rows.flatMap(row=>{
-    const id=typeof row.model_name==="string"?row.model_name.trim():""
-    if(!id||!found.has(id))return []
-    const groups=Array.isArray(row.enable_groups)?row.enable_groups.filter((value):value is string=>typeof value==="string").slice(0,40):[]
-    return [{id,groups,modelRatio:finiteRatio(row.model_ratio),completionRatio:finiteRatio(row.completion_ratio),modelPrice:finiteRatio(row.model_price)}]
-  })
-  return {models:[...found.keys()],protocols:Object.fromEntries([...found].filter(([,routes])=>routes.size).map(([id,routes])=>[id,[...routes]])),meta:{source:"picode-pricing",groups:groupList,models:metadataModels} satisfies CatalogMeta}
+  const meta={source:"auto",method:request.method,listPath,idPath,groups:[...groups].slice(0,80).map(([name,discount])=>({name,discount})),models} satisfies CatalogMeta
+  return {...result,feed:{kind:"auto",method:request.method,listPath,idPath} as const,meta}
 }
 
 export async function matchCatalog(tx:Executor,result:Awaited<ReturnType<typeof discoverModels>>,protocol:Protocol){

@@ -3,11 +3,11 @@ import {baseAddress} from "./endpoint.ts"
 
 export const catalogIntervals=[1,6,12,24] as const
 export type CustomCatalogFeed={method:"GET"|"POST",listPath:string,idPath:string}
-// PiCode exposes a public pricing catalogue behind a lightweight request
-// signature.  Keep it as an explicit feed kind so operators do not have to
-// recreate the signing scheme with arbitrary headers.
-export type PicodePricingFeed={kind:"picode-pricing"}
-export type CatalogFeed=CustomCatalogFeed|PicodePricingFeed
+// An automatic feed learns the request method and JSON field paths from the
+// endpoint response. Empty paths are used only for the first read. The
+// detected paths are returned and persisted after a successful preview.
+export type AutoCatalogFeed={kind:"auto",method:"auto"|"GET"|"POST",listPath:string,idPath:string}
+export type CatalogFeed=CustomCatalogFeed|AutoCatalogFeed
 export type ApiCatalogSettings={
   address:string,protocol:Protocol,groupIds:string[],intervalHours:typeof catalogIntervals[number],feed?:CatalogFeed
 }
@@ -17,7 +17,7 @@ export type CatalogStatus=ApiCatalogSettings&{
   hasToken:boolean,lastRun:number|null,nextRun:number,running:boolean,result:CatalogResult|null
 }
 
-// A custom feed uses the exact path supplied by the operator. No query,
+// A feed uses the exact HTTPS path supplied by the operator. No query,
 // credentials, redirects, alternative origins or API inference paths.
 export function catalogAddress(address:string,protocol:Protocol,custom:boolean){
   const raw=address.trim()
@@ -25,7 +25,9 @@ export function catalogAddress(address:string,protocol:Protocol,custom:boolean){
   if(!custom)return baseAddress(raw,protocol)
   if(!baseAddress(raw,"openai")&&!baseAddress(raw,protocol))return
   const url=new URL(raw)
-  if(url.pathname!=="/")return url.href
+  if(url.username||url.password||url.port||url.search||url.hash||url.pathname.length>180)return
+  if(!/^\/(?:[a-zA-Z0-9_.~-]+\/)*[a-zA-Z0-9_.~-]*$/.test(url.pathname))return
+  return url.href
 }
 
 export function validCatalogPath(path:string){

@@ -15,9 +15,9 @@ import type {ReviewGroup} from "./review-groups"
 
 type ApiDiscovery={
   address:string,protocol:Protocol,modelEndpoint:string,models:string[],protocols:Record<string,Protocol[]>,
-  knownModels:string[],unknownModels:string[],modelIds:string[],catalogMeta?:{
-    source:"picode-pricing",groups:{name:string,discount:number}[],
-    models:{id:string,groups:string[],modelRatio:number|null,completionRatio:number|null,modelPrice:number|null}[]
+  knownModels:string[],unknownModels:string[],modelIds:string[],catalogFeed?:CatalogFeed,catalogMeta?:{
+    source:"auto",method:"GET"|"POST",listPath:string,idPath:string,
+    groups:{name:string,discount:number|null}[],models:{id:string,groups:string[],prices:Record<string,number>}[]
   }
 }
 type Draft=Omit<ApiCatalogSettings,"protocol">&{protocol:Protocol|"auto",enabled:boolean}
@@ -28,10 +28,17 @@ type Props={
   apply:(groups:ReviewGroup[])=>void,reading:boolean,setReading:(value:boolean)=>void,scopeChanged?:boolean
 }
 const customDefaults:CatalogFeed={method:"GET",listPath:"data",idPath:"id"}
-const picodeAddress="https://picode.ai/api/app_admin/models/pricing"
+const autoDefaults:CatalogFeed={kind:"auto",method:"auto",listPath:"",idPath:""}
 const isCustomFeed=(value:CatalogFeed):value is CustomCatalogFeed=>("kind" in value)===false
+const isAutoFeed=(value:CatalogFeed):value is Extract<CatalogFeed,{kind:"auto"}>=>("kind" in value)&&value.kind==="auto"
 const sameFeed=(a?:CatalogFeed,b?:CatalogFeed)=>JSON.stringify(a??null)===JSON.stringify(b??null)
 const sameGroups=(a:string[],b:string[])=>a.length===b.length&&a.every(id=>b.includes(id))
+const looksLikeEndpoint=(address:string)=>{
+  try{
+    const path=new URL(address).pathname.replace(/\/+$/g,"")
+    return !!path&&path!=="/"&&!/(?:\/v1|\/v1beta)$/i.test(path)
+  }catch{return false}
+}
 
 function CatalogHistory({status}:{status:CatalogStatus}){
   const {lastRun,result,nextRun,running}=status
@@ -119,13 +126,14 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
     const address=draft.address.trim()
     const token=publicApi?"":apiKey.current?.value.trim()??""
     if(!address)return invalid("Please enter an HTTPS API address to read.")
-    if(feed&&isCustomFeed(feed)&&(!validCatalogPath(feed.listPath)||!validCatalogPath(feed.idPath)))return invalid("Check the JSON field paths.")
-    const normalized=catalogAddress(address,protocol==="auto"?inferProtocol(address):protocol,!!feed)
+    const effectiveFeed=feed??(looksLikeEndpoint(address)?autoDefaults:undefined)
+    if(effectiveFeed&&(!validCatalogPath(effectiveFeed.listPath)||!validCatalogPath(effectiveFeed.idPath)))return invalid("Check the JSON field paths.")
+    const normalized=catalogAddress(address,protocol==="auto"?inferProtocol(address):protocol,!!effectiveFeed)
     if(!normalized)return invalid("请填写有效的 HTTPS API 根地址")
     const keep=!!status?.hasToken&&!publicApi&&!token
-    if(keep&&(scopeChanged||normalized!==status.address||protocol!==status.protocol||!sameFeed(feed,status.feed)))
+    if(keep&&(scopeChanged||normalized!==status.address||protocol!==status.protocol||!sameFeed(effectiveFeed,status.feed)))
       return invalid("The endpoint changed. Enter the API key again or select a public API.")
-    return {address:normalized,feed,token:keep?undefined:token}
+    return {address:normalized,feed:effectiveFeed,token:keep?undefined:token}
   }
   useImperativeHandle(ref,()=>({prepare(){
     if(discovering)return false
@@ -139,7 +147,7 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
     if(!selected.length||selected.length!==groupIds.length||selected.some(group=>group.protocol!==protocol))
       return invalid("Select at least one group with the same protocol.")
     const unchanged=status&&!scopeChanged&&status.address===request.address&&status.protocol===protocol&&
-      sameFeed(feed,status.feed)&&status.intervalHours===draft.intervalHours&&sameGroups(status.groupIds,groupIds)
+      sameFeed(request.feed,status.feed)&&status.intervalHours===draft.intervalHours&&sameGroups(status.groupIds,groupIds)
     if(unchanged&&(request.token===undefined||!status.hasToken&&!request.token))return
     return {...request,enabled:true,protocol,groupIds,intervalHours:draft.intervalHours}
   }}))
@@ -162,6 +170,7 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
         const matches=groups.filter(group=>group.protocol===response.protocol||!group.protocol)
         const chosen=groupIds.filter(id=>matches.some(group=>group.id===id))
         update({...draft,address:response.address,protocol:response.protocol,
+          feed:response.catalogFeed??draft.feed,
           groupIds:chosen.length?chosen:matches.length===1?[matches[0].id]:[]})
       }
     }catch(error){
@@ -216,16 +225,19 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
         </NativeSelect></label>
         <label>{tr("API format")}<NativeSelect aria-label={tr("API format")} value={feed?"kind" in feed?feed.kind:"custom":"standard"} onChange={event=>{
           const value=event.target.value
-          change(value==="picode-pricing"?{address:picodeAddress,feed:{kind:"picode-pricing"},protocol:"openai"}:
-            {feed:value==="custom"?{...customDefaults}:undefined,protocol:value==="custom"&&protocol==="auto"?"openai":protocol},true)
+          change({feed:value==="custom"?{...customDefaults}:value==="auto"?{...autoDefaults}:undefined,
+            protocol:(value==="custom"||value==="auto")&&protocol==="auto"?"openai":protocol},true)
         }}>
           <option value="standard">{tr("Standard model list")}</option>
+          <option value="auto">{tr("Automatic API detection")}</option>
           <option value="custom">{tr("Custom JSON API")}</option>
-          <option value="picode-pricing">{tr("Picode pricing API")}</option>
         </NativeSelect></label>
-        {feed&&"kind" in feed&&feed.kind==="picode-pricing"&&<p className="catalog-api-wide ops-help">
-          {tr("Reads Picode's public pricing API and group list with its built-in request signature. It previews group discounts and billing fields without writing prices automatically.")}
+        {feed&&isAutoFeed(feed)&&<p className="catalog-api-wide ops-help">
+          {tr("Enter an API software endpoint and the system will detect the request method, model list, model ID, groups, and pricing fields automatically.")}
         </p>}
+        {feed&&isAutoFeed(feed)&&feed.listPath&&<div className="catalog-api-auto-config catalog-api-wide ops-help">
+          {tr("Detected API configuration")} · <bdi dir="ltr">{feed.method} · {feed.listPath||tr("Root array")} · {feed.idPath||tr("Model value")}</bdi>
+        </div>}
         {feed&&isCustomFeed(feed)&&<>
           <label>{tr("Request method")}<NativeSelect aria-label={tr("Request method")} value={feed.method}
             onChange={event=>change({feed:{...feed,method:event.target.value as CustomCatalogFeed["method"]}},true)}>
@@ -272,9 +284,11 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
         <p className="text-xs text-ops-muted"><bdi dir="ltr">{discovery.address}{discovery.modelEndpoint}</bdi></p>
         <p>{tr("Read {{count}} models",{count:formatCount(discovery.models.length)})} · {tr(protocols[discovery.protocol].title)}</p>
         <p className="text-xs text-ops-muted">{tr("Already listed")} {formatCount(discovery.knownModels.length)} · {tr("Models not yet in the catalog")} {formatCount(discovery.unknownModels.length)}</p>
-        {discovery.catalogMeta?.source==="picode-pricing"&&<div className="catalog-api-picode-meta">
-          <p><b>{tr("Picode groups")}</b> · {discovery.catalogMeta.groups.map(group=>group.name+" × "+group.discount).join(" · ")||tr("No groups returned")}</p>
-          <p className="text-xs text-ops-muted">{tr("Picode billing fields are shown for review only. Existing model prices and group rates are unchanged.")}</p>
+        {discovery.catalogMeta?.source==="auto"&&<div className="catalog-api-auto-meta">
+          <p><b>{tr("Detected API configuration")}</b> · <bdi dir="ltr">{discovery.catalogMeta.method} · {discovery.catalogMeta.listPath||tr("Root array")} · {discovery.catalogMeta.idPath||tr("Model value")}</bdi></p>
+          <p>{tr("Detected groups")} · {discovery.catalogMeta.groups.map(group=>group.name+(group.discount===null?"":" × "+group.discount)).join(" · ")||tr("No groups returned")}</p>
+          <p>{tr("Detected pricing fields")} · {discovery.catalogMeta.models.flatMap(model=>Object.keys(model.prices)).filter((key,index,all)=>all.indexOf(key)===index).join(" · ")||tr("No pricing fields found")}</p>
+          <p className="text-xs text-ops-muted">{tr("Detected pricing fields are shown for review only. Existing model prices and group rates are unchanged.")}</p>
         </div>}
         {!!discovery.models.length&&<details>
           <summary>{tr("Model of support")}</summary>

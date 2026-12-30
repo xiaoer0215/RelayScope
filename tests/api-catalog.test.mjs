@@ -204,25 +204,17 @@ test("访客和未获审核权限的管理员不能创建同步，驳回后无�
   assert.equal(calls.length,0)
 })
 
-test("Picode 价格接口使用签名读取型号和公开分组元数据",async t=>{
-  const calls=mockCatalog(t,(n,call)=>{
-    if(call.path.includes("/models/pricing"))return {body:{status:0,data:{data:[
-      {model_name:"gpt-5-mini",enable_groups:["codex"],supported_endpoint_types:["openai"],model_ratio:2.5,completion_ratio:1,model_price:0},
-      {model_name:"sk-ignored",enable_groups:[],supported_endpoint_types:["unknown"]}
-    ]}}}
-    return {body:{status:0,data:{rows:[{name:"codex",discount:0.1},{name:"bad",discount:"0.2"}]}}}
-  },"picode.ai")
-  const result=await readCatalog("https://picode.ai/api/app_admin/models/pricing","openai","",new AbortController().signal,{kind:"picode-pricing"})
+test("自动识别 API 软件接口的请求方式、字段路径和价格字段",async t=>{
+  const calls=mockCatalog(t,(n,call)=>call.method==="GET"?{status:405,body:{}}:{body:{status:0,data:{data:[
+    {model_name:"gpt-5-mini",enable_groups:["codex"],supported_endpoint_types:["openai"],model_ratio:2.5,completion_ratio:1,model_price:0},
+    {model_name:"sk-ignored",enable_groups:[],supported_endpoint_types:["unknown"]}
+  ]}}})
+  const result=await readCatalog("https://api.vendor.example/api/app_admin/models/pricing","openai","",new AbortController().signal,{kind:"auto",method:"auto",listPath:"",idPath:""})
   assert.deepEqual(result.models,["gpt-5-mini"])
   assert.equal(result.protocols["gpt-5-mini"][0],"openai")
-  assert.deepEqual(result.meta.groups,[{name:"codex",discount:0.1}])
-  assert.deepEqual(result.meta.models[0],{id:"gpt-5-mini",groups:["codex"],modelRatio:2.5,completionRatio:1,modelPrice:0})
-  assert.equal(calls.length,2)
-  assert.deepEqual(calls.map(call=>[call.method,call.path]),[["POST","/api/app_admin/models/pricing"],["POST","/api/web/group/list"]])
-  for(const call of calls){
-    assert.match(call.headers.T,/^\d{10}$/)
-    assert.match(call.headers.S,/^[a-f0-9]{32}$/)
-    assert.equal(call.headers.Authorization,undefined)
-    assert.equal(call.payload,"{}")
-  }
+  assert.deepEqual(result.feed,{kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name"})
+  assert.deepEqual(result.meta.groups,[{name:"codex",discount:null}])
+  assert.deepEqual(result.meta.models[0],{id:"gpt-5-mini",groups:["codex"],prices:{model_ratio:2.5,completion_ratio:1,model_price:0}})
+  assert.deepEqual(calls.map(call=>[call.method,call.path]),[["GET","/api/app_admin/models/pricing"],["POST","/api/app_admin/models/pricing"]])
+  assert.equal(calls[1].payload,"{}")
 })

@@ -4683,14 +4683,17 @@
   "Remove popular model": "إزالة النموذج من قائمة الشائعة",
   "Move up": "نقل إلى أعلى",
   "Move down": "نقل إلى أسفل",
-  "热门验真型号必须同时加入首页展示": "يجب أيضًا تضمين نماذج التحقق الشائعة ضمن قائمة العرض في الصفحة الرئيسية.",
-
-  "Picode pricing API": "Picode pricing API",
-  "Reads Picode's public pricing API and group list with its built-in request signature. It previews group discounts and billing fields without writing prices automatically.": "Reads Picode's public pricing API and group list with its built-in request signature. It previews group discounts and billing fields without writing prices automatically.",
-  "Picode groups": "Picode groups",
-  "No groups returned": "No groups returned",
-  "Picode billing fields are shown for review only. Existing model prices and group rates are unchanged.": "Picode billing fields are shown for review only. Existing model prices and group rates are unchanged.",
-  "不支持的 API 目录格式": "تنسيق دليل API غير مدعوم",
-  "Picode 价格接口地址必须是 /api/app_admin/models/pricing": "يجب أن يكون عنوان واجهة أسعار Picode هو /api/app_admin/models/pricing"
-
+  "热门验真型号必须同时加入首页展示": "يجب أيضًا تضمين نماذج التحقق الشائعة ضمن قائمة العرض في الصفحة الرئيسية.",  "No groups returned": "No groups returned",
+  "Automatic API detection": "Automatic API detection",
+  "Enter an API software endpoint and the system will detect the request method, model list, model ID, groups, and pricing fields automatically.": "Enter an API software endpoint and the system will detect the request method, model list, model ID, groups, and pricing fields automatically.",
+  "Detected API configuration": "Detected API configuration",
+  "Root array": "Root array",
+  "Model value": "Model value",
+  "Detected groups": "Detected groups",
+  "Detected pricing fields": "Detected pricing fields",
+  "No pricing fields found": "No pricing fields found",
+  "Detected pricing fields are shown for review only. Existing model prices and group rates are unchanged.": "Detected pricing fields are shown for review only. Existing model prices and group rates are unchanged.",
+  "无法从接口返回中识别型号，请检查 API 软件接口": "Could not identify models in the API response. Check the API software endpoint.",
+  "无法读取 API 软件接口": "Could not read the API software endpoint.",
+  "自动识别失败，请确认接口返回 JSON 型号列表": "Automatic detection failed. Confirm that the endpoint returns a JSON model list."
 }

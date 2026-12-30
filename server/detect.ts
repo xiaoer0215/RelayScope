@@ -790,7 +790,8 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
         await discoverModelsAcrossProtocols(input.address,input.token,signal,input.protocol)
       const modelEndpoint=input.feed?"":result.protocol==="google"?"/v1beta/models":"/v1/models"
       return {address:result.base,protocol:result.protocol,modelEndpoint,models:result.models,protocols:result.protocols,
-        ...("meta" in result&&result.meta?{catalogMeta:result.meta}:{}),...await matchCatalog(db,result,result.protocol)}
+        ...("meta" in result&&result.meta?{catalogMeta:result.meta}:{}),
+        ...( "feed" in result&&result.feed?{catalogFeed:result.feed}:{}),...await matchCatalog(db,result,result.protocol)}
     }catch(error){
       if(error instanceof ModelCatalogError)return reply.code(error.statusCode).send({error:error.message,upstreamStatus:error.upstreamStatus})
       if(error instanceof DOMException&&error.name==="TimeoutError")throw new AppError(504,"无法连接型号列表，请检查官网地址和网络")

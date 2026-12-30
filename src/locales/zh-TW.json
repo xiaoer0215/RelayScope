@@ -4683,14 +4683,17 @@
   "Remove popular model": "取消熱門型號",
   "Move up": "上移",
   "Move down": "下移",
-  "热门验真型号必须同时加入首页展示": "熱門驗真型號也必須加入首頁展示列表。",
-
-  "Picode pricing API": "Picode 價格介面",
-  "Reads Picode's public pricing API and group list with its built-in request signature. It previews group discounts and billing fields without writing prices automatically.": "讀取 Picode 公開價格介面和分組清單，使用其內建請求簽名。只預覽分組折扣和計費欄位，不自動寫入價格。",
-  "Picode groups": "Picode 分組",
-  "No groups returned": "未返回分組",
-  "Picode billing fields are shown for review only. Existing model prices and group rates are unchanged.": "Picode 計費欄位僅供核對，現有型號價格和分組倍率不會改變。",
-  "不支持的 API 目录格式": "不支援的 API 目錄格式",
-  "Picode 价格接口地址必须是 /api/app_admin/models/pricing": "Picode 價格介面地址必須是 /api/app_admin/models/pricing"
-
+  "热门验真型号必须同时加入首页展示": "熱門驗真型號也必須加入首頁展示列表。",  "No groups returned": "未返回分組",
+  "Automatic API detection": "自动识别 API",
+  "Enter an API software endpoint and the system will detect the request method, model list, model ID, groups, and pricing fields automatically.": "填写 API 软件接口后，系统会自动识别请求方式、型号列表、型号字段、分组和价格字段。",
+  "Detected API configuration": "已识别的 API 配置",
+  "Root array": "根数组",
+  "Model value": "型号值",
+  "Detected groups": "已识别分组",
+  "Detected pricing fields": "已识别价格字段",
+  "No pricing fields found": "未识别到价格字段",
+  "Detected pricing fields are shown for review only. Existing model prices and group rates are unchanged.": "识别到的价格字段仅供核对，现有型号价格和分组倍率不会改变。",
+  "无法从接口返回中识别型号，请检查 API 软件接口": "无法从接口返回中识别型号，请检查 API 软件接口",
+  "无法读取 API 软件接口": "无法读取 API 软件接口",
+  "自动识别失败，请确认接口返回 JSON 型号列表": "自动识别失败，请确认接口返回 JSON 型号列表"
 }
