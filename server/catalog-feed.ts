@@ -1,9 +1,10 @@
+import {createHash} from "node:crypto"
 import {z} from "zod"
-import {catalogAddress,validCatalogPath,type CatalogFeed} from "../src/api-catalog.ts"
+import {catalogAddress,validCatalogPath,type CatalogFeed,type CatalogSignature} from "../src/api-catalog.ts"
 import type {Protocol} from "../src/data.ts"
 import type {Executor} from "./database.ts"
 import {modelLookup} from "./directory-identifiers.ts"
-import {discoverModels,extractModelCatalog,ModelCatalogError,requestCatalogJson} from "./probe/models.ts"
+import {discoverModels,extractModelCatalog,ModelCatalogError,requestCatalogJson,requestCatalogText} from "./probe/models.ts"
 import {getModels} from "./repository.ts"
 import {getSuites} from "./suites.ts"
 import {AppError} from "./validation.ts"
@@ -11,7 +12,8 @@ import {aliasPattern} from "../src/endpoint.ts"
 
 const fieldPath=z.string().trim().max(120).refine(validCatalogPath,"请核对 JSON 字段路径")
 const customFeed=z.object({method:z.enum(["GET","POST"]),listPath:fieldPath,idPath:fieldPath}).strict()
-const autoFeed=z.object({kind:z.literal("auto"),method:z.enum(["auto","GET","POST"]),listPath:fieldPath,idPath:fieldPath}).strict()
+const signature=z.object({algorithm:z.literal("md5"),timestampHeader:z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,40}$/),signatureHeader:z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,40}$/),suffix:z.string().min(1).max(120)}).strict()
+const autoFeed=z.object({kind:z.literal("auto"),method:z.enum(["auto","GET","POST"]),listPath:fieldPath,idPath:fieldPath,signature:signature.optional()}).strict()
 export const catalogFeed=z.union([customFeed,autoFeed])
 
 export type CatalogMeta={source:"auto",method:"GET"|"POST",listPath:string,idPath:string,
@@ -183,19 +185,59 @@ function catalogResult(list:unknown[],idPath:string,protocol:Protocol,token:stri
   return {models:[...found.keys()],protocols:Object.fromEntries([...found].filter(([,routes])=>routes.size).map(([id,routes])=>[id,[...routes]]))}
 }
 
-async function automaticRequest(url:URL,protocol:Protocol,token:string,signal:AbortSignal,method:"auto"|"GET"|"POST"){
-  const methods:("GET"|"POST")[]=method==="auto"?["GET","POST"]:[method]
-  for(const current of methods){
-    try{return {body:await requestCatalogJson(url,url.pathname,current,protocol,token,signal),method:current}}
-    catch(error){
-      if(method!=="auto"||!(error instanceof ModelCatalogError)||![404,405,415].includes(error.upstreamStatus??0)||current!==methods[0])throw error
+function signatureSuffixes(html:string){
+  const suffixes=new Set<string>()
+  const add=(value:string)=>{const normalized=value.trim().replace(/[^A-Za-z0-9._-]/g,"");if(normalized.length>=2&&normalized.length<=80)suffixes.add(normalized)}
+  for(const match of html.matchAll(/localStorage\.getItem\(\s*["'`]([A-Za-z0-9._-]{2,70})-user-login["'`]\s*\)/g))add(match[1]+"-web")
+  for(const match of html.matchAll(/(?:signature[-_ ]?suffix|data-signature-suffix)\s*[=:]\s*["'`]([A-Za-z0-9._-]{2,80})["'`]/gi))add(match[1])
+  return [...suffixes].slice(0,8)
+}
+
+function signedHeaders(signature:CatalogSignature,body="{}"){
+  const timestamp=Math.floor(Date.now()/1000).toString()
+  const digest=createHash("md5").update(body+"_"+timestamp+"_"+signature.suffix).digest("hex")
+  return {headers:{[signature.timestampHeader]:timestamp,[signature.signatureHeader]:digest},signature}
+}
+
+async function discoverSignedRequest(url:URL,protocol:Protocol,token:string,signal:AbortSignal){
+  let html:string
+  try{html=await requestCatalogText(url,"/",signal)}catch{return}
+  const suffixes=signatureSuffixes(html)
+  const headerPairs:[[string,string],[string,string],[string,string]]=[["T","S"],["X-Timestamp","X-Signature"],["Timestamp","Signature"]]
+  for(const suffix of suffixes)for(const [timestampHeader,signatureHeader] of headerPairs){
+    const signature={algorithm:"md5" as const,timestampHeader,signatureHeader,suffix}
+    try{
+      const signed=signedHeaders(signature)
+      return {body:await requestCatalogJson(url,url.pathname,"POST",protocol,token,signal,false,signed.headers),method:"POST" as const,signature}
+    }catch(error){
+      if(!(error instanceof ModelCatalogError)||![401,403,404,405,415].includes(error.upstreamStatus??0))throw error
     }
   }
+}
+
+async function automaticRequest(url:URL,protocol:Protocol,token:string,signal:AbortSignal,method:"auto"|"GET"|"POST",configured?:CatalogSignature){
+  const methods:("GET"|"POST")[]=method==="auto"?["GET","POST"]:[method]
+  let lastError:unknown
+  for(const current of methods){
+    try{
+      if(configured){const signed=signedHeaders(configured);return {body:await requestCatalogJson(url,url.pathname,current,protocol,token,signal,false,signed.headers),method:current,signature:configured}}
+      return {body:await requestCatalogJson(url,url.pathname,current,protocol,token,signal),method:current}
+    }
+    catch(error){
+      lastError=error
+      if(method!=="auto"||!(error instanceof ModelCatalogError)||![401,403,404,405,415].includes(error.upstreamStatus??0)||current!==methods[0])break
+    }
+  }
+  if(!configured&&lastError instanceof ModelCatalogError&&[401,403,404,405,415].includes(lastError.upstreamStatus??0)){
+    const signed=await discoverSignedRequest(url,protocol,token,signal)
+    if(signed)return signed
+  }
+  if(lastError)throw lastError
   throw new ModelCatalogError(null,"无法读取 API 软件接口")
 }
 
 async function readAutomaticCatalog(url:URL,protocol:Protocol,token:string,signal:AbortSignal,feed:import("../src/api-catalog.ts").AutoCatalogFeed){
-  const request=await automaticRequest(url,protocol,token,signal,feed.method)
+  const request=await automaticRequest(url,protocol,token,signal,feed.method,feed.signature)
   const inferred=chooseModelList(request.body)
   const listPath=feed.listPath||inferred?.path||""
   const idPath=feed.idPath||inferred?.idPath||""
@@ -212,7 +254,7 @@ async function readAutomaticCatalog(url:URL,protocol:Protocol,token:string,signa
     return [{id,groups:[...rowGroups].slice(0,40),prices:collectPriceFields(item)}]
   })
   const meta={source:"auto",method:request.method,listPath,idPath,groups:[...groups].slice(0,80).map(([name,discount])=>({name,discount})),models} satisfies CatalogMeta
-  return {...result,feed:{kind:"auto",method:request.method,listPath,idPath} as const,meta}
+  return {...result,feed:{kind:"auto",method:request.method,listPath,idPath,...request.signature?{signature:request.signature}:{}} as const,meta}
 }
 
 export async function matchCatalog(tx:Executor,result:Awaited<ReturnType<typeof discoverModels>>,protocol:Protocol){

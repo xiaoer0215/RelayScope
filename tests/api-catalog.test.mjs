@@ -33,7 +33,7 @@ function mockCatalog(t,respond,host="api.vendor.example"){
       response.statusCode=status
       response.destroy=()=>{}
       receive(response)
-      response.emit("data",Buffer.from(JSON.stringify(body)))
+      response.emit("data",Buffer.from(typeof body==="string"?body:JSON.stringify(body)))
       response.emit("end")
     })
     return request
@@ -217,4 +217,19 @@ test("自动识别 API 软件接口的请求方式、字段路径和价格字段
   assert.deepEqual(result.meta.models[0],{id:"gpt-5-mini",groups:["codex"],prices:{model_ratio:2.5,completion_ratio:1,model_price:0}})
   assert.deepEqual(calls.map(call=>[call.method,call.path]),[["GET","/api/app_admin/models/pricing"],["POST","/api/app_admin/models/pricing"]])
   assert.equal(calls[1].payload,"{}")
+})
+
+test("自动识别会从同源公开页面发现通用 MD5 请求签名",async t=>{
+  const calls=mockCatalog(t,(n,call)=>{
+    if(call.path==="/" )return {body:'<script>localStorage.getItem("catalog-user-login")</script>'}
+    if(call.method==="GET")return {status:405,body:{}}
+    if(!call.headers.T||!call.headers.S)return {status:403,body:{}}
+    assert.match(call.headers.T,/^\d{10}$/)
+    assert.match(call.headers.S,/^[a-f0-9]{32}$/)
+    return {body:{data:{data:[{model_name:"gpt-5-mini",supported_endpoint_types:["openai"]}]}}}
+  })
+  const result=await readCatalog("https://api.vendor.example/catalog/pricing","openai","",new AbortController().signal,{kind:"auto",method:"auto",listPath:"",idPath:""})
+  assert.deepEqual(result.models,["gpt-5-mini"])
+  assert.deepEqual(result.feed,{kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name",signature:{algorithm:"md5",timestampHeader:"T",signatureHeader:"S",suffix:"catalog-web"}})
+  assert.deepEqual(calls.map(call=>[call.method,call.path]),[["GET","/catalog/pricing"],["POST","/catalog/pricing"],["GET","/"],["POST","/catalog/pricing"]])
 })

@@ -3,10 +3,11 @@ import {baseAddress} from "./endpoint.ts"
 
 export const catalogIntervals=[1,6,12,24] as const
 export type CustomCatalogFeed={method:"GET"|"POST",listPath:string,idPath:string}
+export type CatalogSignature={algorithm:"md5",timestampHeader:string,signatureHeader:string,suffix:string}
 // An automatic feed learns the request method and JSON field paths from the
 // endpoint response. Empty paths are used only for the first read. The
 // detected paths are returned and persisted after a successful preview.
-export type AutoCatalogFeed={kind:"auto",method:"auto"|"GET"|"POST",listPath:string,idPath:string}
+export type AutoCatalogFeed={kind:"auto",method:"auto"|"GET"|"POST",listPath:string,idPath:string,signature?:CatalogSignature}
 export type CatalogFeed=CustomCatalogFeed|AutoCatalogFeed
 export type ApiCatalogSettings={
   address:string,protocol:Protocol,groupIds:string[],intervalHours:typeof catalogIntervals[number],feed?:CatalogFeed
