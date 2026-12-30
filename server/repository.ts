@@ -187,6 +187,7 @@ export async function saveService(tx:Executor,input:Omit<ServiceRecord,"index"|"
     if(!changed)throw new AppError(409,"另一份修改已保存，请刷新后重试")
     const invalidated=previous.groups.flatMap(g=>g.modelIds.filter(model=>reset||!item.groups.some(t=>t.id===g.id&&t.protocol===g.protocol&&t.modelIds.includes(model))).map(model=>[g.id,model]))
     if(reset||!item.active){
+      await tx.run("DELETE FROM api_catalog_sources WHERE service_id=?",[item.id])
       await tx.run("DELETE FROM application_tokens WHERE domain=? AND application_id IN (SELECT application_id FROM applications WHERE domain=? AND stage='approved')",[previous.domain,previous.domain])
     }
     if(previous.domain!==item.domain){

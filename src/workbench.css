@@ -145,20 +145,41 @@
 .review-lookup .detected-profile,.review-lookup>.review-lookup-controls,.review-notices { @apply mt-3; }
 .review-lookup-controls { @apply flex flex-wrap items-center gap-2; }
 .review-lookup-controls>span,.review-notices time { @apply text-xs text-ops-muted; }
-.review-api-discovery { @apply mt-3 min-w-0 rounded-md border border-ops-line bg-white p-3; }
-.review-api-discovery header { @apply mb-3; }
-.review-api-discovery header p { @apply mt-1 text-xs leading-relaxed text-ops-muted; }
-.review-api-discovery fieldset { @apply mt-0 grid grid-cols-1 items-end gap-3 border-0 p-0; }
-.review-api-discovery fieldset>label { @apply grid min-w-0 gap-1.5 text-xs font-medium text-ops-body; }
-.review-api-discovery fieldset :is(input,select,[data-slot=button]) { @apply min-h-[37px] w-full; }
-@container catalog (width >= 630px) {
-  .review-api-discovery fieldset { @apply grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]; }
+.review-api-discovery { @apply min-w-0 rounded-md border border-ops-line bg-white text-ops-body; }
+.catalog-sync-heading { @apply flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-[13px] font-semibold [&::-webkit-details-marker]:hidden; }
+.catalog-sync-badge { @apply inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-normal text-ops-muted; }
+.catalog-sync-content { @apply grid min-w-0 gap-3 border-t border-ops-divider p-3; }
+.review-api-discovery .catalog-api-fields { @apply m-0 grid min-w-0 grid-cols-1 items-end gap-3 border-0 p-0; }
+.review-api-discovery .catalog-api-fields>label { @apply grid min-w-0 gap-1.5 text-xs font-medium text-ops-body; }
+.catalog-api-fields :is(input:not([type=checkbox]),select,[data-slot=native-select-wrapper]) { @apply min-h-[37px] w-full; }
+.catalog-api-fields [data-slot=button] { @apply min-h-[37px] max-w-full whitespace-normal; }
+.catalog-api-wide { @apply col-span-full min-w-0; }
+.review-api-discovery .catalog-api-check { @apply flex min-w-0 items-start gap-2 text-xs leading-relaxed font-normal; }
+.catalog-api-check input[type=checkbox] { @apply mt-0.5 size-4 shrink-0; }
+.catalog-api-check span { @apply min-w-0 wrap-anywhere; }
+.catalog-api-check small { @apply text-ops-muted; }
+.catalog-api-schedule { @apply flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-md bg-slate-50 p-3; }
+.review-api-discovery .catalog-api-interval { @apply flex min-w-0 max-w-full flex-wrap items-center gap-2 text-xs; }
+.catalog-api-interval>[data-slot=native-select-wrapper] { @apply w-[7.5rem] max-w-full flex-none; }
+.catalog-api-schedule>.catalog-api-check { @apply min-w-0 flex-1; }
+@container catalog (width < 520px) {
+  .catalog-api-schedule>.catalog-api-interval { @apply basis-full justify-between; }
 }
-@container catalog (width >= 990px) {
-  .review-api-discovery fieldset { @apply grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(140px,.85fr)]; }
+.catalog-api-targets { @apply grid gap-2.5 text-xs; }
+.catalog-api-targets>button { @apply justify-self-start; }
+.catalog-api-options { @apply grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-x-4 gap-y-2; }
+.catalog-sync-error { @apply flex flex-wrap items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-800; }
+.catalog-sync-error:focus-visible { @apply outline-2 outline-offset-2 outline-red-700; }
+.catalog-sync-message { @apply rounded-md bg-emerald-50 px-3 py-2 text-xs leading-relaxed text-emerald-800; }
+.catalog-sync-history { @apply grid min-w-0 gap-1 rounded-md bg-slate-50 px-3 py-2 text-xs leading-relaxed text-ops-muted; }
+@container catalog (width >= 630px) {
+  .review-api-discovery .catalog-api-fields { @apply grid-cols-3; }
+  .catalog-api-address { @apply col-span-2; }
+  .catalog-api-read { @apply col-start-3; }
 }
 .review-api-discovery-result { @apply mt-3 min-w-0 rounded-md border border-ops-line bg-slate-50 p-3 text-sm text-ops-body; }
 .review-api-discovery-result p { @apply mb-1 last:mb-0; }
+.catalog-api-picode-meta { @apply mt-2 grid gap-1 rounded-md bg-slate-50 px-2.5 py-2 text-xs; }
 .review-api-discovery-result ul { @apply mt-2 grid max-h-48 min-w-0 grid-cols-[repeat(auto-fit,minmax(min(210px,100%),1fr))] gap-x-4 gap-y-1 overflow-y-auto ps-4 text-xs; }
 .review-api-discovery-result li { @apply min-w-0 list-disc wrap-anywhere; }
 .review-api-discovery-result li span { @apply text-emerald-700; }

@@ -53,13 +53,18 @@ export async function requestModelPage(base:string,protocol:Protocol,token:strin
   const endpoint=google?"/v1beta/models":"/v1/models"
   const query=pageToken?(google?"?pageToken=":"?after_id=")+encodeURIComponent(pageToken):""
   const path=pathname+endpoint+(modelId?"/"+encodeURIComponent(modelId):query)
+  return requestCatalogJson(root,path,"GET",protocol,token,signal,!!modelId)
+}
+
+export async function requestCatalogJson(root:URL,path:string,method:"GET"|"POST",protocol:Protocol,token:string,signal:AbortSignal,modelInfo=false,extraHeaders:Record<string,string>={}){
   const pinned=await publicHost(root.hostname,signal)
   return new Promise<ModelResponse>((resolve,reject)=>{
-    const request=https.request({...pinned,method:"GET",path,signal,headers:{
-      ...credentials(protocol,token),Host:root.hostname,Accept:"application/json","User-Agent":"RelayScope/1.0 Model catalog"
+    const request=https.request({...pinned,method,path,signal,headers:{
+      ...method==="POST"&&{"Content-Type":"application/json","Content-Length":2},
+      ...credentials(protocol,token),...extraHeaders,Host:root.hostname,Accept:"application/json","User-Agent":"RelayScope/1.0 Model catalog"
     }},response=>{
       if(response.statusCode!==200){
-        if(modelId&&response.statusCode){
+        if(modelInfo&&response.statusCode){
           rejectUpstream(response,reject,response.statusCode)
           return
         }
@@ -91,7 +96,7 @@ export async function requestModelPage(base:string,protocol:Protocol,token:strin
       response.on("aborted",fail)
     })
     request.on("error",()=>reject(new ModelCatalogError(null,"无法连接型号列表，请检查官网地址和网络")))
-    request.end()
+    request.end(method==="POST"?"{}":undefined)
   })
 }
 

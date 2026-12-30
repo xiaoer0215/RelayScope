@@ -33,9 +33,11 @@ import type {ManagementIndex,Submission} from "../src/contracts.ts"
 import type {Model} from "../src/data.ts"
 import type {Suite} from "../src/verification.ts"
 import {appVersion} from "../src/version.ts"
+import {apiCatalogConfig,saveApiCatalogSource} from "./api-catalog.ts"
 
-const review=z.object({id:z.uuid(),approved:z.boolean(),previewId:z.uuid().optional(),contacts:publicContacts.optional(),commerce:commerce.optional(),note:z.string().trim().max(240),groups:z.array(group).min(1).max(40).optional()}).strict()
+const review=z.object({id:z.uuid(),approved:z.boolean(),previewId:z.uuid().optional(),contacts:publicContacts.optional(),commerce:commerce.optional(),note:z.string().trim().max(240),groups:z.array(group).min(1).max(40).optional(),apiCatalog:apiCatalogConfig.optional()}).strict()
 const publication=z.object({id:z.string().min(1).max(70),published:z.boolean()}).strict()
+const serviceEdit=serviceInput.extend({apiCatalog:apiCatalogConfig.optional()})
 const modelEdit=modelInput.extend({
   releasedOn:modelInput.shape.releasedOn.nullable(),
   priceRevision:z.number().int().nonnegative().optional()
@@ -153,7 +155,10 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
   })
   app.post("/api/v1/ops/review",protect,async req=>{
     const actor=operator(req)
-    const input=review.parse(req.body)
+    const parsed=review.safeParse(req.body)
+    req.body=undefined
+    if(!parsed.success)throw parsed.error
+    const {apiCatalog,...input}=parsed.data
     safeContent(input.note)
     const decision=await db.transaction(async tx=>{
       const [row]=await tx.rows("SELECT profile,domain FROM applications WHERE application_id=?"+(tx.driver==="mysql"?" FOR UPDATE":""),[input.id])
@@ -200,6 +205,7 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
       if(input.approved&&data.detected&&!data.detected.groups.length)throw new AppError(409,"请核实公开分组与型号后再发布")
       const service=input.approved?await saveService(tx,serviceFrom(data),actor):null
       if(service){
+        if(apiCatalog?.enabled)await saveApiCatalogSource(tx,env,service,apiCatalog,actor)
         await recordApprovedSelections(tx,service,originallyDetected)
         if(data.detected)await cacheDirectoryMetadata(tx,service,data.detected,reread?.archive,reread?.noticeIssue)
         await tx.run("UPDATE submissions_by_member SET service_id=? WHERE application_id=?",[service.id,input.id])
@@ -221,10 +227,14 @@ export function registerManagement(app:FastifyInstance,db:Database,env:NodeJS.Pr
   })
   app.post("/api/v1/ops/service",protect,async req=>{
     const actor=operator(req)
-    const input=serviceInput.parse(req.body)
+    const parsed=serviceEdit.safeParse(req.body)
+    req.body=undefined
+    if(!parsed.success)throw parsed.error
+    const {apiCatalog,...input}=parsed.data
     return db.transaction(async tx=>{
       const [previous]=await getServices(tx,true,input.id)
       const item=await saveService(tx,input,actor)
+      if(apiCatalog)await saveApiCatalogSource(tx,env,item,apiCatalog,actor)
       await updateOwnership(tx,previous,item)
       await revokeChangedTargets(tx,item)
       return item

@@ -115,10 +115,10 @@ export function Grid<T>({items,headers,render,terms,placeholder,filters,empty=tr
     <div className="ops-pager"><span role="status">{tr("共计 {{total}} 条记录",{total:formatCount(info.total)})}</span></div>}
  </>
 }
-export function EditActions({text,onCancel}:{text:string,onCancel?:()=>void}){
+export function EditActions({text,onCancel,disabled}:{text:string,onCancel?:()=>void,disabled?:boolean}){
  const {busy}=useOps()
  return <div className="ops-foot ops-submit">{onCancel&&<Button type="button" variant="outline" onClick={onCancel}>{tr("取消")}</Button>}
-   <Button disabled={busy} type="submit">{busy?tr("正在保存…"):text}</Button></div>
+   <Button disabled={busy||disabled} type="submit">{busy?tr("正在保存…"):text}</Button></div>
 }
 export function Flag({on,children}:{on:boolean,children:ReactNode}){
  return <Badge variant="secondary" className={"ops-flag h-auto max-w-full rounded border-0 px-2 py-0.5 text-[12px] leading-normal wrap-anywhere whitespace-normal "+(on?"on bg-emerald-50 text-emerald-800":"bg-slate-100 text-slate-600")}>{children}</Badge>

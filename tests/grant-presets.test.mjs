@@ -62,7 +62,7 @@ test("旧调度记录迁移后仍按原型号方案，重复升级保留已选�
   const [before]=await db.rows("SELECT * FROM probe_schedule")
   assert.deepEqual({...before},{grant_id:"existing",repeat_suite:0,last_run:123,report_id:"report",preset_name:"model"})
   await db.run("UPDATE probe_schedule SET preset_name='quick'")
-  await db.run("DELETE FROM schema_log WHERE version_num=45")
+  await db.run("DELETE FROM schema_log WHERE version_num>=45")
   await migrate(db)
   await migrate(db)
   assert.equal((await db.rows("SELECT preset_name FROM probe_schedule"))[0].preset_name,"quick")

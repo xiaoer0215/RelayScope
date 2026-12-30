@@ -7,13 +7,14 @@ import {emptyCommerce} from "../commerce"
 import {newTabProps,tr} from "../i18n"
 import {siteRoute} from "../public-paths"
 import {href} from "../i18n"
-import {useEffect,useMemo,useState} from "react"
+import {useEffect,useMemo,useRef,useState} from "react"
 import {ArrowLeft,ArrowUp,ChevronDown,ExternalLink,Plus,Trash2} from "lucide-react"
 import {formatCount,planCount,protocols,ratioText,topics,type Protocol} from "../data"
 import {DirectoryOverview,JobSummary,useDirectoryRefresh} from "./directory"
 import {ServiceProbes} from "./probing"
 import {SubmittedToken} from "./submitted-token"
 import {ReviewLookup} from "./review-lookup"
+import {ApiCatalogEditor,type CatalogForm} from "./api-catalog"
 import {manualGroup,mergeGroupEdits,reviewGroups,nextGroupId,type ReviewGroup} from "./review-groups"
 import {GroupModelFields} from "../group-model-fields"
 import {hasPermission} from "../access"
@@ -116,7 +117,9 @@ function Editor({item,finish}:{item:Editable,finish:()=>void}){
  const targetChanged=stale||draft.domain!==item.domain||draft.active!==item.active||draft.access!==item.access||draft.groups!==original.groups
  const [preview,setPreview]=useState<Detection>()
  const [loading,pending]=useState(false)
- const {data,save,fail}=useOps()
+ const [reading,setReading]=useState(false)
+ const catalogForm=useRef<CatalogForm>(null)
+ const {data,busy,save,fail}=useOps()
  const archived=data.archive.links.find(l=>l.service===item.id&&l.state)
  const source=data.services.find(s=>s.id===item.id)?.listing
  function amend(values:Partial<Editable>){update({...draft,...values})}
@@ -130,8 +133,11 @@ function Editor({item,finish}:{item:Editable,finish:()=>void}){
    ["access",tr("API 接入根地址"),"https://api.service.example",280],["registration",tr("注册方式"),tr("例如 邮箱注册"),32]] as const
  return <form className="ops-form catalog-workspace @container/catalog min-w-0 service-editor" onSubmit={async e=>{
     e.preventDefault()
+    if(busy||reading||loading)return
+    const apiCatalog=catalogForm.current?.prepare()
+    if(apiCatalog===false)return
     const selectedTopics=draft.topics.filter(topic=>topics.includes(topic))
-    if(await save("service",{...draft,topics:selectedTopics},tr("已保存服务商和分组")))finish()
+    if(await save("service",{...draft,topics:selectedTopics,apiCatalog},tr("已保存服务商和分组")))finish()
   }}>
    <Block title={draft.revision?tr("编辑服务商"):tr("新增服务商")} hint={tr("公开资料和模型分组将同步至前台。地址、协议或授权范围发生变化时，原托管授权会自动撤销。")}
      action={<Button variant="outline" type="button" onClick={finish}><ArrowLeft/>{tr("返回列表")}</Button>}>
@@ -180,9 +186,15 @@ function Editor({item,finish}:{item:Editable,finish:()=>void}){
    {hasPermission(data.access,"grants")&&<ServiceProbes site={item} dirty={stale||draft!==original} onConnected={finish} changed={targetChanged}
      preview={profile=>{setPreview(profile);fail("");requestAnimationFrame(()=>document.querySelector(".ops-detect")?.scrollIntoView({block:"center"}))}}/>}
    <Block title={tr("接入分组")} action={<span className="catalog-count text-[13px] text-(--catalog-muted) tabular-nums">{draft.groups.length} / 40</span>} hint={tr("第一组及其首个型号用于默认展示。倍率留空表示未公布。")}>
+     {data.mode==="live"&&draft.active&&<div className="ops-inline">
+       <ApiCatalogEditor ref={catalogForm} service={original.revision?original.id:undefined} initialAddress={draft.access||"https://"+draft.domain}
+         scopeChanged={draft.domain!==original.domain||draft.access!==original.access}
+         groups={draft.groups} apply={groups=>{if(groups.every((group):group is GroupRecord=>!!group.protocol))amend({groups})}}
+         reading={reading} setReading={setReading}/>
+     </div>}
      <div id="service-groups"><GroupEditor value={draft.groups} update={groups=>amend({groups})} locked={item.revision?item.groups:undefined}/></div>
    </Block>
-   <EditActions text={tr("保存服务商")} onCancel={finish}/>
+   <EditActions text={tr("保存服务商")} onCancel={finish} disabled={reading||loading}/>
  </form>
 }
 function editable({index,updated,simulated,listing,publicNoticeCount,publicPaymentMethods,...value}:ServiceRecord):Editable{return value}
@@ -264,12 +276,15 @@ function ApplicationReview({item,close}:{item:Submission,close:()=>void}){
  const [note,reply]=useState(item.note)
  const [terms,setTerms]=useState(item.commerce??emptyCommerce)
  const [contacts,setContacts]=useState(item.stage==="pending"?{}:item.contacts??{})
+ const catalogForm=useRef<CatalogForm>(null)
  const [draft,amend]=useState<ReviewGroup[]>()
  const initial=useMemo(()=>reviewGroups(profile,data.models,data.suites,item.suggestedGroups,item.tokenGroup),
    [profile,data.models,data.suites,item.suggestedGroups,item.tokenGroup])
  const groups=draft??initial
  async function result(approved:boolean){
    if(item.stage!=="pending"||busy||reading)return
+   const apiCatalog=approved?catalogForm.current?.prepare():undefined
+   if(apiCatalog===false)return
    if(approved&&groups.length>40){fail(tr("最多可提交 40 个分组"));return}
    if(approved&&groups.some(group=>!group.protocol||!group.modelIds.length)){
      fail(tr("请核实公开分组与型号后再发布"))
@@ -283,7 +298,7 @@ function ApplicationReview({item,close}:{item:Submission,close:()=>void}){
      }
      return
    }
-   const saved=await save("review",{id:item.id,approved,note,previewId:approved?adopted?.previewId:undefined,contacts:approved?contacts:undefined,commerce:approved?terms:undefined,groups:approved?groups:undefined},approved?tr("已发布到服务商库"):tr("已驳回申请"))
+   const saved=await save("review",{id:item.id,approved,note,previewId:approved?adopted?.previewId:undefined,contacts:approved?contacts:undefined,commerce:approved?terms:undefined,groups:approved?groups:undefined,apiCatalog:approved&&apiCatalog?.enabled?apiCatalog:undefined},approved?tr("已发布到服务商库"):tr("已驳回申请"))
    if(!saved)return
    if(approved&&item.hasDedicatedToken&&data.access.role==="owner")requestAnimationFrame(()=>document.querySelector(".submitted-token")?.scrollIntoView({block:"center"}))
    else close()
@@ -309,6 +324,8 @@ function ApplicationReview({item,close}:{item:Submission,close:()=>void}){
       if(draft)amend(mergeGroupEdits(initial,draft,reviewGroups(updated??original,data.models,data.suites,item.suggestedGroups,item.tokenGroup)))
       adopt(updated)
     }}/>
+    {item.stage==="pending"&&data.mode==="live"&&<ApiCatalogEditor ref={catalogForm} review initialAddress={original.access||"https://"+item.domain}
+      groups={groups} apply={amend} reading={reading} setReading={setReading}/>}
     {item.stage==="pending"?<details className="min-w-0 text-sm">
       <summary className="cursor-pointer">{tr("查看识别详情")}</summary>
       <DetectedProfile data={profile} catalog={data.models}/>

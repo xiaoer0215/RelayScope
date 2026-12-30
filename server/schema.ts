@@ -28,7 +28,7 @@ export async function migrate(db:Database){
   await db.run(schema[0]+suffix)
   const versions=await db.rows<{version_num:number}>("SELECT version_num FROM schema_log ORDER BY version_num DESC")
   const latest=versions[0]?.version_num??0
-  if(latest>45)throw Error("数据库版本高于当前服务版本")
+  if(latest>46)throw Error("数据库版本高于当前服务版本")
   if(latest<1){
     for(const statement of schema.slice(1))await db.run(statement+suffix)
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[1,Date.now()])
@@ -355,5 +355,11 @@ export async function migrate(db:Database){
       "PRAGMA table_info(probe_schedule)")
     if(!columns.some(c=>c.name==="preset_name"))await db.run("ALTER TABLE probe_schedule ADD COLUMN preset_name VARCHAR(16) NOT NULL DEFAULT 'model'")
     await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[45,Date.now()])
+  }
+  if(latest<46){
+    const index=db.driver==="mysql"?",INDEX api_catalog_due(next_run,lease_until)":""
+    await db.run("CREATE TABLE IF NOT EXISTS api_catalog_sources (service_id VARCHAR(50) PRIMARY KEY,domain VARCHAR(180) NOT NULL,address VARCHAR(280) NOT NULL,protocol_name VARCHAR(20) NOT NULL,group_ids TEXT NOT NULL,feed_settings TEXT,interval_hours INTEGER NOT NULL,version_id VARCHAR(32) NOT NULL,ciphertext TEXT NOT NULL,next_run BIGINT NOT NULL,lease_until BIGINT NOT NULL,last_run BIGINT,last_result TEXT,FOREIGN KEY(service_id) REFERENCES services(service_id) ON DELETE CASCADE"+index+")"+suffix)
+    if(db.driver==="sqlite")await db.run("CREATE INDEX IF NOT EXISTS api_catalog_due ON api_catalog_sources(next_run,lease_until)")
+    await db.run("INSERT INTO schema_log(version_num,created_at) VALUES (?,?)",[46,Date.now()])
   }
 }

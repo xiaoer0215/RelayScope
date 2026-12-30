@@ -8,6 +8,7 @@ import {registerPelicans} from "./probe/pelican.ts"
 import {publicWeb} from "./public-web.ts"
 import {frontendAssets} from "./frontend-assets.ts"
 import {registerDirectoryJobs} from "./directory-jobs.ts"
+import {registerApiCatalogJobs} from "./api-catalog.ts"
 import {ensureMemberCards} from "./community-v2.ts"
 import {installCatalogModels} from "./model-catalog.ts"
 import {registerOperatorAccounts} from "./probe/accounts.ts"
@@ -141,6 +142,7 @@ export async function createApp(options:{env?:NodeJS.ProcessEnv,staticFiles?:boo
     // The installer must finish creating the owner before any scheduled requests can start.
     if(options.initializeOwner)await options.initializeOwner(db)
     registerDirectoryJobs(app,db,env,worker)
+    registerApiCatalogJobs(app,db,env,worker===true)
     const stop=worker===true&&env.PROBE_WORKER==="1"?startWorker(db,env):undefined
     if(stop)app.addHook("onClose",async()=>stop())
     await app.ready()

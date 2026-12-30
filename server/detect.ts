@@ -6,8 +6,10 @@ import {publicLanding} from "./public-landing.ts"
 import {monitorRequest,publicHost} from "./network.ts"
 import {iconByteLimit,iconCandidates,iconPng} from "./site-icon.ts"
 import {siteMetadata} from "./site-metadata.ts"
-import {AppError,ephemeralToken,hostname,protocolKey} from "./validation.ts"
+import {AppError,ephemeralToken,hostname,protocolKey,serviceId} from "./validation.ts"
+import {savedCatalogKey} from "./api-catalog.ts"
 import {discoverModels,discoverModelsAcrossProtocols,extractModelCatalog,ModelCatalogError} from "./probe/models.ts"
+import {catalogFeed,matchCatalog,readCatalog} from "./catalog-feed.ts"
 import {safeContent} from "./text.ts"
 import type {Database,Executor} from "./database.ts"
 import {getModels,recordChange} from "./repository.ts"
@@ -667,6 +669,8 @@ const supplementRequest=z.object({
 const apiDiscoveryRequest=z.object({
   address:z.string().trim().min(1).max(280),
   protocol:protocolKey.optional(),
+  feed:catalogFeed.optional(),
+  storedService:serviceId.optional(),
   token:z.union([ephemeralToken,z.literal("")]).optional().default("")
 }).strict()
 export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.ProcessEnv){
@@ -762,8 +766,8 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
     })
     return accountPreview(req.session.sessionId,domain,credentials,{id,managed})
   })
-  app.post("/api/v1/ops/review/api-discovery",{onRequest:app.csrfProtection,config:rate(8,300000),bodyLimit:7000},async(req,reply)=>{
-    operator(req)
+  const discoverApi=async(req:FastifyRequest,reply:FastifyReply)=>{
+    const actor=operator(req)
     reply.header("Cache-Control","private, no-store")
     const parsed=apiDiscoveryRequest.safeParse(req.body)
     req.body=undefined
@@ -775,18 +779,18 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
     const controller=new AbortController(),cancel=()=>controller.abort()
     reply.raw.once("close",cancel)
     try{
-      const result=await discoverModelsAcrossProtocols(input.address,input.token,AbortSignal.any([controller.signal,AbortSignal.timeout(18000)]),input.protocol)
-      const models=await getModels(db)
-      const aliases=new Map((await getSuites(db,models)).flatMap(suite=>(suite.aliases??[]).map(alias=>[alias,suite.model] as const)))
-      const lookup=modelLookup(models,aliases)
-      const knownModels:string[]=[]
-      const unknownModels:string[]=[]
-      for(const name of result.models){
-        if(lookup(name))knownModels.push(name)
-        else unknownModels.push(name)
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(18000)])
+      if(input.storedService){
+        if(req.routeOptions.url!=="/api/v1/ops/service/api-discovery"||input.token||!input.protocol)
+          throw new AppError(403,"你没有此版块的管理权限。")
+        input.token=await savedCatalogKey(db,env,input.storedService,actor,{...input,protocol:input.protocol})
       }
-      const modelEndpoint=result.protocol==="google"?"/v1beta/models":"/v1/models"
-      return {address:result.base,protocol:result.protocol,modelEndpoint,models:result.models,protocols:result.protocols,knownModels,unknownModels}
+      const result=input.feed?
+        {base:input.address,protocol:input.protocol??"openai",...await readCatalog(input.address,input.protocol??"openai",input.token,signal,input.feed)}:
+        await discoverModelsAcrossProtocols(input.address,input.token,signal,input.protocol)
+      const modelEndpoint=input.feed?"":result.protocol==="google"?"/v1beta/models":"/v1/models"
+      return {address:result.base,protocol:result.protocol,modelEndpoint,models:result.models,protocols:result.protocols,
+        ...("meta" in result&&result.meta?{catalogMeta:result.meta}:{}),...await matchCatalog(db,result,result.protocol)}
     }catch(error){
       if(error instanceof ModelCatalogError)return reply.code(error.statusCode).send({error:error.message,upstreamStatus:error.upstreamStatus})
       if(error instanceof DOMException&&error.name==="TimeoutError")throw new AppError(504,"无法连接型号列表，请检查官网地址和网络")
@@ -796,7 +800,10 @@ export function registerDetection(app:FastifyInstance,db:Database,env:NodeJS.Pro
       input.token=""
       reply.raw.off("close",cancel)
     }
-  })
+  }
+  const discoveryOptions={onRequest:app.csrfProtection,config:rate(8,300000),bodyLimit:11000}
+  app.post("/api/v1/ops/review/api-discovery",discoveryOptions,discoverApi)
+  app.post("/api/v1/ops/service/api-discovery",discoveryOptions,discoverApi)
   // A dashboard login authorizes the account catalogs only. If a provider
   // publishes neither, an explicitly supplied key can describe one group.
   // Never use the dashboard token as an API key or enumerate account keys.
