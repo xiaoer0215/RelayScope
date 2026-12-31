@@ -100,27 +100,6 @@ export async function requestCatalogJson(root:URL,path:string,method:"GET"|"POST
   })
 }
 
-// Read a small same-origin public document for generic API capability discovery.
-// The caller must still validate the exact HTTPS origin and never forwards the
-// response body or credentials to the client.
-export async function requestCatalogText(root:URL,path:string,signal:AbortSignal){
-  const pinned=await publicHost(root.hostname,signal)
-  return new Promise<string>((resolve,reject)=>{
-    const request=https.request({...pinned,method:"GET",path,signal,headers:{Host:root.hostname,Accept:"text/html,application/javascript;q=0.9,*/*;q=0.1","User-Agent":"RelayScope/1.0 API discovery"}},response=>{
-      if(response.statusCode!==200){response.destroy();reject(new ModelCatalogError(response.statusCode??null,"无法读取接口公开配置"));return}
-      const chunks:Buffer[]=[]
-      let size=0,settled=false
-      const fail=()=>{if(settled)return;settled=true;response.destroy();reject(new ModelCatalogError(200,"接口公开配置响应无效或超过大小限制"))}
-      response.on("data",(chunk:Buffer)=>{size+=chunk.length;if(size>400000){fail();return}chunks.push(chunk)})
-      response.on("end",()=>{if(settled)return;settled=true;resolve(Buffer.concat(chunks).toString("utf8"))})
-      response.on("error",fail)
-      response.on("aborted",fail)
-    })
-    request.on("error",()=>reject(new ModelCatalogError(null,"无法读取接口公开配置")))
-    request.end()
-  })
-}
-
 // Anthropic ModelInfo.max_tokens is a declaration, never a measured output.
 // Do not retain the gateway's model record or perform a large generation.
 export async function claudeDeclaredLimit(address:string,alias:string,token:string,signal:AbortSignal){

@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "Hãy chọn kế hoạch xác minh.",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "Sau khi lưu, hộp thoại xác minh chỉ xuất hiện khi bạn gửi yêu cầu thực hiện thao tác được bảo vệ. Nếu bật bảo vệ đăng ký hoặc đăng nhập, bạn cũng cần xác minh khi đăng nhập qua dịch vụ khác.",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "Xác thực không thành công. Hãy kiểm tra xem khóa API có chính xác và còn hiệu lực không.",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "Dịch vụ thượng nguồn đã từ chối truy cập. Hãy kiểm tra quyền của mã thông báo và các hạn chế về địa chỉ IP.",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "API từ chối yêu cầu này (HTTP 403). Hãy xác nhận API cho phép đọc công khai hoặc cung cấp thông tin xác thực cần thiết.",
   "Check the API URL and make sure the upstream service supports listing models.": "Hãy kiểm tra URL của API và xác nhận dịch vụ thượng nguồn hỗ trợ truy xuất danh sách mô hình.",
   "Request rate limit reached. Try again later.": "Đã đạt giới hạn tần suất yêu cầu. Vui lòng thử lại sau.",
   "The upstream service is temporarily unavailable. Try again later.": "Dịch vụ thượng nguồn tạm thời không khả dụng. Vui lòng thử lại sau.",

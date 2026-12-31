@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "Choose a verification plan.",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "Authentication failed. Check that your API key is correct and hasn’t expired.",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "The upstream service denied access. Check the token permissions and IP restrictions.",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.",
   "Check the API URL and make sure the upstream service supports listing models.": "Check the API URL and make sure the upstream service supports listing models.",
   "Request rate limit reached. Try again later.": "Request rate limit reached. Try again later.",
   "The upstream service is temporarily unavailable. Try again later.": "The upstream service is temporarily unavailable. Try again later.",

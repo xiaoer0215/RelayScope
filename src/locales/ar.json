@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "اختر خطة تحقق.",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "بعد الحفظ، لن تظهر نافذة التحقق إلا عند إرسال طلب لإجراء محمي. إذا فعّلت حماية التسجيل أو تسجيل الدخول، فسيُطلب التحقق أيضًا عند تسجيل الدخول عبر حساب خارجي.",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "فشلت المصادقة. تأكد من صحة مفتاح API وأن صلاحيته لم تنتهِ.",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "رفضت الخدمة المصدر الوصول. راجع أذونات الرمز المميز والقيود المفروضة على عناوين IP.",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "رفضت الواجهة البرمجية هذا الطلب (HTTP 403). تأكد من سماحها بالقراءة العامة أو وفّر طريقة المصادقة المطلوبة.",
   "Check the API URL and make sure the upstream service supports listing models.": "تحقق من عنوان API وتأكد من أن الخدمة المصدر تدعم جلب قائمة النماذج.",
   "Request rate limit reached. Try again later.": "بلغت الحد المسموح به لمعدل الطلبات. حاول مرة أخرى لاحقًا.",
   "The upstream service is temporarily unavailable. Try again later.": "الخدمة المصدر غير متاحة مؤقتًا. حاول مرة أخرى لاحقًا.",

@@ -5,7 +5,7 @@ import {syncBuiltinESMExports} from "node:module"
 import dns from "node:dns/promises"
 import https from "node:https"
 import {runApiCatalogJobs} from "../server/api-catalog.ts"
-import {readCatalog} from "../server/catalog-feed.ts"
+import {catalogFeed,readCatalog} from "../server/catalog-feed.ts"
 import {migrate} from "../server/schema.ts"
 import {admin,browser,instance,member,random} from "./support.mjs"
 
@@ -219,17 +219,14 @@ test("自动识别 API 软件接口的请求方式、字段路径和价格字段
   assert.equal(calls[1].payload,"{}")
 })
 
-test("自动识别会从同源公开页面发现通用 MD5 请求签名",async t=>{
-  const calls=mockCatalog(t,(n,call)=>{
-    if(call.path==="/" )return {body:'<script>localStorage.getItem("catalog-user-login")</script>'}
-    if(call.method==="GET")return {status:405,body:{}}
-    if(!call.headers.T||!call.headers.S)return {status:403,body:{}}
-    assert.match(call.headers.T,/^\d{10}$/)
-    assert.match(call.headers.S,/^[a-f0-9]{32}$/)
-    return {body:{data:{data:[{model_name:"gpt-5-mini",supported_endpoint_types:["openai"]}]}}}
+test("HTTP 403 stops API discovery without homepage requests or guessed signatures and accepts saved legacy settings",async t=>{
+  const calls=mockCatalog(t,(n,call)=>call.method==="GET"?{status:405,body:{}}:{status:403,body:{error:"permission denied"}})
+  const feed=catalogFeed.parse({kind:"auto",method:"auto",listPath:"",idPath:"",
+    signature:{algorithm:"md5",timestampHeader:"T",signatureHeader:"S",suffix:"legacy-web"}})
+  await assert.rejects(readCatalog("https://api.vendor.example/catalog/pricing","openai","",new AbortController().signal,feed),error=>{
+    assert.equal(error.upstreamStatus,403)
+    return true
   })
-  const result=await readCatalog("https://api.vendor.example/catalog/pricing","openai","",new AbortController().signal,{kind:"auto",method:"auto",listPath:"",idPath:""})
-  assert.deepEqual(result.models,["gpt-5-mini"])
-  assert.deepEqual(result.feed,{kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name",signature:{algorithm:"md5",timestampHeader:"T",signatureHeader:"S",suffix:"catalog-web"}})
-  assert.deepEqual(calls.map(call=>[call.method,call.path]),[["GET","/catalog/pricing"],["POST","/catalog/pricing"],["GET","/"],["POST","/catalog/pricing"]])
+  assert.deepEqual(calls.map(call=>[call.method,call.path]),[["GET","/catalog/pricing"],["POST","/catalog/pricing"]])
+  for(const key of ["T","S"])assert.equal(calls[1].headers[key],undefined)
 })

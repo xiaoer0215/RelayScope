@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "Choisissez un plan de vérification.",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "Après l’enregistrement, la fenêtre de vérification ne s’ouvre qu’à l’envoi d’une demande protégée. Si vous protégez l’inscription ou la connexion, la vérification s’applique aussi aux connexions via un service tiers.",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "Échec de l’authentification. Vérifiez que votre clé API est correcte et qu’elle n’a pas expiré.",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "Le service en amont a refusé l’accès. Vérifiez les autorisations du jeton et les restrictions d’adresse IP.",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "L’API a refusé cette requête (HTTP 403). Vérifiez si la lecture publique est autorisée ou fournissez l’authentification requise.",
   "Check the API URL and make sure the upstream service supports listing models.": "Vérifiez l’URL de l’API et assurez-vous que le service en amont permet de récupérer la liste des modèles.",
   "Request rate limit reached. Try again later.": "La limite de requêtes a été atteinte. Réessayez plus tard.",
   "The upstream service is temporarily unavailable. Try again later.": "Le service en amont est temporairement indisponible. Réessayez plus tard.",

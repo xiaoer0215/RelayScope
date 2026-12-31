@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "請選擇驗證方案。",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "儲存後，只有在提交受保護的操作時才會彈出人機驗證視窗。只要開啟註冊或登入保護，快捷登入也需要驗證。",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "驗證失敗，請確認 API 金鑰是否正確且未過期。",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "上游服務拒絕存取，請檢查權杖權限和 IP 限制。",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "上游回傳 HTTP 403，拒絕了此次請求。請確認該介面允許公開讀取，或提供介面要求的驗證方式。",
   "Check the API URL and make sure the upstream service supports listing models.": "請檢查 API 位址，並確認上游服務支援讀取模型清單。",
   "Request rate limit reached. Try again later.": "已達請求頻率上限，請稍後再試。",
   "The upstream service is temporarily unavailable. Try again later.": "上游服務暫時無法使用，請稍後再試。",

@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "検証プランを選択してください。",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "保存後は、保護対象の操作を実行するときだけ認証ダイアログが開きます。登録またはログインのどちらかで保護を有効にすると、ソーシャルログインにも認証が必要です。",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "認証に失敗しました。API キーが正しく、有効期限が切れていないことをご確認ください。",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "接続先のサービスがアクセスを拒否しました。トークンの権限と IP アドレスの制限をご確認ください。",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "API がリクエストを拒否しました（HTTP 403）。公開読み取りが許可されているか確認するか、必要な認証情報を指定してください。",
   "Check the API URL and make sure the upstream service supports listing models.": "API の URL が正しいことと、接続先のサービスがモデル一覧の取得に対応していることをご確認ください。",
   "Request rate limit reached. Try again later.": "リクエストの上限に達しました。しばらくしてからもう一度お試しください。",
   "The upstream service is temporarily unavailable. Try again later.": "接続先のサービスを一時的に利用できません。しばらくしてからもう一度お試しください。",

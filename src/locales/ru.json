@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "Выберите план проверки.",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "После сохранения окно проверки будет открываться только при отправке запроса на защищённое действие. Если защита включена для регистрации или входа, она также действует при входе через сторонние сервисы.",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "Ошибка аутентификации. Проверьте, правильно ли указан ключ API и не истёк ли срок его действия.",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "Внешний сервис отказал в доступе. Проверьте права токена и ограничения по IP-адресу.",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "API отклонил запрос (HTTP 403). Убедитесь, что разрешено публичное чтение, или укажите необходимые данные для аутентификации.",
   "Check the API URL and make sure the upstream service supports listing models.": "Проверьте адрес API и убедитесь, что внешний сервис поддерживает получение списка моделей.",
   "Request rate limit reached. Try again later.": "Достигнут лимит частоты запросов. Повторите попытку позже.",
   "The upstream service is temporarily unavailable. Try again later.": "Внешний сервис временно недоступен. Повторите попытку позже.",

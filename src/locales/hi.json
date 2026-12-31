@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "सत्यापन योजना चुनें।",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "सेटिंग सहेजने के बाद सत्यापन विंडो तभी खुलेगी जब आप किसी सुरक्षित कार्रवाई का अनुरोध भेजेंगे। पंजीकरण या लॉगिन में से किसी के लिए भी सुरक्षा चालू करने पर सोशल लॉगिन के लिए भी सत्यापन ज़रूरी होगा।",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "प्रमाणीकरण विफल रहा। जाँचें कि आपकी API कुंजी सही है और उसकी समय सीमा समाप्त नहीं हुई है।",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "अपस्ट्रीम सेवा ने पहुँच अस्वीकार कर दी। टोकन की अनुमतियाँ और IP पते से जुड़ी पाबंदियाँ जाँचें।",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "API ने यह अनुरोध अस्वीकार कर दिया (HTTP 403)। पुष्टि करें कि सार्वजनिक पठन की अनुमति है, या आवश्यक प्रमाणीकरण दें।",
   "Check the API URL and make sure the upstream service supports listing models.": "API का यूआरएल जाँचें और पुष्टि करें कि अपस्ट्रीम सेवा से मॉडल की सूची प्राप्त की जा सकती है।",
   "Request rate limit reached. Try again later.": "अनुरोधों की दर सीमा पूरी हो गई है। कुछ समय बाद फिर कोशिश करें।",
   "The upstream service is temporarily unavailable. Try again later.": "अपस्ट्रीम सेवा फ़िलहाल उपलब्ध नहीं है। कुछ समय बाद फिर कोशिश करें।",

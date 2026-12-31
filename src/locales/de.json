@@ -4452,7 +4452,7 @@
   "Choose a verification plan.": "Wähle einen Prüfplan.",
   "After you save, the verification dialog opens only when a protected action is submitted. Protecting either sign-up or sign-in also covers social sign-in.": "Nach dem Speichern öffnet sich das Prüfungsfenster erst beim Absenden einer geschützten Anfrage. Der Schutz der Registrierung oder Anmeldung gilt auch für die Anmeldung über Drittanbieter.",
   "Authentication failed. Check that your API key is correct and hasn’t expired.": "Authentifizierung fehlgeschlagen. Prüfe, ob dein API-Schlüssel korrekt und noch gültig ist.",
-  "The upstream service denied access. Check the token permissions and IP restrictions.": "Der vorgelagerte Dienst hat den Zugriff verweigert. Prüfe die Token-Berechtigungen und IP-Beschränkungen.",
+  "The API refused this request (HTTP 403). Confirm the API allows public reads or provide its required authentication.": "Die API hat diese Anfrage abgelehnt (HTTP 403). Prüfen Sie, ob öffentliche Lesezugriffe erlaubt sind, oder geben Sie die erforderliche Authentifizierung an.",
   "Check the API URL and make sure the upstream service supports listing models.": "Prüfe die API-URL und stelle sicher, dass der vorgelagerte Dienst das Abrufen der Modellliste unterstützt.",
   "Request rate limit reached. Try again later.": "Das Anfragelimit wurde erreicht. Versuche es später erneut.",
   "The upstream service is temporarily unavailable. Try again later.": "Der vorgelagerte Dienst ist vorübergehend nicht verfügbar. Versuche es später erneut.",
