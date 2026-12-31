@@ -28,7 +28,7 @@ type Props={
   apply:(groups:ReviewGroup[])=>void,reading:boolean,setReading:(value:boolean)=>void,scopeChanged?:boolean
 }
 const customDefaults:CatalogFeed={method:"GET",listPath:"data",idPath:"id"}
-const autoDefaults:CatalogFeed={kind:"auto",method:"auto",listPath:"",idPath:""}
+const autoDefaults:CatalogFeed={kind:"auto",method:"auto",listPath:"",idPath:"",allowPublicSignature:true}
 const isCustomFeed=(value:CatalogFeed):value is CustomCatalogFeed=>("kind" in value)===false
 const isAutoFeed=(value:CatalogFeed):value is Extract<CatalogFeed,{kind:"auto"}>=>("kind" in value)&&value.kind==="auto"
 const sameFeed=(a?:CatalogFeed,b?:CatalogFeed)=>JSON.stringify(a??null)===JSON.stringify(b??null)
@@ -114,6 +114,7 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
     }
     const next={...draft,...values}
     if(next.protocol!==protocol)next.groupIds=[]
+    if(destination&&next.feed&&isAutoFeed(next.feed))next.feed={...next.feed,signature:undefined}
     update(next)
   }
   function invalid(reason:string){
@@ -235,6 +236,14 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
         {feed&&isAutoFeed(feed)&&<p className="catalog-api-wide ops-help">
           {tr("Enter an API software endpoint and the system will detect the request method, model list, model ID, groups, and pricing fields automatically.")}
         </p>}
+        {feed&&isAutoFeed(feed)&&<label className="catalog-api-check catalog-api-wide">
+          <input type="checkbox" checked={feed.allowPublicSignature!==false} onChange={event=>change({feed:{...feed,
+            allowPublicSignature:event.target.checked,signature:event.target.checked?feed.signature:undefined}})}/>
+          <span className="flex items-center gap-1.5">{tr("Try the public website signature")}
+            <FieldHelp label={tr("Try the public website signature")}
+              text={tr("Use only for a public, read-only API. If its model endpoint returns HTTP 401 or 403, RelayScope can inspect the same HTTPS site's public homepage and retry the model-list request with its public browser signature.")}/>
+          </span>
+        </label>}
         {feed&&isAutoFeed(feed)&&feed.listPath&&<div className="catalog-api-auto-config catalog-api-wide ops-help">
           {tr("Detected API configuration")} · <bdi dir="ltr">{feed.method} · {feed.listPath||tr("Root array")} · {feed.idPath||tr("Model value")}</bdi>
         </div>}

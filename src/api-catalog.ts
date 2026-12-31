@@ -8,7 +8,8 @@ export type CatalogSignature={algorithm:"md5",timestampHeader:string,signatureHe
 // endpoint response. Empty paths are used only for the first read. The
 // detected paths are returned and persisted after a successful preview.
 // Keep the signature field readable for settings saved by v0.0.19.
-export type AutoCatalogFeed={kind:"auto",method:"auto"|"GET"|"POST",listPath:string,idPath:string,signature?:CatalogSignature}
+export type AutoCatalogFeed={kind:"auto",method:"auto"|"GET"|"POST",listPath:string,idPath:string,
+  allowPublicSignature?:boolean,signature?:CatalogSignature}
 export type CatalogFeed=CustomCatalogFeed|AutoCatalogFeed
 export type ApiCatalogSettings={
   address:string,protocol:Protocol,groupIds:string[],intervalHours:typeof catalogIntervals[number],feed?:CatalogFeed

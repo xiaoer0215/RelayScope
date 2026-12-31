@@ -212,16 +212,59 @@ test("自动识别 API 软件接口的请求方式、字段路径和价格字段
   const result=await readCatalog("https://api.vendor.example/api/app_admin/models/pricing","openai","",new AbortController().signal,{kind:"auto",method:"auto",listPath:"",idPath:""})
   assert.deepEqual(result.models,["gpt-5-mini"])
   assert.equal(result.protocols["gpt-5-mini"][0],"openai")
-  assert.deepEqual(result.feed,{kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name"})
+  assert.deepEqual(result.feed,{kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name",allowPublicSignature:true})
   assert.deepEqual(result.meta.groups,[{name:"codex",discount:null}])
   assert.deepEqual(result.meta.models[0],{id:"gpt-5-mini",groups:["codex"],prices:{model_ratio:2.5,completion_ratio:1,model_price:0}})
   assert.deepEqual(calls.map(call=>[call.method,call.path]),[["GET","/api/app_admin/models/pricing"],["POST","/api/app_admin/models/pricing"]])
   assert.equal(calls[1].payload,"{}")
 })
 
+test("定时同步兼容已保存的公开签名配置并复用它读取型号",async t=>{
+  const signature={algorithm:"md5",timestampHeader:"T",signatureHeader:"S",suffix:"vendor-web"}
+  const calls=mockCatalog(t,(n,call)=>{
+    assert.equal(call.method,"POST")
+    assert.match(call.headers.T,/^\d{10}$/)
+    assert.match(call.headers.S,/^[a-f0-9]{32}$/)
+    return {body:{data:[{id:"gpt",supported_endpoint_types:["openai"]}]}}
+  })
+  const {owner,review,run}=await pendingReview(t,"catalog_public_signature")
+  const feed={kind:"auto",method:"POST",listPath:"data",idPath:"id",signature}
+  const {service}=await owner("ops/review",{...review,apiCatalog:{...source,feed}})
+  await run()
+  assert.equal(calls.length,1)
+  const {source:saved}=await owner("ops/service/api-catalog?service="+service.id)
+  assert.deepEqual(saved.feed,feed)
+  assert.equal(saved.result.outcome,"ok")
+})
+
+test("公开只读接口拒绝未签名请求时，可从同站公开页面识别签名并读取型号",async t=>{
+  const calls=mockCatalog(t,(n,call)=>{
+    if(call.path==="/")return {body:'<script>localStorage.getItem("vendor-user-login")</script>'}
+    if(call.method==="GET")return {status:405,body:{}}
+    if(call.headers.T&&call.headers.S)return {body:{data:{data:[
+      {model_name:"gpt-5-mini",supported_endpoint_types:["openai"],enable_groups:["codex"],model_ratio:1.5}
+    ]}}}
+    return {status:403,body:{}}
+  })
+  const feed=catalogFeed.parse({kind:"auto",method:"auto",listPath:"",idPath:"",allowPublicSignature:true})
+  const result=await readCatalog("https://api.vendor.example/api/app_admin/models/pricing","openai","",
+    new AbortController().signal,feed)
+  assert.deepEqual(result.models,["gpt-5-mini"])
+  assert.deepEqual(result.feed,{kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name",allowPublicSignature:true,
+    signature:{algorithm:"md5",timestampHeader:"T",signatureHeader:"S",suffix:"vendor-web"}})
+  assert.deepEqual(calls.map(call=>[call.method,call.path]),[
+    ["GET","/api/app_admin/models/pricing"],["POST","/api/app_admin/models/pricing"],["GET","/"],
+    ["POST","/api/app_admin/models/pricing"]
+  ])
+  assert.equal(calls[2].headers.Authorization,undefined)
+  assert.match(calls[3].headers.T,/^\d{10}$/)
+  assert.match(calls[3].headers.S,/^[a-f0-9]{32}$/)
+  assert.equal(calls[3].payload,"{}")
+})
+
 test("HTTP 403 stops API discovery without homepage requests or guessed signatures and accepts saved legacy settings",async t=>{
   const calls=mockCatalog(t,(n,call)=>call.method==="GET"?{status:405,body:{}}:{status:403,body:{error:"permission denied"}})
-  const feed=catalogFeed.parse({kind:"auto",method:"auto",listPath:"",idPath:"",
+  const feed=catalogFeed.parse({kind:"auto",method:"auto",listPath:"",idPath:"",allowPublicSignature:false,
     signature:{algorithm:"md5",timestampHeader:"T",signatureHeader:"S",suffix:"legacy-web"}})
   await assert.rejects(readCatalog("https://api.vendor.example/catalog/pricing","openai","",new AbortController().signal,feed),error=>{
     assert.equal(error.upstreamStatus,403)
