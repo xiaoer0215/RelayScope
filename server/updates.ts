@@ -14,7 +14,7 @@ const commit=z.string().regex(/^[a-f0-9]{40}$/)
 const candidate=z.object({version,commit}).strict()
 const release=z.object({tag_name:z.string().startsWith("v"),draft:z.literal(false),prerelease:z.literal(false),published_at:z.iso.datetime()})
 const updateStatus=z.object({
-  state:z.enum(["idle","running","succeeded","rolled-back","failed"]),
+  state:z.enum(["local-preview","offline","idle","running","succeeded","rolled-back","failed"]),
   version:version.optional(),commit:commit.optional(),updatedAt:z.number().int().nonnegative().optional()
 })
 type Target=z.infer<typeof candidate>
@@ -79,7 +79,8 @@ export function registerUpdates(app:FastifyInstance,db:Database,env:NodeJS.Proce
   const socket=env.RS_UPDATE_SOCKET
   let submitting=false
   app.get(path,{config:rate(45)},async():Promise<UpdateStatus>=>{
-    if(!socket)return {state:"disabled"}
+    if(env.RS_DEV_PREVIEW==="1")return {state:"local-preview"}
+    if(!socket)return {state:"offline"}
     try{return await hostUpdate(socket)}catch{return {state:"offline"}}
   })
   app.post(path+"/check",{onRequest:app.csrfProtection,config:rate(6)},async req=>{

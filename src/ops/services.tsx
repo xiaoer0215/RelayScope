@@ -71,7 +71,7 @@ function GroupEditor(props:GroupEditorProps){
         <b className="min-w-0 font-semibold wrap-anywhere text-(--ink) @max-[641px]/catalog:col-start-2 @max-[641px]/catalog:row-start-1">{group.name||tr("分组")+" "+(i+1)}{group.hidden&&" · "+tr("已隐藏")}</b>
         <span className="min-w-0 wrap-anywhere @max-[641px]/catalog:col-start-2 @max-[641px]/catalog:row-start-2">{group.protocol?tr(protocols[group.protocol].title):tr("请选择接口协议")}</span>
         <span className="@max-[641px]/catalog:col-start-3 @max-[641px]/catalog:row-start-1 @max-[641px]/catalog:text-end">{tr(ratioText(group.ratio))}</span>
-        <span className="text-end @max-[641px]/catalog:col-start-3 @max-[641px]/catalog:row-start-2">{tr("支持型号")} · {group.modelIds.length}</span>
+        <span className="text-end @max-[641px]/catalog:col-start-3 @max-[641px]/catalog:row-start-2">{tr("支持型号")} · {group.modelIds.length}{group.catalogAutoGroup&&!group.modelIds.length&&" · "+tr("Models not yet in the catalog")}</span>
       </summary>
       <div className="group-edit-actions">
        {i>0&&<Button type="button" variant="ghost" onClick={()=>{
@@ -286,9 +286,9 @@ function ApplicationReview({item,close}:{item:Submission,close:()=>void}){
    const apiCatalog=approved?catalogForm.current?.prepare():undefined
    if(apiCatalog===false)return
    if(approved&&groups.length>40){fail(tr("最多可提交 40 个分组"));return}
-   if(approved&&groups.some(group=>!group.protocol||!group.modelIds.length)){
+   if(approved&&groups.some(group=>!group.protocol||!group.modelIds.length&&!group.catalogAutoGroup)){
      fail(tr("请核实公开分组与型号后再发布"))
-     const empty=groups.findIndex(group=>!group.protocol||!group.modelIds.length)
+     const empty=groups.findIndex(group=>!group.protocol||!group.modelIds.length&&!group.catalogAutoGroup)
      const chooser=document.querySelectorAll<HTMLDetailsElement>(".group-edit .model-chooser")[empty]
      if(chooser){
        const parent=chooser.closest<HTMLDetailsElement>(".group-edit")

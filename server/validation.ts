@@ -10,14 +10,15 @@ export const serviceId=z.string().regex(/^[a-z0-9][a-z0-9_-]{0,49}$/)
 export const lineId=z.string().regex(/^[a-z0-9][a-z0-9_-]{0,23}$/)
 export const label=(n:number)=>z.string().trim().min(1).max(n)
 export const protocolKey=z.enum(Object.keys(protocols) as [keyof typeof protocols,...(keyof typeof protocols)[]])
-const modelIds=z.array(shortId).min(1).max(80).refine(a=>new Set(a).size===a.length,"模型不可重复")
+const modelIds=z.array(shortId).max(80).refine(a=>new Set(a).size===a.length,"模型不可重复")
 const ratio=z.number().min(0).max(999).nullable()
 export const hostname=z.string().trim().toLowerCase().min(4).max(180).regex(/^(?=.{4,180}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,"请填写有效域名")
 export const group=z.object({
-  hidden:z.boolean().optional(),autoAddModels:z.boolean().optional(),
+  hidden:z.boolean().optional(),autoAddModels:z.boolean().optional(),catalogAutoGroup:z.boolean().optional(),
   id:shortId,name:label(32),ratio,modelIds,protocol:protocolKey,use:label(120),
   concurrency:z.number().int().min(1).max(1000000).nullable(),rpm:z.number().int().min(1).max(10000000).nullable()
 }).strict()
+export const serviceGroup=group.refine(value=>value.modelIds.length>0||value.catalogAutoGroup===true,"分组需要至少一个型号")
 const support=z.enum(supportLevels).nullish().transform(afterSalesSupport)
 export const terms=z.object({
   methods:z.array(z.enum(paymentMethods)).max(paymentMethods.length).refine(v=>new Set(v).size===v.length),
@@ -40,10 +41,11 @@ export const serviceInput=z.object({
     const url=new URL(value)
     return url.protocol==="https:"&&!url.username&&!url.password&&!url.search&&!url.hash&&hostname.safeParse(url.hostname).success
   }catch{return false}},"接入地址需为不含账号、参数和片段的 HTTPS 地址"),
-  groups:z.array(group).max(40).refine(groups=>new Set(groups.map(g=>g.id)).size===groups.length&&new Set(groups.map(g=>g.name)).size===groups.length,"分组名称与标识不能重复")
+  groups:z.array(serviceGroup).max(40).refine(groups=>new Set(groups.map(g=>g.id)).size===groups.length&&new Set(groups.map(g=>g.name)).size===groups.length,"分组名称与标识不能重复")
 }).strict()
 export const publicSubmission=z.object({
-  suggestedGroups:z.array(group.pick({name:true,protocol:true,ratio:true,modelIds:true,autoAddModels:true}))
+  suggestedGroups:z.array(group.pick({name:true,protocol:true,ratio:true,modelIds:true,autoAddModels:true})
+    .refine(value=>value.modelIds.length>0,"分组需要至少一个型号"))
     .min(1).max(40).refine(groups=>new Set(groups.map(g=>g.name)).size===groups.length,"分组名称与标识不能重复").optional(),
   commerce:commerce.optional(),
   previewId:z.uuid().optional(),manual:z.boolean().optional(),

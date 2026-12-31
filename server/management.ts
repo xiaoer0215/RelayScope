@@ -20,7 +20,7 @@ import {z} from "zod"
 import {operator,rate} from "./auth.ts"
 import type {Database,Executor} from "./database.ts"
 import {configuration,getServices,getModels,getApplications,getAudit,recordChange,saveService,loadChecks} from "./repository.ts"
-import {AppError,modelInput,serviceInput,settingsInput,publicSubmission,shortId,group,commerce,requireKnownModels} from "./validation.ts"
+import {AppError,modelInput,serviceInput,settingsInput,publicSubmission,shortId,serviceGroup,commerce,requireKnownModels} from "./validation.ts"
 import {defaultSuite,getSuites,suiteInput} from "./suites.ts"
 import {activeBank} from "./fingerprint/repository.ts"
 import {detectorsFor} from "../src/verification.ts"
@@ -35,7 +35,7 @@ import type {Suite} from "../src/verification.ts"
 import {appVersion} from "../src/version.ts"
 import {apiCatalogConfig,saveApiCatalogSource} from "./api-catalog.ts"
 
-const review=z.object({id:z.uuid(),approved:z.boolean(),previewId:z.uuid().optional(),contacts:publicContacts.optional(),commerce:commerce.optional(),note:z.string().trim().max(240),groups:z.array(group).min(1).max(40).optional(),apiCatalog:apiCatalogConfig.optional()}).strict()
+const review=z.object({id:z.uuid(),approved:z.boolean(),previewId:z.uuid().optional(),contacts:publicContacts.optional(),commerce:commerce.optional(),note:z.string().trim().max(240),groups:z.array(serviceGroup).min(1).max(40).optional(),apiCatalog:apiCatalogConfig.optional()}).strict()
 const publication=z.object({id:z.string().min(1).max(70),published:z.boolean()}).strict()
 const serviceEdit=serviceInput.extend({apiCatalog:apiCatalogConfig.optional()})
 const modelEdit=modelInput.extend({

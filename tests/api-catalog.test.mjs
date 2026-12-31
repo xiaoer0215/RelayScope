@@ -5,9 +5,13 @@ import {syncBuiltinESMExports} from "node:module"
 import dns from "node:dns/promises"
 import https from "node:https"
 import {runApiCatalogJobs} from "../server/api-catalog.ts"
-import {catalogFeed,readCatalog} from "../server/catalog-feed.ts"
+import {catalogFeed,catalogGroupSuggestions,readCatalog} from "../server/catalog-feed.ts"
+import {models as catalogModels} from "../src/data.ts"
+import {shouldGroupCatalogByVendor} from "../src/api-catalog.ts"
+import {applyVendorGroupSuggestions} from "../src/ops/review-groups.ts"
+import {serviceGroup as groupInput} from "../server/validation.ts"
 import {migrate} from "../server/schema.ts"
-import {admin,browser,instance,member,random} from "./support.mjs"
+import {admin,browser,editable,instance,member,random} from "./support.mjs"
 
 const application={manual:true,name:"目录测试",domain:"vendor.example",summary:"手工审核服务商的模型目录"}
 const standard={id:"g1",name:"标准组",use:"对话",ratio:0.5,protocol:"openai",modelIds:["gpt"],concurrency:2,rpm:10}
@@ -208,15 +212,155 @@ test("自动识别 API 软件接口的请求方式、字段路径和价格字段
   const calls=mockCatalog(t,(n,call)=>call.method==="GET"?{status:405,body:{}}:{body:{status:0,data:{data:[
     {model_name:"gpt-5-mini",enable_groups:["codex"],supported_endpoint_types:["openai"],model_ratio:2.5,completion_ratio:1,model_price:0},
     {model_name:"sk-ignored",enable_groups:[],supported_endpoint_types:["unknown"]}
-  ]}}})
+  ],group_ratio:{codex:0.7}}}})
   const result=await readCatalog("https://api.vendor.example/api/app_admin/models/pricing","openai","",new AbortController().signal,{kind:"auto",method:"auto",listPath:"",idPath:""})
   assert.deepEqual(result.models,["gpt-5-mini"])
   assert.equal(result.protocols["gpt-5-mini"][0],"openai")
   assert.deepEqual(result.feed,{kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name",allowPublicSignature:true})
-  assert.deepEqual(result.meta.groups,[{name:"codex",discount:null}])
+  assert.deepEqual(result.meta.groups,[{name:"codex",discount:0.7}])
   assert.deepEqual(result.meta.models[0],{id:"gpt-5-mini",groups:["codex"],prices:{model_ratio:2.5,completion_ratio:1,model_price:0}})
   assert.deepEqual(calls.map(call=>[call.method,call.path]),[["GET","/api/app_admin/models/pricing"],["POST","/api/app_admin/models/pricing"]])
   assert.equal(calls[1].payload,"{}")
+})
+
+test("自动 API 按已收录型号厂商创建本地分组并采用其可用协议",()=>{
+  const suggestions=catalogGroupSuggestions({models:["gpt-5.2","claude-sonnet-4-5","gemini-3-pro","new-private-model"],protocols:{
+    "gpt-5.2":["openai"],"claude-sonnet-4-5":["anthropic","openai"],"gemini-3-pro":["google"]
+  }},catalogModels)
+  assert.deepEqual(suggestions,[
+    {name:"OpenAI Chat",protocol:"openai",modelIds:["gpt"]},
+    {name:"Claude",protocol:"anthropic",modelIds:["sonnet"]},
+    {name:"Gemini",protocol:"google",modelIds:["gemini"]}
+  ])
+})
+
+test("读到上游分组的自动接口仍使用厂商分组，手动字段映射不启用",()=>{
+  assert.equal(shouldGroupCatalogByVendor({kind:"auto",method:"POST",listPath:"data.data",idPath:"model_name"}),true)
+  assert.equal(shouldGroupCatalogByVendor({method:"GET",listPath:"data",idPath:"id"}),false)
+})
+
+test("同厂商不同协议生成不同本地组名并分配对应型号",()=>{
+  const suggestions=catalogGroupSuggestions({models:["gpt-5.2","gpt-5-mini"],protocols:{
+    "gpt-5.2":["openai"],"gpt-5-mini":["responses"]
+  }},catalogModels)
+  assert.deepEqual(suggestions,[
+    {name:"OpenAI Chat",protocol:"openai",modelIds:["gpt"]},
+    {name:"OpenAI Responses",protocol:"responses",modelIds:["mini"]}
+  ])
+})
+
+test("未知型号仍自动创建按厂商和协议区分的待补型号分组",()=>{
+  const suggestions=catalogGroupSuggestions({models:["gpt-6.3-astra","claude-opus-5-5","gemini-4-neon"],protocols:{
+    "gpt-6.3-astra":["openai","responses"],"claude-opus-5-5":["anthropic","openai"],"gemini-4-neon":["google"]
+  }},catalogModels)
+  assert.deepEqual(suggestions,[
+    {name:"OpenAI Responses",protocol:"responses",modelIds:[]},
+    {name:"Claude",protocol:"anthropic",modelIds:[]},
+    {name:"Gemini",protocol:"google",modelIds:[]}
+  ])
+  const result=applyVendorGroupSuggestions([],suggestions)
+  assert.deepEqual(result.groups.map(group=>[group.name,group.protocol,group.modelIds,group.catalogAutoGroup]),[
+    ["OpenAI Responses","responses",[],true],["Claude","anthropic",[],true],["Gemini","google",[],true]
+  ])
+  assert.equal(result.created.length,3)
+  assert.ok(result.created.every(item=>groupInput.safeParse(item).success))
+  assert.equal(groupInput.safeParse({...result.created[0],catalogAutoGroup:false}).success,false)
+})
+
+test("厂商分组预览保留手工倍率、限额、现有型号和无关分组",()=>{
+  const openai={...standard,name:"OpenAI Chat",hidden:true,ratio:3.5,concurrency:9,rpm:80}
+  const unrelated={...standard,id:"g4",name:"人工分组",protocol:"openai",modelIds:["gpt"]}
+  const preview=[openai,unrelated,{...standard,id:"g5",name:"",use:"",modelIds:[],protocol:"",ratio:null,concurrency:null,rpm:null}]
+  const result=applyVendorGroupSuggestions(preview,[
+    {name:"OpenAI Chat",protocol:"openai",modelIds:["gpt","mini"]},
+    {name:"Claude",protocol:"anthropic",modelIds:["sonnet"]}
+  ],[{groupId:"g1",name:"OpenAI Chat",protocol:"openai"}])
+  assert.deepEqual(result.groups.map(group=>[group.name,group.protocol,group.modelIds]),[
+    ["OpenAI Chat","openai",["gpt","mini"]],["人工分组","openai",["gpt"]],["Claude","anthropic",["sonnet"]]
+  ])
+  assert.equal(result.groups[0].ratio,3.5)
+  assert.equal(result.groups[0].concurrency,9)
+  assert.equal(result.groups[0].rpm,80)
+  assert.equal(result.groups[0].hidden,true)
+  assert.deepEqual(result.routes,[
+    {groupId:"g1",name:"OpenAI Chat",protocol:"openai"},{groupId:"g2",name:"Claude",protocol:"anthropic"}
+  ])
+  assert.equal(result.added,2)
+})
+
+test("自动组名升级保留原 OpenAI Chat 分组和定时同步映射",()=>{
+  const previous={groupId:"g1",name:"OpenAI",protocol:"openai"}
+  const current={...standard,name:"OpenAI",use:"OpenAI",modelIds:["gpt"]}
+  const result=applyVendorGroupSuggestions([current],[
+    {name:"OpenAI Chat",protocol:"openai",modelIds:["gpt","mini"]}
+  ],[previous])
+  assert.deepEqual(result.groups.map(group=>[group.name,group.use,group.modelIds]),[
+    ["OpenAI Chat","OpenAI Chat",["gpt","mini"]]
+  ])
+  assert.deepEqual(result.routes,[{groupId:"g1",name:"OpenAI Chat",protocol:"openai"}])
+})
+
+test("厂商协议分组与已有同名异协议组冲突时保持名称唯一",()=>{
+  const existing={...standard,name:"OpenAI Responses",protocol:"openai",modelIds:["gpt"]}
+  const result=applyVendorGroupSuggestions([existing],[
+    {name:"OpenAI Responses",protocol:"responses",modelIds:["mini"]}
+  ])
+  assert.deepEqual(result.groups.map(group=>[group.name,group.protocol,group.modelIds]),[
+    ["OpenAI Responses","openai",["gpt"]],
+    ["OpenAI Responses (2)","responses",["mini"]]
+  ])
+  assert.deepEqual(result.routes,[{groupId:"g2",name:"OpenAI Responses",protocol:"responses"}])
+})
+
+test("审核可保存已识别协议但本地目录尚无型号的厂商分组",async t=>{
+  const {owner,review}=await pendingReview(t,"catalog_empty_vendor_group")
+  const pendingGroup={id:"g4",name:"OpenAI Responses",use:"OpenAI Responses",protocol:"responses",ratio:null,
+    modelIds:[],concurrency:null,rpm:null,catalogAutoGroup:true,autoAddModels:false}
+  const {service}=await owner("ops/review",{...review,groups:[...groups,pendingGroup]})
+  const saved=(await owner("ops/dashboard")).services.find(item=>item.id===service.id)
+  assert.deepEqual(saved.groups.at(-1),pendingGroup)
+})
+
+test("定时同步按自动分组映射隔离同一接口返回的多厂商型号",async t=>{
+  const calls=mockCatalog(t,()=>({body:{data:[
+    {id:"gpt-5-mini",supported_endpoint_types:["openai"]},
+    {id:"claude-sonnet-4-5",supported_endpoint_types:["anthropic","openai"]},
+    {id:"gemini-3-pro",supported_endpoint_types:["google"]}
+  ]}}))
+  const {db,owner,review,run}=await pendingReview(t,"catalog_vendor_groups")
+  const feed={kind:"auto",method:"GET",listPath:"data",idPath:"id",groupByVendor:true,vendorGroups:[
+    {groupId:"g1",name:"OpenAI Chat",protocol:"openai"},{groupId:"g3",name:"Claude",protocol:"anthropic"}
+  ]}
+  const {service}=await owner("ops/review",{...review,apiCatalog:{...source,feed,groupIds:["g1","g3"]}})
+  await run()
+  const rows=await db.rows("SELECT group_id,profile FROM service_groups WHERE service_id=? ORDER BY position_num",[service.id])
+  const saved=new Map(rows.map(row=>[row.group_id,JSON.parse(row.profile).modelIds]))
+  assert.deepEqual(saved.get("g1"),["gpt","mini"])
+  assert.deepEqual(saved.get("g3"),["sonnet"])
+  assert.deepEqual(calls.map(call=>call.method),["GET"])
+})
+
+test("配置厂商分组映射沿用相同 API 请求配置的加密令牌",async t=>{
+  const token=random()
+  const calls=mockCatalog(t,()=>({body:{data:[{id:"gpt-5-mini",supported_endpoint_types:["openai"]}]}}))
+  const {owner,review}=await pendingReview(t,"catalog_vendor_groups_keep_token")
+  const oldFeed={kind:"auto",method:"GET",listPath:"data",idPath:"id"}
+  const {service}=await owner("ops/review",{...review,apiCatalog:{...source,token,feed:oldFeed}})
+  const {source:before}=await owner("ops/service/api-catalog?service="+service.id)
+  assert.equal(before.hasToken,true)
+  const current=(await owner("ops/dashboard")).services.find(item=>item.id===service.id)
+  assert.ok(current)
+  const vendorFeed={...oldFeed,groupByVendor:true,vendorGroups:[{groupId:"g1",name:"OpenAI Chat",protocol:"openai"}]}
+  await owner("ops/service",{...editable(current),apiCatalog:{...source,token:undefined,feed:vendorFeed}})
+  const {source:saved}=await owner("ops/service/api-catalog?service="+service.id)
+  assert.equal(saved.hasToken,true)
+  assert.deepEqual(saved.feed,vendorFeed)
+  const result=await owner("ops/service/api-discovery",{address:source.address,protocol:"openai",feed:vendorFeed,storedService:service.id})
+  assert.deepEqual(result.models,["gpt-5-mini"])
+  assert.equal(result.catalogFeed.groupByVendor,true)
+  assert.deepEqual(result.catalogFeed.vendorGroups,vendorFeed.vendorGroups)
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].headers.Authorization,"Bearer "+token)
 })
 
 test("定时同步兼容已保存的公开签名配置并复用它读取型号",async t=>{

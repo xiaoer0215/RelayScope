@@ -10,7 +10,7 @@ import {Block,useOps} from "./context"
 const path="ops/updates"
 const repository="https://github.com/"+applicationRepository
 const states=():Record<UpdateStatus["state"],string>=>({
-  disabled:tr("未启用"),offline:tr("更新服务未连接。"),idle:tr("已连接"),running:tr("正在更新…"),
+  "local-preview":tr("Local preview"),offline:tr("更新服务未连接。"),idle:tr("已连接"),running:tr("正在更新…"),
   succeeded:tr("更新成功"),"rolled-back":tr("已恢复到上一版本"),failed:tr("更新失败")
 })
 
@@ -25,7 +25,7 @@ export function ApplicationUpdates(){
   const [connectionError,setConnectionError]=useState("")
   const running=status?.state==="running"
   const disabled=busy||!!pending||running
-  const connected=!!status&&!connectionError&&status.state!=="disabled"&&status.state!=="offline"
+  const connected=!!status&&!connectionError&&status.state!=="offline"&&status.state!=="local-preview"
   const readStatus=useCallback(async(signal?:AbortSignal)=>{
     try{
       const result=await get<UpdateStatus>(path,signal)
@@ -92,20 +92,15 @@ export function ApplicationUpdates(){
         {status.updatedAt&&<> · <bdi>{timestamp(status.updatedAt)} UTC+8</bdi></>}
       </p>}
       {(error||connectionError)&&<p role="alert" className="ops-inline ops-error">{error||connectionError}</p>}
-      {(status?.state==="disabled"||status?.state==="offline"||connectionError)&&
-        <div className="ops-inline flex flex-wrap items-center justify-between gap-3 text-sm">
-          <div className="grid min-w-0 flex-1 basis-64 gap-2">
-            <p>{status?.state==="disabled"?tr("首次使用时，请在 Ubuntu 服务器上安装更新服务。以后可直接在此安装正式版。"):tr("请按部署指南连接更新服务。")}</p>
-            {status?.state==="disabled"&&<a href={repository+"/releases/latest/download/relayscope-ubuntu-updater.tar.gz"} {...newTabProps()} className="read-link w-fit">
-              <CloudDownload size={15}/>relayscope-ubuntu-updater.tar.gz<ArrowUpRight size={14}/>
-            </a>}
-          </div>
-          <Button variant="outline" disabled={disabled} onClick={()=>void readStatus()}><RefreshCw size={15}/>{tr("检查更新服务")}</Button>
+      {status?.state==="local-preview"&&<p className="ops-inline text-sm">{tr("This local Windows preview cannot update or restart an Ubuntu Docker deployment.")}</p>}
+      {(status?.state==="offline"||connectionError)&&
+        <div className="ops-inline text-sm">
+          <p>{tr("首次使用时，请在 Ubuntu 服务器上安装更新服务。以后可直接在此安装正式版。")}</p>
         </div>}
       {installed?<div className="ops-foot"><Button onClick={()=>location.reload()}>{tr("重新加载页面")}</Button></div>:
-        release&&(!release.newer||connected)&&<div className="ops-foot flex-wrap" role="status">
+        release&&<div className="ops-foot flex-wrap" role="status">
           {!release.newer?tr("已是最新版本"):
-            <Button disabled={disabled} onClick={install}><CloudDownload size={16}/>{tr("安装更新")} <bdi>v{release.version}</bdi></Button>}
+            <Button disabled={disabled||!connected} onClick={install}><CloudDownload size={16}/>{tr("安装更新")} <bdi>v{release.version}</bdi></Button>}
         </div>}
     </Block>
   </div>

@@ -5,7 +5,7 @@ import type {Sample} from "./health.ts"
 import type {CheckBrief,Suite} from "./verification.ts"
 import type {ScheduledPreset} from "./verification-plan.ts"
 
-export type GroupRecord=Omit<Group,"models">&{modelIds:string[],autoAddModels?:boolean}
+export type GroupRecord=Omit<Group,"models">&{modelIds:string[],autoAddModels?:boolean,catalogAutoGroup?:boolean}
 export type SuggestedGroup=Pick<GroupRecord,"name"|"protocol"|"ratio"|"modelIds"|"autoAddModels">
 export type ServiceRecord=Omit<Provider,"models"|"groups"|"protocols">&{
   groups:GroupRecord[],active:boolean,revision:number

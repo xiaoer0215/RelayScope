@@ -3,6 +3,7 @@ import type {GroupRecord,SuggestedGroup} from "../contracts.ts"
 import type {Model,Protocol} from "../data.ts"
 import type {Suite} from "../verification.ts"
 import {modelLookup} from "../model-lookup.ts"
+import type {VendorCatalogGroup} from "../api-catalog.ts"
 
 export type ReviewGroup=Omit<GroupRecord,"protocol">&{protocol:Protocol|""}
 
@@ -38,6 +39,53 @@ export function nextGroupId(groups:ReviewGroup[]){
 
 export function manualGroup(id:string,name=""):ReviewGroup{
   return {id,name,use:name,protocol:"",ratio:null,modelIds:[],concurrency:null,rpm:null,autoAddModels:true}
+}
+
+export type VendorGroupSuggestion={name:string,protocol:VendorCatalogGroup["protocol"],modelIds:string[]}
+
+export function applyVendorGroupSuggestions(groups:ReviewGroup[],suggestions:VendorGroupSuggestion[],previous:VendorCatalogGroup[]=[]){
+  const next=groups.filter(group=>group.name||group.modelIds.length||group.use||group.ratio!==null||
+    group.concurrency!==null||group.rpm!==null||group.hidden)
+  const routes:VendorCatalogGroup[]=previous.filter(route=>next.some(group=>group.id===route.groupId&&group.protocol===route.protocol))
+  const created:ReviewGroup[]=[]
+  let added=0,limited=false
+  for(const suggestion of suggestions){
+    const prior=routes.find(route=>route.protocol===suggestion.protocol&&
+      (route.name===suggestion.name||suggestion.name==="OpenAI Chat"&&route.name==="OpenAI"))
+    const index=prior?next.findIndex(group=>group.id===prior.groupId&&group.protocol===suggestion.protocol):
+      next.findIndex(group=>group.name===suggestion.name&&group.protocol===suggestion.protocol)
+    if(index>=0){
+      const current=next[index]
+      const all=new Set([...current.modelIds,...suggestion.modelIds])
+      const merged={modelIds:[...all].slice(0,80),limited:all.size>80}
+      added+=merged.modelIds.length-current.modelIds.length
+      limited||=merged.limited
+      next[index]={...current,...prior&&current.name===prior.name&&prior.name!==suggestion.name&&{
+        name:suggestion.name,...current.use===current.name&&{use:suggestion.name}
+      },modelIds:merged.modelIds,catalogAutoGroup:merged.modelIds.length?undefined:true}
+      if(prior){
+        const routeIndex=routes.findIndex(route=>route.groupId===prior.groupId)
+        routes[routeIndex]={...prior,name:suggestion.name}
+      }
+      if(!routes.some(route=>route.groupId===current.id))routes.push({groupId:current.id,name:suggestion.name,protocol:suggestion.protocol})
+      continue
+    }
+    if(next.length>=40){limited=true;continue}
+    let name=suggestion.name
+    for(let suffix=2;next.some(group=>group.name===name);suffix++){
+      const ending=" ("+suffix+")"
+      name=suggestion.name.slice(0,32-ending.length)+ending
+    }
+    const modelIds=suggestion.modelIds.slice(0,80)
+    const group={...manualGroup(nextGroupId(next),name),protocol:suggestion.protocol,
+      modelIds,autoAddModels:false,catalogAutoGroup:!modelIds.length}
+    next.push(group)
+    created.push(group)
+    added+=group.modelIds.length
+    if(!routes.some(route=>route.groupId===group.id))routes.push({groupId:group.id,name:suggestion.name,protocol:suggestion.protocol})
+    limited||=suggestion.modelIds.length>80
+  }
+  return {groups:next,routes,created,added,limited}
 }
 
 export function reviewGroups(profile:Detection,models:Model[],suites:Suite[],suggestions:SuggestedGroup[]=[],tokenGroup=""){

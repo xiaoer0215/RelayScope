@@ -1,7 +1,7 @@
 import {useEffect,useImperativeHandle,useRef,useState,type Ref} from "react"
 import {ChevronDown,Clock3,RefreshCw} from "lucide-react"
 import {get,messageFor,post,RequestError,timestamp} from "../api"
-import {addCatalogModels,catalogAddress,catalogIntervals,validCatalogPath,type ApiCatalogSettings,type CatalogFeed,type CustomCatalogFeed,type CatalogStatus} from "../api-catalog"
+import {addCatalogModels,catalogAddress,catalogIntervals,shouldGroupCatalogByVendor,validCatalogPath,type ApiCatalogSettings,type CatalogFeed,type CustomCatalogFeed,type CatalogStatus} from "../api-catalog"
 import {formatCount,protocols,type Protocol} from "../data"
 import {inferProtocol} from "../endpoint"
 import {tr} from "../i18n"
@@ -11,14 +11,14 @@ import {FieldHelp} from "../ui/field-help"
 import {Input} from "../ui/input"
 import {NativeSelect} from "../ui/native-select"
 import {toggleItem,useOps} from "./context"
-import type {ReviewGroup} from "./review-groups"
+import {applyVendorGroupSuggestions,type ReviewGroup} from "./review-groups"
 
 type ApiDiscovery={
   address:string,protocol:Protocol,modelEndpoint:string,models:string[],protocols:Record<string,Protocol[]>,
   knownModels:string[],unknownModels:string[],modelIds:string[],catalogFeed?:CatalogFeed,catalogMeta?:{
     source:"auto",method:"GET"|"POST",listPath:string,idPath:string,
     groups:{name:string,discount:number|null}[],models:{id:string,groups:string[],prices:Record<string,number>}[]
-  }
+  },catalogGroups?:{name:string,protocol:Protocol,modelIds:string[]}[]
 }
 type Draft=Omit<ApiCatalogSettings,"protocol">&{protocol:Protocol|"auto",enabled:boolean}
 type Submission=ApiCatalogSettings&{enabled:true,token?:string}|{enabled:false}
@@ -32,6 +32,10 @@ const autoDefaults:CatalogFeed={kind:"auto",method:"auto",listPath:"",idPath:"",
 const isCustomFeed=(value:CatalogFeed):value is CustomCatalogFeed=>("kind" in value)===false
 const isAutoFeed=(value:CatalogFeed):value is Extract<CatalogFeed,{kind:"auto"}>=>("kind" in value)&&value.kind==="auto"
 const sameFeed=(a?:CatalogFeed,b?:CatalogFeed)=>JSON.stringify(a??null)===JSON.stringify(b??null)
+const sameRequestFeed=(a?:CatalogFeed,b?:CatalogFeed)=>{
+  const shape=(value?:CatalogFeed)=>value&&isAutoFeed(value)?{...value,groupByVendor:undefined,vendorGroups:undefined}:value
+  return JSON.stringify(shape(a)??null)===JSON.stringify(shape(b)??null)
+}
 const sameGroups=(a:string[],b:string[])=>a.length===b.length&&a.every(id=>b.includes(id))
 const looksLikeEndpoint=(address:string)=>{
   try{
@@ -72,7 +76,10 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
   const [discovering,setDiscovering]=useState(false)
   const {enabled,protocol,feed,groupIds}=draft
   const loading=!!service&&status===undefined
-  const available=protocol==="auto"?[]:groups.filter(group=>group.protocol===protocol||!group.protocol&&!!discovery)
+  const vendorGrouping=!!feed&&isAutoFeed(feed)&&feed.groupByVendor===true
+  const vendorGroupIds=new Set(vendorGrouping&&isAutoFeed(feed)?feed.vendorGroups?.map(group=>group.groupId)??[]:[])
+  const available=protocol==="auto"?[]:groups.filter(group=>vendorGrouping?vendorGroupIds.has(group.id):
+    group.protocol===protocol||!group.protocol&&!!discovery)
   const selected=available.filter(group=>groupIds.includes(group.id))
   const known=new Set(discovery?.knownModels)
   useEffect(()=>{
@@ -114,7 +121,7 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
     }
     const next={...draft,...values}
     if(next.protocol!==protocol)next.groupIds=[]
-    if(destination&&next.feed&&isAutoFeed(next.feed))next.feed={...next.feed,signature:undefined}
+    if(destination&&next.feed&&isAutoFeed(next.feed))next.feed={...next.feed,signature:undefined,groupByVendor:undefined,vendorGroups:undefined}
     update(next)
   }
   function invalid(reason:string){
@@ -132,7 +139,7 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
     const normalized=catalogAddress(address,protocol==="auto"?inferProtocol(address):protocol,!!effectiveFeed)
     if(!normalized)return invalid("请填写有效的 HTTPS API 根地址")
     const keep=!!status?.hasToken&&!publicApi&&!token
-    if(keep&&(scopeChanged||normalized!==status.address||protocol!==status.protocol||!sameFeed(effectiveFeed,status.feed)))
+    if(keep&&(scopeChanged||normalized!==status.address||protocol!==status.protocol||!sameRequestFeed(effectiveFeed,status.feed)))
       return invalid("The endpoint changed. Enter the API key again or select a public API.")
     return {address:normalized,feed:effectiveFeed,token:keep?undefined:token}
   }
@@ -145,7 +152,7 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
     if(protocol==="auto")return invalid("Select a protocol or read the model list first.")
     const request=requestData()
     if(!request)return false
-    if(!selected.length||selected.length!==groupIds.length||selected.some(group=>group.protocol!==protocol))
+    if(!selected.length||selected.length!==groupIds.length||selected.some(group=>group.protocol!==protocol)&&!vendorGrouping)
       return invalid("Select at least one group with the same protocol.")
     const unchanged=status&&!scopeChanged&&status.address===request.address&&status.protocol===protocol&&
       sameFeed(request.feed,status.feed)&&status.intervalHours===draft.intervalHours&&sameGroups(status.groupIds,groupIds)
@@ -168,11 +175,30 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
       },controller.signal)
       if(!controller.signal.aborted){
         show(response)
-        const matches=groups.filter(group=>group.protocol===response.protocol||!group.protocol)
+        const responseFeed=response.catalogFeed??draft.feed
+        const autoResponseFeed=responseFeed&&isAutoFeed(responseFeed)?responseFeed:undefined
+        const useVendorGrouping=shouldGroupCatalogByVendor(responseFeed)
+        const generated=useVendorGrouping?applyVendorGroupSuggestions(groups,response.catalogGroups??[],
+          autoResponseFeed?.vendorGroups):
+          {groups,created:[] as ReviewGroup[],routes:[],added:0,limited:false}
+        const unmatchedCatalogGroup=generated.routes.some(route=>generated.groups.some(group=>group.id===route.groupId&&group.catalogAutoGroup))
+        if(useVendorGrouping&&(generated.created.length||generated.added))apply(generated.groups)
+        const vendorRoutes=generated.routes.length?generated.routes:autoResponseFeed?.vendorGroups
+        const nextFeed=useVendorGrouping&&autoResponseFeed?{...autoResponseFeed,groupByVendor:true,vendorGroups:vendorRoutes}:responseFeed
+        if(useVendorGrouping&&generated.routes.length)notify(tr("Detected groups")+" · "+generated.routes.map(group=>
+          group.name+" · "+tr(protocols[group.protocol].title)).join(" / ")+" · "+
+          tr("Added {{count}} model entries. Existing models and rates were kept.",{count:formatCount(generated.added)})+
+          (unmatchedCatalogGroup?" · "+tr("Models not yet in the catalog"):"")+
+          (generated.limited?" "+tr("Some groups have reached the limit of 80 models."):""))
+        const matches=generated.groups.filter(group=>group.protocol===response.protocol||!group.protocol)
         const chosen=groupIds.filter(id=>matches.some(group=>group.id===id))
+        const generatedIds=generated.routes.map(group=>group.groupId)
+        const previousVendorIds=autoResponseFeed?.vendorGroups?.map(group=>group.groupId)??[]
+        const chosenVendorIds=groupIds.filter(id=>previousVendorIds.includes(id)&&generatedIds.includes(id))
         update({...draft,address:response.address,protocol:response.protocol,
-          feed:response.catalogFeed??draft.feed,
-          groupIds:chosen.length?chosen:matches.length===1?[matches[0].id]:[]})
+          feed:nextFeed,
+          groupIds:useVendorGrouping?previousVendorIds.length?chosenVendorIds:generatedIds:
+            chosen.length?chosen:matches.length===1?[matches[0].id]:[]})
       }
     }catch(error){
       if(controller.signal.aborted)return
@@ -282,7 +308,7 @@ export function ApiCatalogEditor({ref,review,service,initialAddress,groups,apply
               <input type="checkbox" checked={groupIds.includes(group.id)} onChange={()=>change({groupIds:toggleItem(groupIds,group.id)})}/>
               <span>{group.name||tr("Groups of")+" "+(index+1)} <small>{group.id}</small></span>
             </label>)}</div>:<p className="ops-help">{tr("Add a group using this protocol below.")}</p>}
-          {discovery&&<Button type="button" size="sm" variant="outline" disabled={!selected.length||!discovery.modelIds.length} onClick={fillGroups}>
+          {discovery&&!vendorGrouping&&<Button type="button" size="sm" variant="outline" disabled={!selected.length||!discovery.modelIds.length} onClick={fillGroups}>
             {tr("Add matched models to selected groups")}
           </Button>}
         </div>}

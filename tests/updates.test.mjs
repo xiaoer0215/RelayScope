@@ -41,7 +41,7 @@ function releases(t){
   return state
 }
 
-test("应用更新仅系统主可用，未启用宿主更新服务时仍能检查正式版",async t=>{
+test("应用更新仅系统主可用，未接入宿主更新器时仍能检查正式版",async t=>{
   const {app}=await instance(t,"live","update_access")
   const owner=await admin(app)
   const visitor=await browser(app)
@@ -55,7 +55,7 @@ test("应用更新仅系统主可用，未启用宿主更新服务时仍能检�
   await user(path+"/apply",target,403)
   await owner(path+"/check",{},403,{"csrf-token":""})
   await owner(path+"/apply",target,403,{"csrf-token":""})
-  assert.deepEqual(await owner(path),{state:"disabled"})
+  assert.deepEqual(await owner(path),{state:"offline"})
   const source=releases(t)
   await owner(path+"/apply",target,503)
   await owner(path+"/check",{repository:"other/untrusted"},400)
@@ -68,6 +68,13 @@ test("应用更新仅系统主可用，未启用宿主更新服务时仍能检�
   assert.equal(source.requests.at(-1).path,"/repos/"+applicationRepository+"/git/tags/"+"a".repeat(40))
   assert.ok(source.requests.every(o=>o.servername==="api.github.com"&&o.path.startsWith("/repos/"+applicationRepository+"/")&&!o.headers.Authorization&&!o.headers.Cookie))
 })
+
+test("本地预览明确返回不支持 Ubuntu 在线更新的状态",async t=>{
+  const {app}=await instance(t,"live","update_local_preview",{RS_DEV_PREVIEW:"1"})
+  const owner=await admin(app)
+  assert.deepEqual(await owner(path),{state:"local-preview"})
+})
+
 test("草稿、预发行、非正式版本号和无效标签不触发安装",async t=>{
   const {app}=await instance(t,"live","update_tags")
   const owner=await admin(app)

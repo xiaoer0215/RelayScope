@@ -1,24 +1,27 @@
 import {createHash} from "node:crypto"
 import {z} from "zod"
 import {catalogAddress,validCatalogPath,type CatalogFeed,type CatalogSignature} from "../src/api-catalog.ts"
-import type {Protocol} from "../src/data.ts"
+import {preferredProtocol,protocols,type Model,type Protocol} from "../src/data.ts"
 import type {Executor} from "./database.ts"
 import {modelLookup} from "./directory-identifiers.ts"
 import {discoverModels,extractModelCatalog,ModelCatalogError,requestCatalogJson,requestCatalogText} from "./probe/models.ts"
 import {getModels} from "./repository.ts"
 import {getSuites} from "./suites.ts"
 import {AppError} from "./validation.ts"
-import {aliasPattern} from "../src/endpoint.ts"
+import {aliasPattern,inferBrand,selectProtocol} from "../src/endpoint.ts"
 
 const fieldPath=z.string().trim().max(120).refine(validCatalogPath,"请核对 JSON 字段路径")
 const customFeed=z.object({method:z.enum(["GET","POST"]),listPath:fieldPath,idPath:fieldPath}).strict()
 const legacySignature=z.object({algorithm:z.literal("md5"),timestampHeader:z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,40}$/),signatureHeader:z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,40}$/),suffix:z.string().min(1).max(120)}).strict()
 const autoFeed=z.object({kind:z.literal("auto"),method:z.enum(["auto","GET","POST"]),listPath:fieldPath,idPath:fieldPath,
-  allowPublicSignature:z.boolean().optional(),signature:legacySignature.optional()}).strict()
+  allowPublicSignature:z.boolean().optional(),groupByVendor:z.boolean().optional(),
+  vendorGroups:z.array(z.object({groupId:z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/),name:z.string().trim().min(1).max(32),protocol:z.enum(["openai","responses","anthropic","google"])}).strict()).max(40).optional(),
+  signature:legacySignature.optional()}).strict()
 export const catalogFeed=z.union([customFeed,autoFeed])
 
 export type CatalogMeta={source:"auto",method:"GET"|"POST",listPath:string,idPath:string,
   groups:{name:string,discount:number|null}[],models:{id:string,groups:string[],prices:Record<string,number>}[]}
+export type CatalogGroupSuggestion={name:string,protocol:Protocol,modelIds:string[]}
 const isAutoFeed=(feed:CatalogFeed):feed is import("../src/api-catalog.ts").AutoCatalogFeed=>"kind" in feed&&feed.kind==="auto"
 
 function field(value:unknown,path:string){
@@ -158,6 +161,25 @@ function collectGroupValues(row:JsonRecord,groups:Map<string,number|null>,rowGro
   }
 }
 
+function collectGroupRatios(value:unknown,groups:Map<string,number|null>,depth=0){
+  if(depth>6||!isRecord(value))return
+  for(const [key,next] of Object.entries(value)){
+    if(/^group[_-]?ratios?$/i.test(key)&&isRecord(next)){
+      for(const [rawName,rawRatio] of Object.entries(next)){
+        const name=rawName.trim()
+        if(!name||name.length>80)continue
+        let ratio=numberValue(rawRatio)
+        if(ratio===undefined&&isRecord(rawRatio))for(const [fieldName,fieldValue] of Object.entries(rawRatio)){
+          if(/discount|ratio|rate/i.test(fieldName)){ratio=numberValue(fieldValue);if(ratio!==undefined)break}
+        }
+        if(ratio!==undefined)groups.set(name,ratio)
+      }
+      continue
+    }
+    collectGroupRatios(next,groups,depth+1)
+  }
+}
+
 function collectPriceFields(row:JsonRecord){
   const prices:Record<string,number>={}
   for(const [key,value] of Object.entries(row)){
@@ -184,6 +206,42 @@ function catalogResult(list:unknown[],idPath:string,protocol:Protocol,token:stri
     if(found.size>=500)break
   }
   return {models:[...found.keys()],protocols:Object.fromEntries([...found].filter(([,routes])=>routes.size).map(([id,routes])=>[id,[...routes]]))}
+}
+
+function catalogGroupName(model:Model|undefined,brand:string,protocol:Protocol){
+  let name:string
+  if(brand==="openai")name=protocol==="openai"?"OpenAI Chat":"OpenAI"
+  else if(brand==="claude"||brand==="anthropic")name="Claude"
+  else if(brand==="gemini"||brand==="google")name="Gemini"
+  else name=model?.family||model?.vendor||brand
+  return protocol===preferredProtocol(brand)?name:name+" "+protocols[protocol].name
+}
+
+/**
+ * Group discovered models by vendor and runnable protocol. Upstream group
+ * names are display-only and never determine these local sync targets.
+ * Model IDs are resolved against the local catalog, and the route is selected
+ * from the upstream declaration before falling back to the model's native
+ * protocol. Unknown upstream models stay in the discovery result and are not
+ * silently written as unsupported local IDs.
+ */
+export function catalogGroupSuggestions(result:{models:string[],protocols:Record<string,Protocol[]>},models:Model[],aliases=new Map<string,string>()):CatalogGroupSuggestion[]{
+  const lookup=modelLookup(models,aliases)
+  const groups=new Map<string,CatalogGroupSuggestion>()
+  for(const sourceModel of result.models){
+    const modelId=lookup(sourceModel)
+    const model=modelId?models.find(item=>item.id===modelId):undefined
+    const brand=model?.brand??inferBrand(sourceModel)
+    if(!model&&brand==="other")continue
+    const declared=result.protocols[sourceModel]??[]
+    const route=selectProtocol("",model?.alias??sourceModel,brand,declared)
+    const name=catalogGroupName(model,brand,route.protocol)
+    const key=name+"/"+route.protocol
+    const group:CatalogGroupSuggestion=groups.get(key)??{name,protocol:route.protocol,modelIds:[]}
+    if(modelId&&!group.modelIds.includes(modelId)&&group.modelIds.length<80)group.modelIds.push(modelId)
+    groups.set(key,group)
+  }
+  return [...groups.values()]
 }
 
 function publicSignatureSuffixes(html:string){
@@ -275,9 +333,11 @@ async function readAutomaticCatalog(url:URL,protocol:Protocol,token:string,signa
     collectGroupValues(item,groups,rowGroups)
     return [{id,groups:[...rowGroups].slice(0,40),prices:collectPriceFields(item)}]
   })
+  collectGroupRatios(request.body,groups)
   const meta={source:"auto",method:request.method,listPath,idPath,groups:[...groups].slice(0,80).map(([name,discount])=>({name,discount})),models} satisfies CatalogMeta
   return {...result,feed:{kind:"auto",method:request.method,listPath,idPath,
-    allowPublicSignature,...request.signature?{signature:request.signature}:{}} as const,meta}
+    allowPublicSignature,...feed.groupByVendor?{groupByVendor:true,vendorGroups:feed.vendorGroups}: {},
+    ...request.signature?{signature:request.signature}:{}} as const,meta}
 }
 
 export async function matchCatalog(tx:Executor,result:Awaited<ReturnType<typeof discoverModels>>,protocol:Protocol){
@@ -291,5 +351,5 @@ export async function matchCatalog(tx:Executor,result:Awaited<ReturnType<typeof 
     knownModels.push(name)
     if(!Object.hasOwn(result.protocols,name)||result.protocols[name].includes(protocol))modelIds.add(id)
   }
-  return {knownModels,unknownModels,modelIds:[...modelIds]}
+  return {knownModels,unknownModels,modelIds:[...modelIds],catalogGroups:catalogGroupSuggestions(result,models,aliases)}
 }

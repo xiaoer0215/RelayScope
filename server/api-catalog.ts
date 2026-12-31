@@ -25,10 +25,19 @@ type Stored={
   interval_hours:ApiCatalogSettings["intervalHours"],version_id:string,ciphertext:string,
   next_run:number,lease_until:number,last_run:number|null,last_result:string|null
 }
+function isVendorCatalogFeed(feed:ApiCatalogSettings["feed"]):feed is Extract<NonNullable<ApiCatalogSettings["feed"]>,{kind:"auto"}>&{groupByVendor:true}{
+  return !!feed&&"kind" in feed&&feed.kind==="auto"&&feed.groupByVendor===true
+}
 
 function settings(row:Stored):ApiCatalogSettings{
   return {address:row.address,protocol:row.protocol_name,groupIds:JSON.parse(row.group_ids),
     intervalHours:row.interval_hours,feed:row.feed_settings?catalogFeed.parse(JSON.parse(row.feed_settings)):undefined}
+}
+
+function sameCatalogRequestFeed(left?:ApiCatalogSettings["feed"],right?:ApiCatalogSettings["feed"]){
+  const requestShape=(feed:ApiCatalogSettings["feed"])=>(feed&&"kind" in feed&&feed.kind==="auto"?
+    {...feed,groupByVendor:undefined,vendorGroups:undefined}:feed)
+  return JSON.stringify(requestShape(left))===JSON.stringify(requestShape(right))
 }
 
 // Bind each credential to the exact outbound request and the approved scope.
@@ -66,8 +75,20 @@ function open(env:NodeJS.ProcessEnv,row:Stored){
 }
 
 function checkGroups(site:ServiceRecord,source:ApiCatalogSettings){
-  if(!source.groupIds.length||source.groupIds.some(id=>!site.groups.some(g=>g.id===id&&g.protocol===source.protocol)))
+  const selected=site.groups.filter(group=>source.groupIds.includes(group.id))
+  if(!source.groupIds.length||selected.length!==source.groupIds.length)
     throw new AppError(400,"请选择同协议的同步分组")
+  const vendorFeed=isVendorCatalogFeed(source.feed)?source.feed:undefined
+  if(!vendorFeed&&selected.some(group=>group.protocol!==source.protocol))throw new AppError(400,"请选择同协议的同步分组")
+  if(vendorFeed){
+    const routes=vendorFeed.vendorGroups??[]
+    const activeRoutes=routes.filter(route=>site.groups.some(group=>group.id===route.groupId))
+    if(selected.some(group=>!activeRoutes.some(route=>route.groupId===group.id))||activeRoutes.some(route=>{
+      const group=site.groups.find(item=>item.id===route.groupId)
+      return !group||group.protocol!==route.protocol||route.name.length>32
+    })||new Set(activeRoutes.map(route=>route.groupId)).size!==activeRoutes.length)
+      throw new AppError(400,"自动分组配置已变化，请重新读取型号")
+  }
 }
 
 export async function savedCatalogKey(db:Database,env:NodeJS.ProcessEnv,service:string,actor:string,
@@ -75,7 +96,7 @@ export async function savedCatalogKey(db:Database,env:NodeJS.ProcessEnv,service:
   const [row]=await db.rows<Stored>("SELECT c.* FROM api_catalog_sources c JOIN services s ON s.service_id=c.service_id AND s.domain=c.domain WHERE c.service_id=? AND s.active=1",[service])
   if(!row?.ciphertext||request.protocol!==row.protocol_name||
     catalogAddress(request.address,request.protocol,!!request.feed)!==row.address||
-    JSON.stringify(request.feed??null)!==(row.feed_settings??"null"))
+    !sameCatalogRequestFeed(request.feed,row.feed_settings?catalogFeed.parse(JSON.parse(row.feed_settings)):undefined))
     throw new AppError(409,"接口配置已变更，请重新填写 API Key 或选择公开接口。")
   await recordChange(db,actor,"读取托管 API 型号",service,row.domain)
   return open(env,row)
@@ -102,7 +123,8 @@ export async function saveApiCatalogSource(tx:Executor,env:NodeJS.ProcessEnv,sit
   // The empty string explicitly selects a public, unauthenticated catalog.
   let token=input.token
   if(token===undefined&&old?.ciphertext){
-    if(old.domain!==scope.domain||old.address!==address||old.protocol_name!==scope.protocol_name||old.feed_settings!==scope.feed_settings)
+    if(old.domain!==scope.domain||old.address!==address||old.protocol_name!==scope.protocol_name||
+      !sameCatalogRequestFeed(old.feed_settings?catalogFeed.parse(JSON.parse(old.feed_settings)):undefined,input.feed))
       throw new AppError(409,"接口配置已变更，请重新填写 API Key 或选择公开接口。")
     token=open(env,old)
   }
@@ -144,10 +166,15 @@ async function runSource(db:Database,env:NodeJS.ProcessEnv,row:Stored,signal:Abo
       const [current]=await getServices(tx,false,row.service_id)
       if(!current||current.simulated||current.domain!==row.domain)throw new AppError(409,"官网已变更，请刷新页面")
       checkGroups(current,source)
-      const {modelIds}=await matchCatalog(tx,result,source.protocol)
+      const matched=await matchCatalog(tx,result,source.protocol)
       let added=0,limited=false
+      const vendorFeed=isVendorCatalogFeed(source.feed)?source.feed:undefined
+      const catalogGroups=vendorFeed?matched.catalogGroups:[]
       const groups=current.groups.map(group=>{
         if(!source.groupIds.includes(group.id))return group
+        const route=vendorFeed?.vendorGroups?.find(item=>item.groupId===group.id)
+        const target=route&&catalogGroups.find(item=>item.name===route.name&&item.protocol===route.protocol)
+        const modelIds=vendorFeed?(target?.modelIds??[]):matched.modelIds
         const next=addCatalogModels(group.modelIds,modelIds)
         added+=next.modelIds.length-group.modelIds.length
         limited||=next.limited
@@ -156,7 +183,9 @@ async function runSource(db:Database,env:NodeJS.ProcessEnv,row:Stored,signal:Abo
       signal.throwIfAborted()
       if(added)await saveService(tx,{...current,groups},"API 型号同步")
       const time=Date.now()
-      const summary:CatalogResult={outcome:"ok",models:result.models.length,known:modelIds.length,added,limited}
+      const known=vendorFeed?new Set((vendorFeed.vendorGroups??[]).filter(route=>source.groupIds.includes(route.groupId)).flatMap(route=>
+        catalogGroups.find(group=>group.name===route.name&&group.protocol===route.protocol)?.modelIds??[])).size:matched.modelIds.length
+      const summary:CatalogResult={outcome:"ok",models:result.models.length,known,added,limited}
       await tx.run("UPDATE api_catalog_sources SET next_run=?,last_run=?,last_result=?,lease_until=0"+guard,
         [time+source.intervalHours*hour,time,JSON.stringify(summary),...key])
     })
